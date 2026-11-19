@@ -473,3 +473,10 @@ bool ACPlayer::HandleCombatExecution()
 
 	return ExecutionCollaborationComponent->RequestCombatExecution();
 }
+
+uint32 ACPlayer::AllocateCombatActionRequestSerial()
+{
+	if (NextCombatActionRequestSerial == 0) NextCombatActionRequestSerial = 1;
+
+	return NextCombatActionRequestSerial++;
+}

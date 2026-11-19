@@ -32,4 +32,8 @@ public:
 protected:
 	void CommitStarted(uint64 InGeneration) override;
 	void StopMontage(float InBlendOutTime) override;
+
+public:
+	// Notify
+	void SetCounterOpportunityWindow(bool bInOpen, int32 InMontageInstanceId);
 };

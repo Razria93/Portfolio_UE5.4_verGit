@@ -60,6 +60,7 @@ private:
 	double CounterExpiresAt = 0.;
 	bool bCounterTransition = false;
 	uint64 ReservedCounterSerial = 0;
+	uint32 ReservedCounterRequestSerial = 0;
 	uint64 ReservedPerfectGeneration = 0;
 	bool bCounterOpportunityOpen = false;
 
@@ -121,11 +122,12 @@ public:
 	void ClearPendingPerfectDodgeRequest(uint64 InResultSerial);
 	void BeginPerfectDodgeExecution(uint64 InGeneration, UAnimMontage* InMontage, int32 InMontageInstanceId, uint64 InResultSerial);
 	void EndPerfectDodgeExecution(uint64 InGeneration, bool bCompleted = false);
-	bool BeginCounterRushTransition();
-	void EndCounterRushTransition();
+	bool BeginCounterRushTransition(uint32 InActionRequestSerial);
+	AActor* GetReservedCounterRushTarget(uint32 InActionRequestSerial) const;
+	void EndCounterRushTransition(uint32 InActionRequestSerial);
 	// Point markers may only mutate the current PerfectDodge montage instance.
 	bool SetCounterOpportunityWindow(bool bOpen, uint64 InGeneration, int32 InMontageInstanceId);
-	bool ConsumeCounterRush(uint64 InSerial);
+	bool ConsumeCounterRush(uint64 InSerial, uint32 InActionRequestSerial, uint64 InActionGeneration, int32 InMontageInstanceId);
 	void ClearCounterRush();
 
 private:

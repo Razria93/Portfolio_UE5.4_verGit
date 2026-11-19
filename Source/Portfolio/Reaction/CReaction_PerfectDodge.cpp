@@ -106,3 +106,13 @@ void UCReaction_PerfectDodge::StopMontage(float InBlendOutTime)
 		movement->Velocity.Y = 0.f;
 	}
 }
+
+// Notify
+
+void UCReaction_PerfectDodge::SetCounterOpportunityWindow(bool bInOpen, int32 InMontageInstanceId)
+{
+	if (!IsValid(DefenseComp_Injected) || !IsValid(ReactionComp_Injected)) return;
+	if (ReactionComp_Injected->GetActiveReactionExecutor() != this) return;
+
+	DefenseComp_Injected->SetCounterOpportunityWindow(bInOpen, ReactionComp_Injected->GetActiveReactionGeneration(), InMontageInstanceId);
+}

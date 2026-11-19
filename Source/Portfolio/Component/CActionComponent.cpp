@@ -338,13 +338,16 @@ bool UCActionComponent::ApplyActionDecision(const FActionExecutionResult& InResu
 	}
 
 	const bool bCounterRush = InResult.ResolvedContext.ActionDataKey.ActionType == EActionType::CounterRush;
-	if (bCounterRush && (!IsValid(DefenseComp_Injected) || !DefenseComp_Injected->BeginCounterRushTransition())) return false;
-	auto* glowFeedback = bCounterRush ? ReactionFeedbackComp_Injected : nullptr;
-	if (glowFeedback) glowFeedback->BeginWeaponGlowTransfer(DefenseComp_Injected->GetCounterRushSerial());
+	const uint32 actionRequestSerial = InResult.ResolvedContext.ActionRequestSerial;
+	const TWeakObjectPtr<UCDefenseComponent> rushDefense = bCounterRush ? DefenseComp_Injected : nullptr;
+	if (bCounterRush && (!rushDefense.IsValid() || !rushDefense->BeginCounterRushTransition(actionRequestSerial))) return false;
+
+	const TWeakObjectPtr<UCReactionFeedbackComponent> glowFeedback = bCounterRush ? ReactionFeedbackComp_Injected : nullptr;
+	if (glowFeedback.IsValid()) glowFeedback->BeginWeaponGlowTransfer(rushDefense->GetCounterRushSerial());
 	ON_SCOPE_EXIT
 	{
-		if (glowFeedback) glowFeedback->FinishWeaponGlowTransfer();
-		if (bCounterRush && IsValid(DefenseComp_Injected)) DefenseComp_Injected->EndCounterRushTransition();
+		if (glowFeedback.IsValid()) glowFeedback->FinishWeaponGlowTransfer();
+		if (rushDefense.IsValid()) rushDefense->EndCounterRushTransition(actionRequestSerial);
 	};
 	switch (InResult.ApplyMode)
 	{

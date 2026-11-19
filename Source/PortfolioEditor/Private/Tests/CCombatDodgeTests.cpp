@@ -424,6 +424,7 @@ bool FPerfectDodgeLifecycleTest::RunTest(const FString& Parameters)
 	rush->InitializeReferences(f.References);
 	FActionExecutionResult rushResult = f.MakeStart();
 	rushResult.ResolvedContext.ActionDataKey.ActionType = EActionType::CounterRush;
+	rushResult.ResolvedContext.ActionRequestSerial = 17;
 	rushResult.ResolvedContext.ActionExecutor = rush;
 	rushResult.ResolvedContext.ActionData.ActionDataKey = rushResult.ResolvedContext.ActionDataKey;
 	rushResult.ResolvedContext.ActionData.ActionExecutorKey = rush->GetClass();
@@ -503,6 +504,7 @@ bool FWeaponGlowOwnershipTest::RunTest(const FString& Parameters)
 	rush->InitializeReferences(f.References);
 	FActionExecutionResult result = f.MakeStart();
 	result.ResolvedContext.ActionDataKey.ActionType = EActionType::CounterRush;
+	result.ResolvedContext.ActionRequestSerial = 17;
 	result.ResolvedContext.ActionExecutor = rush;
 	result.ResolvedContext.ActionData.ActionDataKey = result.ResolvedContext.ActionDataKey;
 	result.ResolvedContext.ActionData.ActionExecutorKey = rush->GetClass();
@@ -663,6 +665,7 @@ bool FDodgeAuthoredPlaybackTest::RunTest(const FString& Parameters)
 	rush->InitializeReferences(f.References);
 	FActionExecutionResult rushResult = f.MakeStart();
 	rushResult.ResolvedContext.ActionDataKey.ActionType = EActionType::CounterRush;
+	rushResult.ResolvedContext.ActionRequestSerial = 17;
 	rushResult.ResolvedContext.ActionExecutor = rush;
 	rushResult.ResolvedContext.ActionData.ActionDataKey = rushResult.ResolvedContext.ActionDataKey;
 	rushResult.ResolvedContext.ActionData.ActionExecutorKey = rush->GetClass();
@@ -923,6 +926,7 @@ bool FCounterRushPlayerDeathTest::RunTest(const FString& Parameters)
 		rush->InitializeReferences(f.References);
 		auto request = f.MakeStart();
 		request.ResolvedContext.ActionDataKey.ActionType = EActionType::CounterRush;
+		request.ResolvedContext.ActionRequestSerial = 17;
 		request.ResolvedContext.ActionExecutor = rush;
 		request.ResolvedContext.ActionData.ActionDataKey = request.ResolvedContext.ActionDataKey;
 		request.ResolvedContext.ActionData.ActionExecutorKey = rush->GetClass();
@@ -999,6 +1003,7 @@ bool FCounterRushMovementTest::RunTest(const FString& Parameters)
 		rush->InitializeReferences(f.References);
 		auto request = f.MakeStart();
 		request.ResolvedContext.ActionDataKey.ActionType = EActionType::CounterRush;
+		request.ResolvedContext.ActionRequestSerial = 17;
 		request.ResolvedContext.ActionExecutor = rush;
 		request.ResolvedContext.ActionData.ActionDataKey = request.ResolvedContext.ActionDataKey;
 		request.ResolvedContext.ActionData.ActionExecutorKey = rush->GetClass();
@@ -1026,7 +1031,7 @@ bool FCounterOpportunityOwnershipTest::RunTest(const FString& Parameters)
 {
 	using namespace CombatDodgeTest;
 	for (const bool authored : { false, true })
-	for (const bool consume : { false, true })
+	for (const bool bCheckUnownedConsumer : { false, true })
 	{
 		FFixture f;
 		auto& tuning = Field<FDefenseDodgeTuning>(f.Defense, TEXT("DodgeTuning"));
@@ -1066,16 +1071,21 @@ bool FCounterOpportunityOwnershipTest::RunTest(const FString& Parameters)
 		}
 		const uint64 serial = f.Defense->GetCounterRushSerial();
 		TestTrue(TEXT("Opportunity exists"), serial != 0);
-		TestTrue(TEXT("Reserve before interruption"), f.Defense->BeginCounterRushTransition());
-		TestFalse(TEXT("Nested reservation rejected"), f.Defense->BeginCounterRushTransition());
+		const uint32 requestSerial = 17;
+		TestFalse(TEXT("Unnumbered reservation rejected"), f.Defense->BeginCounterRushTransition(0));
+		TestTrue(TEXT("Reserve before interruption"), f.Defense->BeginCounterRushTransition(requestSerial));
+		TestFalse(TEXT("Nested reservation rejected"), f.Defense->BeginCounterRushTransition(requestSerial + 1));
 		reaction->Stop(EReactionStopReason::Interrupted);
 		TestEqual(TEXT("Zero grace preserves authorized handoff"), f.Defense->GetCounterRushSerial(), serial);
-		if (consume)
+		TestNotNull(TEXT("Matching request sees reserved target"), f.Defense->GetReservedCounterRushTarget(requestSerial));
+		TestNull(TEXT("Other request cannot see reserved target"), f.Defense->GetReservedCounterRushTarget(requestSerial + 1));
+		f.Defense->EndCounterRushTransition(requestSerial + 1);
+		TestNotNull(TEXT("Other request cannot clear reservation"), f.Defense->GetReservedCounterRushTarget(requestSerial));
+		if (bCheckUnownedConsumer)
 		{
-			TestTrue(TEXT("Reserved opportunity consumed"), f.Defense->ConsumeCounterRush(serial));
-			TestFalse(TEXT("Cannot consume twice"), f.Defense->ConsumeCounterRush(serial));
+			TestFalse(TEXT("No active rush cannot consume"), f.Defense->ConsumeCounterRush(serial, requestSerial, generation, instance));
 		}
-		f.Defense->EndCounterRushTransition();
+		f.Defense->EndCounterRushTransition(requestSerial);
 		TestNull(TEXT("Nothing leaks after transaction"), f.Defense->GetCounterRushTarget());
 		TestFalse(TEXT("Expired owner cannot reopen"), f.Defense->SetCounterOpportunityWindow(true, generation, instance));
 	}

@@ -439,14 +439,23 @@ bool FActionFacingPlayerInputTest::RunTest(const FString& Parameters)
 		Field<TMap<FActionDataKey, FActionData>>(f.Action, TEXT("ActionDataMap")).Add(data.ActionDataKey, data);
 	}
 	Field<TMap<UClass*, UCAction*>>(f.Action, TEXT("ActionExecutorMap")).Add(f.Probe->GetClass(), f.Probe);
+	const auto requestUnnumberedCombo = [&f]()
+	{
+		FCombatActionRequest request;
+		request.IntentSource = EActionIntentSource::PlayerInput;
+		request.IntentType = ECombatActionIntent::ComboAttack;
+		request.IntentEvent = EActionIntentEvent::Started;
+		f.References.ActionOrchestratorComponent->RequestCombatAction(request);
+	};
+
 	uint64 previousGeneration = 0;
 	for (int32 index = 0; index < 4; ++index)
 	{
 		const double expectedYaw = 20.0 * (index + 1);
 		f.Target->SetActorLocation(FRotator(0.0, expectedYaw, 0.0).Vector() * 250.0);
 		if (index > 0) f.Probe->OpenReserveChainWindow();
-		f.Player->HandleCombatAction(ECombatActionIntent::ComboAttack, EActionIntentEvent::Started);
-		TestEqual(TEXT("Real player request retains zero external serial"), f.Action->GetActiveActionRequestSerial(), uint32(0));
+		requestUnnumberedCombo();
+		TestEqual(TEXT("Unnumbered player request retains zero external serial"), f.Action->GetActiveActionRequestSerial(), uint32(0));
 		if (index > 0)
 		{
 			TestEqual(TEXT("Reservation does not advance generation"), f.Action->GetActiveActionGeneration(), previousGeneration);
@@ -465,7 +474,7 @@ bool FActionFacingPlayerInputTest::RunTest(const FString& Parameters)
 	f.Probe->Complete();
 	TestEqual(TEXT("Completion invalidates active generation"), f.Action->GetActiveActionGeneration(), uint64(0));
 	f.Player->SetActorRotation(FRotator::ZeroRotator);
-	f.Player->HandleCombatAction(ECombatActionIntent::ComboAttack, EActionIntentEvent::Started);
+	requestUnnumberedCombo();
 	TestTrue(TEXT("New chain does not reuse ended generation"), f.Action->GetActiveActionGeneration() > previousGeneration);
 	f.Action->HandleApplyActionStarted(f.Probe, previousGeneration);
 	f.Tick();
@@ -473,18 +482,18 @@ bool FActionFacingPlayerInputTest::RunTest(const FString& Parameters)
 	f.Probe->Complete();
 	f.Player->SetActorRotation(FRotator::ZeroRotator);
 	f.Probe->bCompleteDuringPlayback = true;
-	f.Player->HandleCombatAction(ECombatActionIntent::ComboAttack, EActionIntentEvent::Started);
+	requestUnnumberedCombo();
 	f.Tick();
 	TestEqual(TEXT("Zero-serial synchronous completion does not rotate"), f.Player->GetActorRotation().Yaw, 0.0);
 	f.Probe->bCompleteDuringPlayback = false;
 	f.Probe->bFailPlayback = true;
-	f.Probe->DuringPlayback = [&f]()
+	f.Probe->DuringPlayback = [&f, &requestUnnumberedCombo]()
 	{
 		f.Probe->Complete();
 		f.Probe->bFailPlayback = false;
-		f.Player->HandleCombatAction(ECombatActionIntent::ComboAttack, EActionIntentEvent::Started);
+		requestUnnumberedCombo();
 	};
-	f.Player->HandleCombatAction(ECombatActionIntent::ComboAttack, EActionIntentEvent::Started);
+	requestUnnumberedCombo();
 	TestTrue(TEXT("Old failed start cannot clear replacement using same executor and serial"), f.Action->IsActive() && f.Probe->IsActive());
 	f.Tick();
 	TestTrue(TEXT("Replacement facing survives old failed playback"), FMath::IsNearlyEqual(f.Player->GetActorRotation().Yaw, 80.0));

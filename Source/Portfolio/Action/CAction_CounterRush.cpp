@@ -44,7 +44,7 @@ bool UCAction_CounterRush::WantIntervention(const FExecutionInterventionQuery& I
 
 bool UCAction_CounterRush::Start(const FActionData& InData, uint32 InActionRequestSerial)
 {
-	AActor* target = IsValid(DefenseComp_Injected) ? DefenseComp_Injected->GetCounterRushTarget() : nullptr;
+	AActor* target = IsValid(DefenseComp_Injected) ? DefenseComp_Injected->GetReservedCounterRushTarget(InActionRequestSerial) : nullptr;
 	if (!IsValid(target) || !IsValid(OwnerCharacter_Injected) || !IsValid(ActionComp_Injected) || bIsActive) return false;
 	ActiveRushTuning = ActionComp_Injected->GetCounterRushTuning();
 	if (!ActiveRushTuning.IsValid()) return false;
@@ -89,7 +89,9 @@ void UCAction_CounterRush::CommitStarted()
 			return;
 		}
 	}
-	if (!DefenseComp_Injected->ConsumeCounterRush(OpportunitySerial))
+	if (!IsValid(ActionComp_Injected) || !IsValid(DefenseComp_Injected)
+		|| !DefenseComp_Injected->ConsumeCounterRush(OpportunitySerial, ActionRequestSerial_Cached,
+			ActionComp_Injected->GetActiveActionGeneration(), GetActiveMontageInstanceId()))
 	{
 		Stop(EActionStopReason::Interrupted);
 		return;

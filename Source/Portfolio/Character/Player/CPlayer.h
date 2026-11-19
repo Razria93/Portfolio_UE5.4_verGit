@@ -104,6 +104,9 @@ protected:
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 
 private:
+	// Combat Input
+	uint32 NextCombatActionRequestSerial = 1;
+
 	// Capture framing state never changes gameplay camera component settings.
 	FCaptureCameraState CaptureCameraState;
 	FVector CaptureTrackingBaseLocation = FVector::ZeroVector;
@@ -172,4 +175,7 @@ public:
 	FActionRequestResult HandleEquipmentAction(EEquipmentActionIntent InEquipmentActionIntent);
 	FActionRequestResult HandleCombatAction(ECombatActionIntent InCombatActionIntent, EActionIntentEvent InIntentEvent = EActionIntentEvent::Started);
 	bool HandleCombatExecution();
+
+private:
+	uint32 AllocateCombatActionRequestSerial();
 };
