@@ -206,6 +206,7 @@ void ACPlayerController::SetupInputComponent()
 	InputComponent->BindAction("Guard", EInputEvent::IE_Pressed, this, &ACPlayerController::PressGuard);
 	InputComponent->BindAction("Guard", EInputEvent::IE_Released, this, &ACPlayerController::ReleaseGuard);
 	InputComponent->BindAction("Dodge", EInputEvent::IE_Pressed, this, &ACPlayerController::PressDodge);
+	InputComponent->BindAction("CounterRush", EInputEvent::IE_Pressed, this, &ACPlayerController::PressCounterRush);
 	InputComponent->BindAction("Execution", EInputEvent::IE_Pressed, this, &ACPlayerController::PressExecution);
 
 	InputComponent->BindAction("TargetLock", EInputEvent::IE_Pressed, this, &ACPlayerController::PressTargetLock);
@@ -350,6 +351,14 @@ void ACPlayerController::PressDodge()
 	if (!IsValid(player)) return;
 
 	player->HandleCombatAction(ECombatActionIntent::Dodge);
+}
+
+void ACPlayerController::PressCounterRush()
+{
+	ACPlayer* player = ResolveControlledPlayer(this);
+	if (!IsValid(player)) return;
+
+	player->HandleCombatAction(ECombatActionIntent::CounterRush);
 }
 
 void ACPlayerController::PressExecution()

@@ -70,6 +70,7 @@ enum class ECombatActionIntent : uint8
 	ComboAttack,
 	Guard,
 	Dodge,
+	CounterRush,
 
 	Max,
 };

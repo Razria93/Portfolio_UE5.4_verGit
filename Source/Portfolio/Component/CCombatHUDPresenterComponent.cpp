@@ -277,12 +277,7 @@ void UCCombatHUDPresenterComponent::RefreshActions()
 			next.Guard = ActionOrchestrator->QueryCombatActionAvailability(ECombatActionIntent::Guard, reason) ? EHUDActionState::Ready : EHUDActionState::Unavailable;
 			next.Dodge = ActionOrchestrator->QueryCombatActionAvailability(ECombatActionIntent::Dodge, reason) ? EHUDActionState::Ready : EHUDActionState::Unavailable;
 
-			FActionDataKey counterKey;
-			counterKey.ActionType = EActionType::CounterRush;
-			counterKey.ActionIndex = CActionIndexConstants::FirstActionIndex;
-			// The prepared-action query also rejects characters with no rush data.
-			// It evaluates readiness without consuming the successful-dodge opportunity.
-			next.CounterRush = ActionOrchestrator->QueryPreparedActionAvailability(counterKey, true, reason)
+			next.CounterRush = ActionOrchestrator->QueryCombatActionAvailability(ECombatActionIntent::CounterRush, reason)
 				? EHUDActionState::Ready : EHUDActionState::Unavailable;
 		}
 

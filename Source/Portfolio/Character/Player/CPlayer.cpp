@@ -463,6 +463,10 @@ FActionRequestResult ACPlayer::HandleCombatAction(ECombatActionIntent InCombatAc
 	request.IntentSource = EActionIntentSource::PlayerInput;
 	request.IntentType = InCombatActionIntent;
 	request.IntentEvent = InIntentEvent;
+	if (InCombatActionIntent == ECombatActionIntent::CounterRush && InIntentEvent == EActionIntentEvent::Started)
+	{
+		request.ActionRequestSerial = AllocateCombatActionRequestSerial();
+	}
 
 	return ActionOrchestratorComponent->RequestCombatAction(request);
 }
