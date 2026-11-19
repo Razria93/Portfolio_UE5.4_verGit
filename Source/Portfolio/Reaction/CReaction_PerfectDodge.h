@@ -4,6 +4,8 @@
 #include "Reaction/CReaction.h"
 #include "CReaction_PerfectDodge.generated.h"
 
+struct FCombatPresentationEnvelope;
+
 UCLASS()
 class PORTFOLIO_API UCReaction_PerfectDodge : public UCReaction
 {
@@ -36,4 +38,11 @@ protected:
 public:
 	// Notify
 	void SetCounterOpportunityWindow(bool bInOpen, int32 InMontageInstanceId);
+	void ApplySlowNotify(int32 InMontageInstanceId, const FCombatPresentationEnvelope& InEnvelope, float InDilation, bool bInAffectPlayer, bool bInAffectAttacker);
+	void ApplyVignetteNotify(int32 InMontageInstanceId, const FCombatPresentationEnvelope& InEnvelope, float InIntensity);
+	void ApplyBodyGlowNotify(bool bInStart, int32 InMontageInstanceId, float InPeakWeight, float InFadeIn, float InFadeOut, float InSafetyTimeout);
+	void ApplyWeaponGlowNotify(bool bInStart, int32 InMontageInstanceId, float InPeakWeight, float InFadeIn, float InFadeOut, float InSafetyTimeout);
+
+private:
+	bool OwnsNotifyInstance(int32 InMontageInstanceId) const;
 };

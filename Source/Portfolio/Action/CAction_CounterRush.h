@@ -36,6 +36,10 @@ public:
 	const FCounterRushPlan& GetRushPlan() const { return RushPlan; }
 	void Tick(float InDeltaTime) override;
 
+public:
+	// Notify
+	void ApplyWeaponGlowNotify(bool bInStart, int32 InMontageInstanceId, float InPeakWeight, float InFadeIn, float InFadeOut, float InSafetyTimeout);
+
 protected:
 	void CleanupRuntimeEffects() override;
 	void ClearRuntime() override;

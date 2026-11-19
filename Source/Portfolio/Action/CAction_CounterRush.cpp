@@ -137,6 +137,19 @@ void UCAction_CounterRush::Tick(float InDeltaTime)
 	}
 }
 
+// Notify
+
+void UCAction_CounterRush::ApplyWeaponGlowNotify(bool bInStart, int32 InMontageInstanceId, float InPeakWeight, float InFadeIn, float InFadeOut, float InSafetyTimeout)
+{
+	if (InMontageInstanceId == INDEX_NONE || InMontageInstanceId != GetActiveMontageInstanceId() || !IsActive()
+		|| !IsValid(ActionComp_Injected) || ActionComp_Injected->GetActiveActionExecutor() != this
+		|| !IsValid(ReactionFeedbackComp_Injected)) return;
+
+	const uint64 generation = ActionComp_Injected->GetActiveActionGeneration();
+	if (bInStart) ReactionFeedbackComp_Injected->StartWeaponGlow(true, generation, InPeakWeight, InFadeIn, InFadeOut, InSafetyTimeout);
+	else ReactionFeedbackComp_Injected->EndWeaponGlow(true, generation, InFadeOut);
+}
+
 void UCAction_CounterRush::CleanupRuntimeEffects()
 {
 	if (IsValid(OwnerCharacter_Injected))

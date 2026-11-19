@@ -1,6 +1,8 @@
 #include "Notify/CAnimNotify_PerfectDodgePresentation.h"
 #include "Component/CReactionComponent.h"
-#include "Component/CReactionFeedbackComponent.h"
+#include "Reaction/CReaction_PerfectDodge.h"
+
+#include "Animation/ActiveMontageInstanceScope.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "GameFramework/Actor.h"
 
@@ -20,15 +22,17 @@ void UCAnimNotify_PerfectDodgePresentation::Notify(USkeletalMeshComponent* MeshC
 	Super::Notify(MeshComp, Animation, EventReference);
 	UCReactionComponent* reaction = GetReactionComponent(MeshComp);
 	if (!CanProcessReactionNotify(reaction, EventReference) || !reaction->IsActiveReactionType(EReactionType::PerfectDodge)) return;
-	auto* feedback = reaction->GetOwner()->FindComponentByClass<UCReactionFeedbackComponent>();
-	if (!feedback) return;
+	auto* executor = Cast<UCReaction_PerfectDodge>(reaction->GetActiveReactionExecutor());
+	const auto* context = EventReference.GetContextData<UE::Anim::FAnimNotifyMontageInstanceContext>();
+	if (!IsValid(executor) || !context) return;
+
 	switch (Cue)
 	{
 	case EPerfectDodgePresentationCue::Slow:
-		feedback->StartPerfectDodgeSlow(Envelope, SlowDilation, bAffectPlayer, bAffectAttacker);
+		executor->ApplySlowNotify(context->MontageInstanceID, Envelope, SlowDilation, bAffectPlayer, bAffectAttacker);
 		break;
 	case EPerfectDodgePresentationCue::Vignette:
-		feedback->StartPerfectDodgeVignette(Envelope, VignetteIntensity);
+		executor->ApplyVignetteNotify(context->MontageInstanceID, Envelope, VignetteIntensity);
 		break;
 	}
 }
