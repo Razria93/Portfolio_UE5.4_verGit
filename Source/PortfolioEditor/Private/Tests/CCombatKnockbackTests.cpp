@@ -121,6 +121,35 @@ namespace CombatKnockbackTest
 	}
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FReactionCleanupReentryTest, "Portfolio.Combat.ExecutionCleanup.ReactionReentry",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FReactionCleanupReentryTest::RunTest(const FString&)
+{
+	CombatKnockbackTest::FFixture f;
+	auto* probe = NewObject<UCCombatKnockbackProbe>(f.Reaction);
+	probe->InitializeReferences(f.References);
+	FReactionExecutionResult first = f.MakeResult(probe);
+	first.ResolvedContext.Knockback = FCombatKnockbackContext();
+	TestTrue(TEXT("First reaction starts"), f.Reaction->ApplyReactionDecision(first));
+	const uint64 generation = f.Reaction->GetActiveReactionGeneration();
+	int32 cleanupCalls = 0;
+	TestTrue(TEXT("Cleanup registers once"), f.Reaction->RegisterActiveExecutionCleanup(probe, generation,
+		[&f, probe, first, generation, &cleanupCalls](const TCHAR* InReason, bool bInInterrupted)
+		{
+			++cleanupCalls;
+			f.Reaction->HandleApplyReactionFinished(probe, generation, EReactionFinishReason::Interrupted);
+			f.Reaction->ApplyReactionDecision(first);
+		}));
+	TestFalse(TEXT("Reentrant replacement remains active"), f.Reaction->CancelActiveReactionForSystem());
+	TestEqual(TEXT("Old cleanup runs once"), cleanupCalls, 1);
+	const uint64 replacement = f.Reaction->GetActiveReactionGeneration();
+	TestTrue(TEXT("Replacement has a fresh generation"), replacement != generation);
+	f.Reaction->HandleApplyReactionFinished(probe, generation, EReactionFinishReason::Completed);
+	TestTrue(TEXT("Old completion cannot finish replacement"), f.Reaction->IsCurrentReactionExecution(probe, replacement));
+	f.Reaction->CancelActiveReactionForSystem();
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCombatKnockbackOwnershipTest, "Portfolio.Combat.Knockback.Ownership",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 bool FCombatKnockbackOwnershipTest::RunTest(const FString& Parameters)

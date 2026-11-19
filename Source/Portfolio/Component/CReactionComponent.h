@@ -1,6 +1,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "Templates/Function.h"
 #include "Components/ActorComponent.h"
 #include "Type/CCharacterComponentReferenceTypes.h"
 #include "Type/CWeaponTypes.h"
@@ -59,6 +60,10 @@ private:
 	// Execution Generation
 	uint64 ActiveReactionGeneration = 0;
 
+	// Execution Cleanup
+	TUniqueFunction<void(const TCHAR*, bool)> ActiveExecutionCleanup;
+	uint64 ActiveExecutionCleanupGeneration = 0;
+
 private:
 	// Component References
 	UPROPERTY(Transient)
@@ -105,6 +110,7 @@ public:
 	// Query
 	FORCEINLINE bool IsActiveReactionType(EReactionType InType) const { return ActiveReactionType == InType; }
 	bool IsActive() const;
+	bool IsCurrentReactionExecution(const UCReaction* InReaction, uint64 InGeneration) const;
 	uint64 GetActiveReactionGeneration() const { return ActiveReactionGeneration; }
 
 	EReactionType GetActiveReactionType() const;
@@ -127,7 +133,14 @@ public:
 
 public:
 	// Execution Result Hooks
-	void HandleApplyReactionFinished(const UCReaction* InReaction, EReactionFinishReason InFinishReason);
+	void HandleApplyReactionFinished(const UCReaction* InReaction, uint64 InGeneration, EReactionFinishReason InFinishReason);
+
+public:
+	// Execution Cleanup
+	bool RegisterActiveExecutionCleanup(const UCReaction* InReaction, uint64 InGeneration, TUniqueFunction<void(const TCHAR*, bool)> InCleanup);
+
+private:
+	void RunActiveExecutionCleanup(const TCHAR* InReason, bool bInInterrupted);
 
 public:
 	// Cross-System Dispatch
@@ -196,8 +209,9 @@ private:
 private:
 	// Active Context
 	bool IsActiveReactionGeneration(uint64 InGeneration) const;
-	void SetActiveReactionContext(const FReactionExecutionContext& InContext);
-	void ClearActiveReactionContext(const TCHAR* InReason = TEXT("ReactionCleared"));
+	void AdvanceReactionGeneration();
+	uint64 SetActiveReactionContext(const FReactionExecutionContext& InContext);
+	bool ClearActiveReactionContext(const TCHAR* InReason = TEXT("ReactionCleared"), bool bInInterrupted = false);
 
 private:
 	// Event Broadcast

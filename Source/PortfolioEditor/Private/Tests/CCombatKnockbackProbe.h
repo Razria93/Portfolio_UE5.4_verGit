@@ -29,7 +29,7 @@ public:
 	void CancelOnTypeChanged(ACharacter* Character, EReactionType PreviousType, EReactionType NewType)
 	{
 		if (NewType == EReactionType::Hit)
-			ReactionComp_Injected->HandleApplyReactionFinished(this, EReactionFinishReason::Interrupted);
+			ReactionComp_Injected->HandleApplyReactionFinished(this, ReactionComp_Injected->GetActiveReactionGeneration(), EReactionFinishReason::Interrupted);
 	}
 
 	virtual bool Start(const FReactionData& InData) override
@@ -44,12 +44,12 @@ public:
 	virtual void Complete() override
 	{
 		bIsActive = false;
-		ReactionComp_Injected->HandleApplyReactionFinished(this, EReactionFinishReason::Completed);
+		ReactionComp_Injected->HandleApplyReactionFinished(this, ReactionComp_Injected->GetActiveReactionGeneration(), EReactionFinishReason::Completed);
 	}
 
 	virtual void Stop(EReactionStopReason InReason) override
 	{
 		bIsActive = false;
-		ReactionComp_Injected->HandleApplyReactionFinished(this, EReactionFinishReason::Interrupted);
+		ReactionComp_Injected->HandleApplyReactionFinished(this, ReactionComp_Injected->GetActiveReactionGeneration(), EReactionFinishReason::Interrupted);
 	}
 };

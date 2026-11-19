@@ -46,4 +46,5 @@ public:
 	// Debug Dump
 	static void PrintActionExecutionContextDebug(const AActor* InOwnerActor, const FActionExecutionContext& InContext, const TCHAR* InEvent);
 	static void PrintActionExecutorRuntimeDebug(const AActor* InOwnerActor, const UObject* InActionExecutor, const FActionData& InData, const UAnimMontage* InMontage, uint32 InSerial, const TCHAR* InEvent);
+	static void RecordActionExecutionOwnershipForAudit(const AActor* InOwner, const UCAction* InAction, uint64 InGeneration, int32 InMontageInstanceId, const TCHAR* InEvent);
 };

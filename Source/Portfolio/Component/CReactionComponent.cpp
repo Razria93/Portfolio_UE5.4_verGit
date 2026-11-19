@@ -34,7 +34,7 @@ UCReactionComponent::UCReactionComponent()
 
 void UCReactionComponent::InitializeReferences(const FCharacterComponentReferences& InReferences)
 {
-	if (IsValid(DefenseComp_Injected)) DefenseComp_Injected->EndPerfectDodgeExecution(ActiveReactionGeneration);
+	RunActiveExecutionCleanup(TEXT("ReferenceReset"), false);
 	DefenseComp_Injected = InReferences.DefenseComponent;
 	StopReactionKnockback(ActiveReactionGeneration);
 
@@ -60,7 +60,7 @@ void UCReactionComponent::BeginPlay()
 
 void UCReactionComponent::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
-	if (IsValid(DefenseComp_Injected)) DefenseComp_Injected->EndPerfectDodgeExecution(ActiveReactionGeneration);
+	RunActiveExecutionCleanup(TEXT("ReferenceReset"), false);
 	UninitializeReactionRuntime();
 
 	Super::EndPlay(EndPlayReason);
@@ -126,6 +126,15 @@ bool UCReactionComponent::FindPreparedGlobalReactionContext(const FReactionDataK
 	OutContext.ReactionExecutor = *executor;
 
 	return true;
+}
+
+bool UCReactionComponent::IsCurrentReactionExecution(const UCReaction* InReaction, uint64 InGeneration) const
+{
+	return IsActive()
+		&& IsValid(InReaction)
+		&& InReaction == ActiveReactionExecutor
+		&& InGeneration != 0
+		&& InGeneration == ActiveReactionGeneration;
 }
 
 // Data Resolve
@@ -275,7 +284,7 @@ bool UCReactionComponent::CancelActiveReactionForSystem()
 
 // Execution Result Hooks
 
-void UCReactionComponent::HandleApplyReactionFinished(const UCReaction* InReaction, EReactionFinishReason InFinishReason)
+void UCReactionComponent::HandleApplyReactionFinished(const UCReaction* InReaction, uint64 InGeneration, EReactionFinishReason InFinishReason)
 {
 	if (!IsActive())
 	{
@@ -287,13 +296,33 @@ void UCReactionComponent::HandleApplyReactionFinished(const UCReaction* InReacti
 		FReactionComponentDebug::RecordReactionNotifyIgnoredForAudit(OwnerCharacter_Injected, InReaction, TEXT("ApplyFinished"), NAME_None, TEXT("InvalidReaction"));
 		return;
 	}
-	if (InReaction != GetActiveReactionExecutor())
+	if (!IsCurrentReactionExecution(InReaction, InGeneration))
 	{
 		FReactionComponentDebug::RecordReactionNotifyIgnoredForAudit(OwnerCharacter_Injected, InReaction, TEXT("ApplyFinished"), NAME_None, TEXT("StaleReaction"));
 		return;
 	}
 
 	EndActiveReaction(InFinishReason);
+}
+
+bool UCReactionComponent::RegisterActiveExecutionCleanup(
+	const UCReaction* InReaction, uint64 InGeneration, TUniqueFunction<void(const TCHAR*, bool)> InCleanup)
+{
+	if (!IsCurrentReactionExecution(InReaction, InGeneration) || !InReaction->IsActive()) return false;
+	if (!InCleanup || ActiveExecutionCleanup || ActiveExecutionCleanupGeneration == InGeneration) return false;
+
+	ActiveExecutionCleanup = MoveTemp(InCleanup);
+	ActiveExecutionCleanupGeneration = InGeneration;
+	return true;
+}
+
+void UCReactionComponent::RunActiveExecutionCleanup(const TCHAR* InReason, bool bInInterrupted)
+{
+	if (!ActiveExecutionCleanup || ActiveExecutionCleanupGeneration != ActiveReactionGeneration) return;
+
+	TUniqueFunction<void(const TCHAR*, bool)> cleanup;
+	Swap(cleanup, ActiveExecutionCleanup);
+	cleanup(InReason, bInInterrupted);
 }
 
 // Cross-System Dispatch
@@ -504,6 +533,7 @@ void UCReactionComponent::SetInitialActiveReactionRuntimeState()
 
 void UCReactionComponent::ResetActiveReactionRuntimeState()
 {
+	RunActiveExecutionCleanup(TEXT("RuntimeReset"), false);
 	StopReactionKnockback(ActiveReactionGeneration);
 
 	++ActiveReactionGeneration;
@@ -775,77 +805,96 @@ bool UCReactionComponent::StartReaction(const FReactionExecutionContext& InConte
 		return false;
 	}
 
-	UCReaction* incomingExecutor = InContext.ReactionExecutor;
+	const FReactionExecutionContext incomingContext = InContext;
+	UCReaction* incomingExecutor = incomingContext.ReactionExecutor;
 	if (!IsValid(incomingExecutor))
 	{
-		FReactionComponentDebug::RecordReactionRuntimeRejectedForAudit(OwnerCharacter_Injected, InContext, TEXT("Start"), TEXT("InvalidExecutor"));
-		FCombatKnockbackDebug::Record(GetOwner(), TEXT("Reaction"), TEXT("Rejected"), TEXT("InvalidExecutor"), InContext.Knockback);
+		FReactionComponentDebug::RecordReactionRuntimeRejectedForAudit(OwnerCharacter_Injected, incomingContext, TEXT("Start"), TEXT("InvalidExecutor"));
+		FCombatKnockbackDebug::Record(GetOwner(), TEXT("Reaction"), TEXT("Rejected"), TEXT("InvalidExecutor"), incomingContext.Knockback);
 		return false;
 	}
 
-	const FReactionData incomingData = InContext.ReactionData;
+	const FReactionData incomingData = incomingContext.ReactionData;
 
-	const uint64 generation = ActiveReactionGeneration + 1;
-
-	SetActiveReactionContext(InContext);
-	if (!IsActiveReactionGeneration(generation))
+	const uint64 reactionGeneration = SetActiveReactionContext(incomingContext);
+	if (!IsCurrentReactionExecution(incomingExecutor, reactionGeneration))
 	{
-		if (ActiveReactionGeneration == generation + 1 && !IsActive())
-			FCombatKnockbackDebug::Record(GetOwner(), TEXT("Reaction"), TEXT("Skipped"), TEXT("EndedDuringContextSetup"), InContext.Knockback, generation);
+		if (reactionGeneration != 0 && ActiveReactionGeneration == reactionGeneration + 1 && !IsActive())
+		{
+			FCombatKnockbackDebug::Record(GetOwner(), TEXT("Reaction"), TEXT("Skipped"), TEXT("EndedDuringContextSetup"), incomingContext.Knockback, reactionGeneration);
+		}
 		return false;
 	}
 
 	EnterReactionState(incomingData);
-	if (!IsActiveReactionGeneration(generation))
+	if (!IsActiveReactionGeneration(reactionGeneration))
 	{
-		if (ActiveReactionGeneration == generation + 1 && !IsActive())
-			FCombatKnockbackDebug::Record(GetOwner(), TEXT("Reaction"), TEXT("Skipped"), TEXT("EndedDuringStateEntry"), InContext.Knockback, generation);
+		if (ActiveReactionGeneration == reactionGeneration + 1 && !IsActive())
+			FCombatKnockbackDebug::Record(GetOwner(), TEXT("Reaction"), TEXT("Skipped"), TEXT("EndedDuringStateEntry"), incomingContext.Knockback, reactionGeneration);
 		return false;
 	}
 
 	if (!incomingExecutor->Start(incomingData))
 	{
-		if (!IsActive() && ActiveReactionGeneration == generation + 1)
-			FCombatKnockbackDebug::Record(GetOwner(), TEXT("Reaction"), TEXT("Rejected"), TEXT("ExecutorStartFailedAfterEnd"), InContext.Knockback, generation);
-		if (IsActiveReactionGeneration(generation))
+		if (!IsActive() && ActiveReactionGeneration == reactionGeneration + 1)
+			FCombatKnockbackDebug::Record(GetOwner(), TEXT("Reaction"), TEXT("Rejected"), TEXT("ExecutorStartFailedAfterEnd"), incomingContext.Knockback, reactionGeneration);
+		if (IsActiveReactionGeneration(reactionGeneration))
 		{
-			FCombatKnockbackDebug::Record(GetOwner(), TEXT("Reaction"), TEXT("Rejected"), TEXT("ExecutorStartFailed"), InContext.Knockback, generation);
+			FCombatKnockbackDebug::Record(GetOwner(), TEXT("Reaction"), TEXT("Rejected"), TEXT("ExecutorStartFailed"), incomingContext.Knockback, reactionGeneration);
 			ExitReactionState(incomingData);
-			ClearActiveReactionContext();
+			if (IsActiveReactionGeneration(reactionGeneration)) ClearActiveReactionContext();
 		}
 
-		FReactionComponentDebug::RecordReactionRuntimeRejectedForAudit(OwnerCharacter_Injected, InContext, TEXT("Start"), TEXT("ExecutorStartFailed"));
+		FReactionComponentDebug::RecordReactionRuntimeRejectedForAudit(OwnerCharacter_Injected, incomingContext, TEXT("Start"), TEXT("ExecutorStartFailed"));
 		return false;
 	}
 
-	if (!IsActiveReactionGeneration(generation))
+	if (!IsActiveReactionGeneration(reactionGeneration))
 	{
-		if (ActiveReactionGeneration == generation + 1 && !IsActive())
-			FCombatKnockbackDebug::Record(GetOwner(), TEXT("Reaction"), TEXT("Skipped"), TEXT("EndedDuringStart"), InContext.Knockback, generation);
+		if (ActiveReactionGeneration == reactionGeneration + 1 && !IsActive())
+			FCombatKnockbackDebug::Record(GetOwner(), TEXT("Reaction"), TEXT("Skipped"), TEXT("EndedDuringStart"), incomingContext.Knockback, reactionGeneration);
 		return false;
 	}
 
-	if (InContext.ReactionDataKey.ReactionType == EReactionType::Hit
-		&& InContext.Knockback.IsValid() && IsValid(MovementComp_Injected)
+	if (incomingContext.ReactionDataKey.ReactionType == EReactionType::Hit
+		&& incomingContext.Knockback.IsValid() && IsValid(MovementComp_Injected)
 		&& !incomingData.Montage->HasRootMotion())
 	{
-		MovementComp_Injected->StartKnockback(InContext.Knockback, generation);
+		const TWeakObjectPtr<UCMovementComponent> movementComp = MovementComp_Injected;
+		if (movementComp->StartKnockback(incomingContext.Knockback, reactionGeneration))
+		{
+			if (!RegisterActiveExecutionCleanup(incomingExecutor, reactionGeneration,
+				[movementComp, reactionGeneration](const TCHAR* InReason, bool bInInterrupted)
+				{
+					if (UCMovementComponent* movement = movementComp.Get())
+					{
+						movement->StopKnockback(reactionGeneration, InReason);
+					}
+				}))
+			{
+				if (UCMovementComponent* movement = movementComp.Get())
+				{
+					movement->StopKnockback(reactionGeneration, TEXT("ReactionReset"));
+				}
+			}
+		}
 	}
-	else if (InContext.Knockback.IsValid())
+	else if (incomingContext.Knockback.IsValid())
 	{
-		const TCHAR* reason = InContext.ReactionDataKey.ReactionType != EReactionType::Hit ? TEXT("NotHit")
+		const TCHAR* reason = incomingContext.ReactionDataKey.ReactionType != EReactionType::Hit ? TEXT("NotHit")
 			: !IsValid(MovementComp_Injected) ? TEXT("MovementUnavailable") : TEXT("MontageRootMotion");
-		FCombatKnockbackDebug::Record(GetOwner(), TEXT("Reaction"), TEXT("Excluded"), reason, InContext.Knockback, generation);
+		FCombatKnockbackDebug::Record(GetOwner(), TEXT("Reaction"), TEXT("Excluded"), reason, incomingContext.Knockback, reactionGeneration);
 	}
 
-	if (!IsActiveReactionGeneration(generation))
+	if (!IsActiveReactionGeneration(reactionGeneration))
 	{
-		StopReactionKnockback(generation);
 		return false;
 	}
 
-	BroadcastReactionExecutionLifecycleEvent(EReactionExecutionLifecycleEventType::Started, EReactionFinishReason::None, InContext);
-	FReactionComponentDebug::RecordReactionRuntimeAcceptedForAudit(OwnerCharacter_Injected, InContext, TEXT("Start"));
+	BroadcastReactionExecutionLifecycleEvent(EReactionExecutionLifecycleEventType::Started, EReactionFinishReason::None, incomingContext);
+	if (!IsCurrentReactionExecution(incomingExecutor, reactionGeneration)) return false;
+
+	FReactionComponentDebug::RecordReactionRuntimeAcceptedForAudit(OwnerCharacter_Injected, incomingContext, TEXT("Start"));
 	return true;
 }
 
@@ -863,7 +912,10 @@ bool UCReactionComponent::InterruptActiveReaction(const FExecutionInterventionDi
 		return EndActiveReaction(finishReason);
 	}
 
-	activeExecutor->Interrupt(InDirective);
+	const uint64 generation = ActiveReactionGeneration;
+	if (!activeExecutor->Interrupt(InDirective)) return false;
+
+	if (!IsCurrentReactionExecution(activeExecutor, generation)) return !IsActive();
 
 	if (IsActive())
 	{
@@ -878,20 +930,20 @@ bool UCReactionComponent::InterruptActiveReaction(const FExecutionInterventionDi
 bool UCReactionComponent::EndActiveReaction(EReactionFinishReason InFinishReason)
 {
 	if (!IsActive()) return true;
-	if (IsValid(DefenseComp_Injected))
-		DefenseComp_Injected->EndPerfectDodgeExecution(ActiveReactionGeneration, InFinishReason == EReactionFinishReason::Completed);
 
+	const uint64 generation = ActiveReactionGeneration;
 	const FReactionData activeData = ActiveReactionData;
 	const FReactionExecutionContext activeContext = ActiveReactionContext;
 
 	if (activeData.IsValidMinimal())
 	{
 		ExitReactionState(activeData);
+		if (!IsActiveReactionGeneration(generation)) return !IsActive();
 	}
 
 	const TCHAR* stopReason = InFinishReason == EReactionFinishReason::Completed ? TEXT("ReactionCompleted")
 		: InFinishReason == EReactionFinishReason::Interrupted ? TEXT("ReactionInterrupted") : TEXT("ReactionEnded");
-	ClearActiveReactionContext(stopReason);
+	if (!ClearActiveReactionContext(stopReason, InFinishReason == EReactionFinishReason::Interrupted)) return !IsActive();
 
 	EReactionExecutionLifecycleEventType lifecycleEventType = EReactionExecutionLifecycleEventType::Ignored;
 	if (InFinishReason == EReactionFinishReason::Completed)
@@ -916,11 +968,18 @@ bool UCReactionComponent::IsActiveReactionGeneration(uint64 InGeneration) const
 	return IsActive() && ActiveReactionGeneration == InGeneration;
 }
 
-void UCReactionComponent::SetActiveReactionContext(const FReactionExecutionContext& InContext)
+void UCReactionComponent::AdvanceReactionGeneration()
 {
-	if (!InContext.IsValidMinimal()) return;
-
 	++ActiveReactionGeneration;
+}
+
+uint64 UCReactionComponent::SetActiveReactionContext(const FReactionExecutionContext& InContext)
+{
+	if (!InContext.IsValidMinimal()) return 0;
+
+	AdvanceReactionGeneration();
+	const uint64 reactionGeneration = ActiveReactionGeneration;
+	if (reactionGeneration == 0) return 0;
 
 	const EReactionType prevReactionType = ActiveReactionType;
 
@@ -933,19 +992,18 @@ void UCReactionComponent::SetActiveReactionContext(const FReactionExecutionConte
 	{
 		OnReactionTypeChanged.Broadcast(OwnerCharacter_Injected, prevReactionType, ActiveReactionType);
 	}
+
+	return reactionGeneration;
 }
 
-void UCReactionComponent::ClearActiveReactionContext(const TCHAR* InReason)
+bool UCReactionComponent::ClearActiveReactionContext(const TCHAR* InReason, bool bInInterrupted)
 {
-	if (IsValid(ReactionFeedbackComp_Injected))
-		ReactionFeedbackComp_Injected->EndBodyGlowOwner(ActiveReactionGeneration);
-	if (IsValid(ReactionFeedbackComp_Injected))
-		ReactionFeedbackComp_Injected->EndWeaponGlowOwner(false, ActiveReactionGeneration);
-	if (IsValid(DefenseComp_Injected)) DefenseComp_Injected->EndPerfectDodgeExecution(ActiveReactionGeneration);
-	StopReactionKnockback(ActiveReactionGeneration, InReason);
-	
-	++ActiveReactionGeneration;
-	
+	const uint64 reactionGeneration = ActiveReactionGeneration;
+	RunActiveExecutionCleanup(InReason, bInInterrupted);
+	if (ActiveReactionGeneration != reactionGeneration) return false;
+
+	AdvanceReactionGeneration();
+
 	const EReactionType prevReactionType = ActiveReactionType;
 
 	ActiveReactionType = EReactionType::None;
@@ -957,6 +1015,8 @@ void UCReactionComponent::ClearActiveReactionContext(const TCHAR* InReason)
 	{
 		OnReactionTypeChanged.Broadcast(OwnerCharacter_Injected, prevReactionType, ActiveReactionType);
 	}
+
+	return true;
 }
 
 // Event Broadcast

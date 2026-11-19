@@ -53,13 +53,21 @@ FExecutionDecisionResult UCAction_Dodge::ResolveExecutionDecision(const FExecuti
 
 // Lifecycle
 
-void UCAction_Dodge::CommitStarted()
+bool UCAction_Dodge::CommitStarted(uint64 InGeneration)
 {
-	if (!IsValid(ActionComp_Injected) || !IsValid(DefenseComp_Injected)) return;
-	if (ActionComp_Injected->GetActiveActionExecutor() != this) return;
+	if (!IsValid(ActionComp_Injected) || !IsValid(DefenseComp_Injected)) return false;
+	if (ActionComp_Injected->GetActiveActionExecutor() != this) return false;
+
+	const TWeakObjectPtr<UCDefenseComponent> defense = DefenseComp_Injected;
+	if (!ActionComp_Injected->RegisterActiveExecutionCleanup(this, InGeneration,
+		[defense, InGeneration](const TCHAR* InReason)
+		{
+			if (defense.IsValid()) defense->EndDodgeExecution(InGeneration);
+		})) return false;
 
 	DefenseComp_Injected->BeginDodgeExecution(ActionComp_Injected->GetActiveActionGeneration(),
 		ActiveMontage_Cached, GetActiveMontageInstanceId());
+	return true;
 }
 
 void UCAction_Dodge::StopMontage(float InBlendOutTime)

@@ -75,6 +75,19 @@ void UCReaction_PerfectDodge::CommitStarted(uint64 InGeneration)
 	FReactionExecutionContext context;
 	if (!ReactionComp_Injected->GetActiveReactionContext(context)) return;
 
+	const TWeakObjectPtr<UCDefenseComponent> defense = DefenseComp_Injected;
+	const TWeakObjectPtr<UCReactionFeedbackComponent> feedback = ReactionFeedbackComp_Injected;
+	if (!ReactionComp_Injected->RegisterActiveExecutionCleanup(this, InGeneration,
+		[defense, feedback, InGeneration](const TCHAR* InReason, bool bInInterrupted)
+		{
+			if (feedback.IsValid())
+			{
+				feedback->EndBodyGlowOwner(InGeneration);
+				feedback->EndWeaponGlowOwner(false, InGeneration);
+			}
+			if (defense.IsValid()) defense->EndPerfectDodgeExecution(InGeneration, !bInInterrupted);
+		})) return;
+
 	DefenseComp_Injected->BeginPerfectDodgeExecution(InGeneration, ActiveMontage_Cached,
 		GetActiveMontageInstanceId(), context.CombatSignalResultSerial);
 	if (DefenseComp_Injected->IsPerfectDodgeActive() && IsValid(ReactionFeedbackComp_Injected))

@@ -330,3 +330,12 @@ void FReactionComponentDebug::PrintReactionExecutorRuntimeDebug(const AActor* In
 		InSerial,
 		*FormatReactionComponentData(InData)));
 }
+
+void FReactionComponentDebug::RecordReactionExecutionOwnershipForAudit(const AActor* InOwner, const UObject* InReaction, uint64 InGeneration, int32 InMontageInstanceId, const TCHAR* InEvent)
+{
+	if (!ShouldAuditReactionComponent()) return;
+
+	FLog::Log(FString::Printf(
+		TEXT("[Reaction|Executor|%s] Owner=%s | Executor=%s | Generation=%llu | MontageInstanceId=%d"),
+		InEvent, *GetNameSafe(InOwner), *GetNameSafe(InReaction), InGeneration, InMontageInstanceId));
+}

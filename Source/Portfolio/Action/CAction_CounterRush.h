@@ -35,7 +35,7 @@ public:
 	bool WantIntervention(const FExecutionInterventionQuery& InQuery) const override;
 	bool AllowIntervention(const FExecutionInterventionQuery& InQuery) const override;
 	bool Start(const FActionData& InData, uint32 InActionRequestSerial = 0) override;
-	void CommitStarted() override;
+	bool CommitStarted(uint64 InGeneration) override;
 	bool CanChainCounterAttack() const;
 	AActor* GetRushTarget() const { return RushTarget.Get(); }
 	uint64 GetRushOpportunitySerial() const { return OpportunitySerial; }

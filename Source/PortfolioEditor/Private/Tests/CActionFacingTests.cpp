@@ -140,6 +140,32 @@ namespace ActionFacingTest
 	}
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FActionCleanupReentryTest, "Portfolio.Combat.ExecutionCleanup.ActionReentry",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FActionCleanupReentryTest::RunTest(const FString&)
+{
+	ActionFacingTest::FFixture f;
+	TestTrue(TEXT("First action starts"), f.Action->ApplyActionDecision(f.Result(100)));
+	const uint64 generation = f.Action->GetActiveActionGeneration();
+	int32 cleanupCalls = 0;
+	TestTrue(TEXT("Cleanup registers once"), f.Action->RegisterActiveExecutionCleanup(f.Probe, generation,
+		[&f, generation, &cleanupCalls](const TCHAR* InReason)
+		{
+			++cleanupCalls;
+			f.Action->HandleApplyActionFinished(f.Probe, generation, EActionFinishReason::Interrupted);
+			f.Action->ApplyActionDecision(f.Result(101));
+		}));
+	TestFalse(TEXT("Reentrant replacement remains active"), f.Action->CancelActiveActionForSystem());
+	TestEqual(TEXT("Old cleanup runs once"), cleanupCalls, 1);
+	TestEqual(TEXT("Replacement request survives"), f.Action->GetActiveActionRequestSerial(), uint32(101));
+	const uint64 replacement = f.Action->GetActiveActionGeneration();
+	f.Action->HandleApplyActionFinished(f.Probe, generation, EActionFinishReason::Completed);
+	TestEqual(TEXT("Old completion cannot finish replacement"), f.Action->GetActiveActionGeneration(), replacement);
+	TestTrue(TEXT("Replacement still owns the executor"), f.Action->IsCurrentActionExecution(f.Probe, replacement));
+	f.Action->CancelActiveActionForSystem();
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FComboCollisionTransitionTest, "Portfolio.Combat.ComboCollision.Transition",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 bool FComboCollisionTransitionTest::RunTest(const FString&)

@@ -23,7 +23,7 @@ public:
 	bool Start(const FActionData& InData, uint32 InActionRequestSerial) override;
 
 protected:
-	void CommitStarted() override;
+	bool CommitStarted(uint64 InGeneration) override;
 	void ClearRuntime() override;
 
 public:

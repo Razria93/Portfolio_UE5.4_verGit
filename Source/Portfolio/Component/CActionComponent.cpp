@@ -49,7 +49,7 @@ UCActionComponent::UCActionComponent()
 
 void UCActionComponent::InitializeReferences(const FCharacterComponentReferences& InReferences)
 {
-	if (IsValid(DefenseComp_Injected)) DefenseComp_Injected->EndDodgeExecution(ActiveActionGeneration);
+	RunActiveExecutionCleanup(TEXT("ContextReset"));
 	ClearPendingStartFacing();
 	ActiveActionGeneration = 0;
 
@@ -90,7 +90,7 @@ void UCActionComponent::BeginPlay()
 
 void UCActionComponent::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
-	if (IsValid(DefenseComp_Injected)) DefenseComp_Injected->EndDodgeExecution(ActiveActionGeneration);
+	RunActiveExecutionCleanup(TEXT("ContextReset"));
 	ActiveActionGeneration = 0;
 	ClearPendingStartFacing();
 
@@ -188,6 +188,7 @@ void UCActionComponent::SetInitialActiveActionRuntimeState()
 
 void UCActionComponent::ResetActiveActionRuntimeState()
 {
+	RunActiveExecutionCleanup(TEXT("RuntimeReset"));
 	ActiveActionGeneration = 0;
 
 	ClearPendingStartFacing();
@@ -281,6 +282,15 @@ bool UCActionComponent::CanCommitChain(const UCAction* InAction, const FActionDa
 	if (StateComp_Injected->GetCurrentExecutionState() != EExecutionState::Action) return false;
 
 	return true;
+}
+
+bool UCActionComponent::IsCurrentActionExecution(const UCAction* InAction, uint64 InGeneration) const
+{
+	return IsActive()
+		&& IsValid(InAction)
+		&& InAction == ActiveActionExecutor
+		&& InGeneration != 0
+		&& InGeneration == ActiveActionGeneration;
 }
 
 // Data Resolve
@@ -426,16 +436,17 @@ bool UCActionComponent::CancelActiveActionForSystem()
 {
 	if (!IsActive()) return true;
 
+	const uint64 actionGeneration = ActiveActionGeneration;
 	UCAction* activeExecutor = GetActiveActionExecutor();
 	if (!IsValid(activeExecutor)) return EndActiveAction(EActionFinishReason::Interrupted);
 
 	activeExecutor->Stop(EActionStopReason::Interrupted);
-	if (IsActive())
+	if (IsCurrentActionExecution(activeExecutor, actionGeneration))
 	{
 		return EndActiveAction(EActionFinishReason::Interrupted);
 	}
 
-	return true;
+	return !IsActive();
 }
 
 // Execution Result Hooks
@@ -482,13 +493,30 @@ bool UCActionComponent::HandleApplyActionConsumed(const UCAction* InAction, cons
 	return true;
 }
 
-void UCActionComponent::HandleApplyActionFinished(const UCAction* InAction, EActionFinishReason InFinishReason)
+void UCActionComponent::HandleApplyActionFinished(const UCAction* InAction, uint64 InGeneration, EActionFinishReason InFinishReason)
 {
-	if (!IsActive()) return;
-	if (!IsValid(InAction)) return;
-	if (InAction != GetActiveActionExecutor()) return;
-
+	if (!IsCurrentActionExecution(InAction, InGeneration)) return;
 	EndActiveAction(InFinishReason);
+}
+
+bool UCActionComponent::RegisterActiveExecutionCleanup(
+	const UCAction* InAction, uint64 InGeneration, TUniqueFunction<void(const TCHAR*)> InCleanup)
+{
+	if (!IsCurrentActionExecution(InAction, InGeneration) || !InAction->IsActive()) return false;
+	if (!InCleanup || ActiveExecutionCleanup || ActiveExecutionCleanupGeneration == InGeneration) return false;
+
+	ActiveExecutionCleanup = MoveTemp(InCleanup);
+	ActiveExecutionCleanupGeneration = InGeneration;
+	return true;
+}
+
+void UCActionComponent::RunActiveExecutionCleanup(const TCHAR* InReason)
+{
+	if (!ActiveExecutionCleanup || ActiveExecutionCleanupGeneration != ActiveActionGeneration) return;
+
+	TUniqueFunction<void(const TCHAR*)> cleanup;
+	Swap(cleanup, ActiveExecutionCleanup);
+	cleanup(InReason);
 }
 
 // Execution Collaboration Bridge
@@ -682,7 +710,7 @@ void UCActionComponent::HandleActionCollisionWindowEnd()
 	const uint64 generation = ActiveActionGeneration;
 	const TWeakObjectPtr<UCAction_CounterRush> rush = Cast<UCAction_CounterRush>(GetActiveActionExecutor());
 	WeaponComp_Injected->CloseCollisionWindow();
-	if (rush.IsValid() && ActiveActionGeneration == generation && GetActiveActionExecutor() == rush.Get())
+	if (rush.IsValid() && IsCurrentActionExecution(rush.Get(), generation))
 		rush->HandleStrikeWindowClosed();
 }
 
@@ -925,7 +953,8 @@ bool UCActionComponent::StartAction(const FActionExecutionContext& InContext)
 		return false;
 	}
 
-	const FActionData& incomingData = InContext.ActionData;
+	const FActionExecutionContext incomingContext = InContext;
+	const FActionData& incomingData = incomingContext.ActionData;
 	const uint32 actionPoseScopeHandle = AllocateWeaponActionPoseScopeHandle();
 
 	if (actionPoseScopeHandle == 0)
@@ -941,26 +970,24 @@ bool UCActionComponent::StartAction(const FActionExecutionContext& InContext)
 	}
 
 	ActiveWeaponActionPoseScopeHandle = actionPoseScopeHandle;
-	SetActiveActionContext(InContext);
-	const uint64 actionGeneration = ActiveActionGeneration;
-	EnterActionState(incomingData);
+	const uint64 actionGeneration = SetActiveActionContext(incomingContext);
+	if (!IsCurrentActionExecution(incomingExecutor, actionGeneration)) return false;
 
-	if (!incomingExecutor->Start(incomingData, InContext.ActionRequestSerial))
+	EnterActionState(incomingData);
+	if (!IsCurrentActionExecution(incomingExecutor, actionGeneration)) return false;
+
+	const bool bStarted = incomingExecutor->Start(incomingData, incomingContext.ActionRequestSerial);
+	// A time-zero notify may already have finished or replaced this execution.
+	if (!IsCurrentActionExecution(incomingExecutor, actionGeneration)) return false;
+
+	if (!bStarted)
 	{
-		// Start may synchronously finish and clear the action through a time-zero notify.
-		if (IsActive()
-			&& GetActiveActionExecutor() == incomingExecutor
-			&& ActiveActionGeneration == actionGeneration)
-		{
-			ReleaseActiveWeaponActionPoseScope();
-			ExitActionState(incomingData);
-			ClearActiveActionContext();
-		}
-		FActionComponentDebug::RecordActionRuntimeRejectedForAudit(OwnerCharacter_Injected, InContext, TEXT("StartAction"), TEXT("ExecutorStartFailed"));
+		EndActiveAction(EActionFinishReason::Interrupted);
+		FActionComponentDebug::RecordActionRuntimeRejectedForAudit(OwnerCharacter_Injected, incomingContext, TEXT("StartAction"), TEXT("ExecutorStartFailed"));
 		return false;
 	}
 
-	FActionComponentDebug::PrintActionExecutionContextDebug(OwnerCharacter_Injected, InContext, TEXT("StartAction"));
+	FActionComponentDebug::PrintActionExecutionContextDebug(OwnerCharacter_Injected, incomingContext, TEXT("StartAction"));
 	return true;
 }
 
@@ -999,22 +1026,22 @@ bool UCActionComponent::InterruptActiveAction(const FExecutionInterventionDirect
 {
 	if (!IsActive()) return true;
 
-	const EActionFinishReason finishReason = ConvertExecutionStopReasonToActionFinishReason(InDirective.StopReason);
+	const uint64 actionGeneration = ActiveActionGeneration;
 
 	UCAction* activeExecutor = GetActiveActionExecutor();
 	if (!IsValid(activeExecutor))
 	{
-		return EndActiveAction(finishReason);
+		return EndActiveAction(EActionFinishReason::Interrupted);
 	}
 
 	activeExecutor->Interrupt(InDirective);
 
-	if (IsActive())
+	if (IsCurrentActionExecution(activeExecutor, actionGeneration))
 	{
-		return EndActiveAction(finishReason);
+		return EndActiveAction(EActionFinishReason::Interrupted);
 	}
 
-	return true;
+	return !IsActive();
 }
 
 bool UCActionComponent::EndActiveAction(EActionFinishReason InFinishReason)
@@ -1022,12 +1049,16 @@ bool UCActionComponent::EndActiveAction(EActionFinishReason InFinishReason)
 	if (!IsActive()) return true;
 
 	const FActionData activeData = ActiveActionData;
+	const uint64 generation = ActiveActionGeneration;
+	const UCAction* executor = ActiveActionExecutor;
 
 	ReleaseActiveWeaponActionPoseScope();
+	if (!IsCurrentActionExecution(executor, generation)) return !IsActive();
 
 	if (activeData.IsValidMinimal())
 	{
 		ExitActionState(activeData);
+		if (!IsCurrentActionExecution(executor, generation)) return !IsActive();
 	}
 
 	ClearActiveActionContext();
@@ -1080,31 +1111,36 @@ void UCActionComponent::AdvanceActionGeneration()
 	ActiveActionGeneration = NextActionGeneration;
 }
 
-void UCActionComponent::SetActiveActionContext(const FActionExecutionContext& InContext)
+uint64 UCActionComponent::SetActiveActionContext(const FActionExecutionContext& InContext)
 {
-	if (!InContext.IsValidMinimal()) return;
+	if (!InContext.IsValidMinimal()) return 0;
 
 	AdvanceActionGeneration();
+	const uint64 actionGeneration = ActiveActionGeneration;
 
 	const EActionType prevActionType = ActiveActionType;
 
 	ActiveActionType = InContext.ActionData.ActionDataKey.ActionType;
 	ActiveActionIndex = InContext.ActionData.ActionDataKey.ActionIndex;
-	ActiveActionRequestSerial = InContext.ActionRequestSerial;
 	ActiveActionData = InContext.ActionData;
 	ActiveActionExecutor = InContext.ActionExecutor;
+
+	ActiveActionRequestSerial = InContext.ActionRequestSerial;
 
 	if (OnActionTypeChanged.IsBound())
 	{
 		OnActionTypeChanged.Broadcast(OwnerCharacter_Injected, prevActionType, ActiveActionType);
 	}
+
+	return actionGeneration;
 }
 
 void UCActionComponent::ClearActiveActionContext()
 {
-	if (IsValid(ReactionFeedbackComp_Injected))
-		ReactionFeedbackComp_Injected->EndWeaponGlowOwner(true, ActiveActionGeneration);
-	if (IsValid(DefenseComp_Injected)) DefenseComp_Injected->EndDodgeExecution(ActiveActionGeneration);
+	const uint64 actionGeneration = ActiveActionGeneration;
+	RunActiveExecutionCleanup(TEXT("ContextCleared"));
+	if (ActiveActionGeneration != actionGeneration) return;
+
 	ActiveActionGeneration = 0;
 
 	ClearPendingStartFacing();
@@ -1113,9 +1149,10 @@ void UCActionComponent::ClearActiveActionContext()
 
 	ActiveActionType = EActionType::None;
 	ActiveActionIndex = INDEX_NONE;
-	ActiveActionRequestSerial = 0;
 	ActiveActionData = FActionData();
 	ActiveActionExecutor = nullptr;
+
+	ActiveActionRequestSerial = 0;
 
 	if (OnActionTypeChanged.IsBound())
 	{

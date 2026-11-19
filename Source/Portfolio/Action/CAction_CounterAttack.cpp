@@ -60,15 +60,13 @@ bool UCAction_CounterAttack::Start(const FActionData& InData, uint32 InActionReq
 	return bStarted;
 }
 
-void UCAction_CounterAttack::CommitStarted()
+bool UCAction_CounterAttack::CommitStarted(uint64 InGeneration)
 {
 	ACPlayer* player = Cast<ACPlayer>(OwnerCharacter_Injected);
 	if (!IsValid(player) || !IsValid(WeaponComp_Injected)
-		|| !WeaponComp_Injected->CheckCurrentWeaponType(EWeaponType::Sword)
-		|| !player->TryCommitCounterAttack(StartingOpportunitySerial, ActionRequestSerial_Cached))
-	{
-		Stop(EActionStopReason::Interrupted);
-	}
+		|| !WeaponComp_Injected->CheckCurrentWeaponType(EWeaponType::Sword)) return false;
+
+	return player->TryCommitCounterAttack(StartingOpportunitySerial, ActionRequestSerial_Cached);
 }
 
 void UCAction_CounterAttack::ClearRuntime()

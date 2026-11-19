@@ -47,4 +47,5 @@ public:
 	// Debug Dump
 	static void PrintReactionExecutionContextDebug(const AActor* InOwnerActor, const FReactionExecutionContext& InContext, const TCHAR* InEvent);
 	static void PrintReactionExecutorRuntimeDebug(const AActor* InOwnerActor, const UObject* InReactionExecutor, const FReactionData& InData, const UAnimMontage* InMontage, uint32 InSerial, const TCHAR* InEvent);
+	static void RecordReactionExecutionOwnershipForAudit(const AActor* InOwner, const UObject* InReaction, uint64 InGeneration, int32 InMontageInstanceId, const TCHAR* InEvent);
 };

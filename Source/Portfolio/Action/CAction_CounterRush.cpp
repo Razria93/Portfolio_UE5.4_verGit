@@ -70,16 +70,16 @@ bool UCAction_CounterRush::Start(const FActionData& InData, uint32 InActionReque
 	return Super::Start(InData, InActionRequestSerial);
 }
 
-void UCAction_CounterRush::CommitStarted()
+bool UCAction_CounterRush::CommitStarted(uint64 InGeneration)
 {
 	if (!bIsActive || !IsValid(DefenseComp_Injected)
 		|| OpportunitySerial == 0 || OpportunitySerial != DefenseComp_Injected->GetCounterRushSerial())
 	{
 		Stop(EActionStopReason::Interrupted);
-		return;
+		return false;
 	}
 	UCharacterMovementComponent* movement = OwnerCharacter_Injected->GetCharacterMovement();
-	if (!IsValid(movement)) { Stop(EActionStopReason::Interrupted); return; }
+	if (!IsValid(movement)) { Stop(EActionStopReason::Interrupted); return false; }
 	const float distance = RushPlan.TravelDistance;
 	if (distance > KINDA_SMALL_NUMBER)
 	{
@@ -97,7 +97,7 @@ void UCAction_CounterRush::CommitStarted()
 		{
 			RushSource.Reset();
 			Stop(EActionStopReason::Interrupted);
-			return;
+			return false;
 		}
 	}
 	if (!IsValid(ActionComp_Injected) || !IsValid(DefenseComp_Injected)
@@ -105,7 +105,7 @@ void UCAction_CounterRush::CommitStarted()
 			ActionComp_Injected->GetActiveActionGeneration(), GetActiveMontageInstanceId()))
 	{
 		Stop(EActionStopReason::Interrupted);
-		return;
+		return false;
 	}
 	if (IsValid(MovementComp_Injected))
 	{
@@ -123,6 +123,7 @@ void UCAction_CounterRush::CommitStarted()
 		if (IsValid(ReactionFeedbackComp_Injected))
 			ReactionFeedbackComp_Injected->BeginRushPresentation(OpportunitySerial);
 	if (!bRushMovementActive) RushDebug.End(OwnerCharacter_Injected, TEXT("NoTravelNeeded"));
+	return true;
 }
 
 bool UCAction_CounterRush::CanChainCounterAttack() const

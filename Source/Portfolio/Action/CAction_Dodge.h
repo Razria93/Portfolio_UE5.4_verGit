@@ -24,7 +24,7 @@ public:
 
 protected:
 	// Lifecycle
-	void CommitStarted() override;
+	bool CommitStarted(uint64 InGeneration) override;
 	void StopMontage(float InBlendOutTime) override;
 
 public:
