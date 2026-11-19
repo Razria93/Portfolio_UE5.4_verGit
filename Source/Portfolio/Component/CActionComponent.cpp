@@ -28,7 +28,6 @@
 #include "Core/Debug/FActionComponentDebug.h"
 #include "Core/Debug/FActionFacingDebug.h"
 #include "Core/Debug/FDebugOverlaySnapshotStore.h"
-#include "Core/Debug/FExecutionCollaborationDebug.h"
 #include "Core/Profiling/CCombatCollisionProfilingCounters.h"
 
 #include "GameFramework/Character.h"
@@ -452,54 +451,6 @@ void UCActionComponent::RunActiveExecutionCleanup(const TCHAR* InReason)
 	cleanup(InReason);
 }
 
-// Execution Collaboration Bridge
-
-bool UCActionComponent::TryCommitActiveExecution(const UCAction* InAction, const uint32 InActionRequestSerial)
-{
-	FExecutionCollaborationDebug::RecordStartTrace(
-		OwnerCharacter_Injected,
-		TEXT("SourceCommitNotifyReceived"),
-		FString::Printf(TEXT("ActionSerial=%u | StandardDamage=%.1f"), InActionRequestSerial, ActiveActionData.StandardExecutionDamage));
-
-	if (!IsActive()
-		|| !IsValid(InAction)
-		|| InAction != GetActiveActionExecutor()
-		|| ActiveActionType != EActionType::Execution
-		|| ActiveActionRequestSerial != InActionRequestSerial
-		|| !ActiveActionData.IsValidMinimal())
-	{
-		FExecutionCollaborationDebug::RecordStartTrace(OwnerCharacter_Injected, TEXT("SourceCommitNotifyRejected"), TEXT("InvalidActiveExecution"));
-		return false;
-	}
-
-	if (!IsValid(ExecutionCollaborationComp_Injected))
-	{
-		FExecutionCollaborationDebug::RecordStartTrace(OwnerCharacter_Injected, TEXT("SourceCommitDispatchPreflight"), TEXT("InvalidCollaborationComponent"));
-		return false;
-	}
-
-	const FExecutionCollaborationRuntimeSnapshot runtimeSnapshot = ExecutionCollaborationComp_Injected->GetExecutionCollaborationRuntimeSnapshot();
-	FExecutionCollaborationDebug::RecordStartTrace(
-		OwnerCharacter_Injected,
-		TEXT("SourceCommitDispatchPreflight"),
-		FString::Printf(
-			TEXT("HasSession=%s | Role=%s | State=%s | SessionSerial=%u | Outcome=%s"),
-			runtimeSnapshot.bHasActiveSession ? TEXT("true") : TEXT("false"),
-			runtimeSnapshot.bIsSourceRole ? TEXT("Source") : TEXT("Target"),
-			*UEnum::GetValueAsString(runtimeSnapshot.CollaborationState),
-			runtimeSnapshot.CollaborationContext.SessionId.Serial,
-			*UEnum::GetValueAsString(runtimeSnapshot.CollaborationContext.OutcomePolicy)));
-
-	if (!ExecutionCollaborationComp_Injected->HandleSourceExecutionCommit(ActiveActionRequestSerial, ActiveActionData.StandardExecutionDamage))
-	{
-		FExecutionCollaborationDebug::RecordStartTrace(OwnerCharacter_Injected, TEXT("SourceCommitNotifyRejected"), TEXT("CollaborationRejected"));
-		return false;
-	}
-
-	FExecutionCollaborationDebug::RecordStartTrace(OwnerCharacter_Injected, TEXT("SourceCommitNotifyAccepted"));
-	return true;
-}
-
 // Notify Routing
 
 void UCActionComponent::HandleActionNotifyCommand(EActionNotifyCommand InNotifyCommand)
@@ -800,6 +751,7 @@ FCharacterComponentReferences UCActionComponent::BuildActionExecutorReferences()
 	references.ActionFeedbackComponent = ActionFeedbackComp_Injected;
 	references.ReactionFeedbackComponent = ReactionFeedbackComp_Injected;
 	references.DefenseComponent = DefenseComp_Injected;
+	references.ExecutionCollaborationComponent = ExecutionCollaborationComp_Injected;
 	references.MovementComponent = MovementComp_Injected;
 
 	return references;

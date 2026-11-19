@@ -181,10 +181,6 @@ private:
 	void RunActiveExecutionCleanup(const TCHAR* InReason);
 
 public:
-	// Execution Collaboration Bridge
-	bool TryCommitActiveExecution(const class UCAction* InAction, uint32 InActionRequestSerial);
-
-public:
 	// Notify Routing
 	void HandleActionNotifyCommand(EActionNotifyCommand InNotifyCommand);
 
