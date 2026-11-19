@@ -30,6 +30,7 @@ public:
 public:
 	// Lifecycle
 	bool Start(const FReactionData& InData) override;
+	bool Interrupt(const FExecutionInterventionDirective& InDirective) override;
 
 protected:
 	void CommitStarted(uint64 InGeneration) override;

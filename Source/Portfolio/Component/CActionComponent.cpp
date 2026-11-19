@@ -1,12 +1,10 @@
 #include "Component/CActionComponent.h"
 #include "Component/CReactionFeedbackComponent.h"
-#include "Misc/ScopeExit.h"
 
 #include "ProjectGlobal.h"
 
 #include "Action/CAction_CounterAttack.h"
 #include "Action/CAction_CounterRush.h"
-#include "Character/Player/CPlayer.h"
 
 #include "Component/CMovementComponent.h"
 #include "Component/CWeaponComponent.h"
@@ -351,77 +349,12 @@ bool UCActionComponent::ApplyActionDecision(const FActionExecutionResult& InResu
 		return false;
 	}
 
-	const bool bCounterRush = InResult.ResolvedContext.ActionDataKey.ActionType == EActionType::CounterRush;
-	const uint32 actionRequestSerial = InResult.ResolvedContext.ActionRequestSerial;
-	const bool bCounterAttack = InResult.ResolvedContext.ActionDataKey.ActionType == EActionType::CounterAttack;
-	const TWeakObjectPtr<ACPlayer> counterPlayer = bCounterAttack ? Cast<ACPlayer>(OwnerCharacter_Injected) : nullptr;
-	if (bCounterAttack && (!counterPlayer.IsValid() || !counterPlayer->ReserveCounterAttack(actionRequestSerial))) return false;
-
-	const TWeakObjectPtr<UCDefenseComponent> rushDefense = bCounterRush ? DefenseComp_Injected : nullptr;
-	if (bCounterRush && (!rushDefense.IsValid() || !rushDefense->BeginCounterRushTransition(actionRequestSerial))) return false;
-
-	const TWeakObjectPtr<UCReactionFeedbackComponent> glowFeedback = bCounterRush ? ReactionFeedbackComp_Injected : nullptr;
-	if (glowFeedback.IsValid()) glowFeedback->BeginWeaponGlowTransfer(rushDefense->GetCounterRushSerial());
-	ON_SCOPE_EXIT
-	{
-		if (glowFeedback.IsValid()) glowFeedback->FinishWeaponGlowTransfer();
-		if (rushDefense.IsValid()) rushDefense->EndCounterRushTransition(actionRequestSerial);
-		if (counterPlayer.IsValid()) counterPlayer->EndCounterAttackTransition(actionRequestSerial);
-	};
-	switch (InResult.ApplyMode)
-	{
-	case EExecutionApplyMode::Start:
-	{
-		if (!ApplyOverlayHandlings(InResult.OverlayHandlings))
-		{
-			FActionComponentDebug::RecordActionDecisionRejectedForAudit(OwnerCharacter_Injected, InResult, TEXT("ApplyDecision"), TEXT("OverlayHandlingFailed"));
-			return false;
-		}
-
-		bool bStarted = StartAction(InResult.ResolvedContext);
-		if (bStarted)
-		{
-			FActionComponentDebug::RecordActionDecisionAppliedForAudit(OwnerCharacter_Injected, InResult, TEXT("Start"));
-		}
-		return bStarted;
-	}
-
-	case EExecutionApplyMode::Reserve:
-	{
-		bool bReserved = ReserveAction(InResult.ResolvedContext);
-		if (bReserved)
-		{
-			FActionComponentDebug::RecordActionDecisionAppliedForAudit(OwnerCharacter_Injected, InResult, TEXT("Reserve"));
-		}
-		return bReserved;
-	}
-
-	case EExecutionApplyMode::Intervene:
-	{
-		if (!ApplyExecutionInterventionDirective(InResult.InterventionDirective))
-		{
-			FActionComponentDebug::RecordActionDecisionRejectedForAudit(OwnerCharacter_Injected, InResult, TEXT("ApplyDecision"), TEXT("InterventionFailed"));
-			return false;
-		}
-
-		if (!ApplyOverlayHandlings(InResult.OverlayHandlings))
-		{
-			FActionComponentDebug::RecordActionDecisionRejectedForAudit(OwnerCharacter_Injected, InResult, TEXT("ApplyDecision"), TEXT("OverlayHandlingFailed"));
-			return false;
-		}
-
-		bool bStarted = StartAction(InResult.ResolvedContext);
-		if (bStarted)
-		{
-			FActionComponentDebug::RecordActionDecisionAppliedForAudit(OwnerCharacter_Injected, InResult, TEXT("Intervene"));
-		}
-		return bStarted;
-	}
-
-	default:
-		FActionComponentDebug::RecordActionDecisionRejectedForAudit(OwnerCharacter_Injected, InResult, TEXT("ApplyDecision"), TEXT("InvalidApplyMode"));
-		return false;
-	}
+	const UCAction* executor = InResult.ResolvedContext.ActionExecutor;
+	TUniqueFunction<void()> finishApply = IsValid(executor)
+		? executor->MakeApplyCleanup(InResult.ResolvedContext.ActionRequestSerial) : TUniqueFunction<void()>();
+	const bool bApplied = ApplyDecisionByMode(InResult);
+	if (finishApply) finishApply();
+	return bApplied;
 }
 
 bool UCActionComponent::RequestInterruptActiveAction(const FExecutionInterventionDirective& InDirective)
@@ -905,6 +838,64 @@ UCAction* UCActionComponent::FindActionExecutor(const UClass* InClass)
 }
 
 // Decision Apply
+
+bool UCActionComponent::ApplyDecisionByMode(const FActionExecutionResult& InResult)
+{
+	switch (InResult.ApplyMode)
+	{
+	case EExecutionApplyMode::Start:
+	{
+		if (!ApplyOverlayHandlings(InResult.OverlayHandlings))
+		{
+			FActionComponentDebug::RecordActionDecisionRejectedForAudit(OwnerCharacter_Injected, InResult, TEXT("ApplyDecision"), TEXT("OverlayHandlingFailed"));
+			return false;
+		}
+
+		bool bStarted = StartAction(InResult.ResolvedContext);
+		if (bStarted)
+		{
+			FActionComponentDebug::RecordActionDecisionAppliedForAudit(OwnerCharacter_Injected, InResult, TEXT("Start"));
+		}
+		return bStarted;
+	}
+
+	case EExecutionApplyMode::Reserve:
+	{
+		bool bReserved = ReserveAction(InResult.ResolvedContext);
+		if (bReserved)
+		{
+			FActionComponentDebug::RecordActionDecisionAppliedForAudit(OwnerCharacter_Injected, InResult, TEXT("Reserve"));
+		}
+		return bReserved;
+	}
+
+	case EExecutionApplyMode::Intervene:
+	{
+		if (!ApplyExecutionInterventionDirective(InResult.InterventionDirective))
+		{
+			FActionComponentDebug::RecordActionDecisionRejectedForAudit(OwnerCharacter_Injected, InResult, TEXT("ApplyDecision"), TEXT("InterventionFailed"));
+			return false;
+		}
+
+		if (!ApplyOverlayHandlings(InResult.OverlayHandlings))
+		{
+			FActionComponentDebug::RecordActionDecisionRejectedForAudit(OwnerCharacter_Injected, InResult, TEXT("ApplyDecision"), TEXT("OverlayHandlingFailed"));
+			return false;
+		}
+
+		bool bStarted = StartAction(InResult.ResolvedContext);
+		if (bStarted)
+		{
+			FActionComponentDebug::RecordActionDecisionAppliedForAudit(OwnerCharacter_Injected, InResult, TEXT("Intervene"));
+		}
+		return bStarted;
+	}
+
+	default:
+		FActionComponentDebug::RecordActionDecisionRejectedForAudit(OwnerCharacter_Injected, InResult, TEXT("ApplyDecision"), TEXT("InvalidApplyMode"));
+		return false;
+	}
+}
 
 bool UCActionComponent::ApplyExecutionInterventionDirective(const FExecutionInterventionDirective& InDirective)
 {

@@ -122,6 +122,8 @@ public:
 public:
 	// Knockback
 	bool StartKnockback(const FCombatKnockbackContext& InContext, uint64 InOwnerSerial);
+	void StopOwnedRootMotionSource(const TSharedPtr<FRootMotionSource>& InSource);
+
 	void StopKnockback(uint64 InOwnerSerial, const TCHAR* InReason = TEXT("ReactionEnded"));
 
 public:
@@ -146,6 +148,10 @@ public:
 private:
 	// Component Reference Validation
 	bool ValidateRequiredComponentReferences() const;
+
+private:
+	// Root Motion Cleanup
+	bool CanClearRootMotionHorizontalVelocity(const FRootMotionSource& InSource) const;
 
 private:
 	// Knockback Implementation

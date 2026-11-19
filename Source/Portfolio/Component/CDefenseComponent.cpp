@@ -296,6 +296,16 @@ bool UCDefenseComponent::IsCounterRushPresentationPending(uint64 InSerial) const
 	return PerfectGeneration != 0 ? IsPerfectDodgeActive() : CounterExpiresAt > FPlatformTime::Seconds();
 }
 
+// Counter Rush Target
+
+bool UCDefenseComponent::CaptureCounterRushTarget(uint32 InRequestSerial, uint64 InSourceGeneration, int32 InSourceMontageInstanceId)
+{
+	if (InSourceGeneration == 0 || InSourceGeneration != PerfectGeneration
+		|| InSourceMontageInstanceId == INDEX_NONE || InSourceMontageInstanceId != PerfectMontageInstanceId
+		|| !IsPerfectDodgeActive()) return false;
+	return BeginCounterRushTransition(InRequestSerial);
+}
+
 bool UCDefenseComponent::BeginCounterRushTransition(uint32 InActionRequestSerial)
 {
 	if (InActionRequestSerial == 0 || bCounterTransition || !GetCounterRushTarget()) return false;

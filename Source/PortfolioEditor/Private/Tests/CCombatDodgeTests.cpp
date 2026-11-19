@@ -498,7 +498,7 @@ bool FWeaponGlowOwnershipTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("Repeated Start cannot extend deadline"), feedback->WeaponSafetyDeadline, deadline);
 	f.Player->GetMesh()->GetAnimInstance()->Montage_SetPosition(data.Montage, .9f);
 	const uint64 serial = f.Defense->GetCounterRushSerial();
-	feedback->BeginWeaponGlowTransfer(serial);
+	feedback->BeginWeaponGlowTransfer(serial, 17);
 	f.References.ReactionComponent->GetActiveReactionExecutor()->Complete();
 	TestFalse(TEXT("Pending handoff survives old reaction cleanup"), feedback->WeaponEnvelopeState.bReleased);
 	auto* rush = NewObject<UCAction_CounterRush>(f.Actions);
@@ -527,9 +527,9 @@ bool FWeaponGlowOwnershipTest::RunTest(const FString& Parameters)
 	feedback->TickComponent(0.f, LEVELTICK_All, nullptr);
 	TestFalse(TEXT("Missing End times out and restores"), feedback->WeaponEnvelopeState.bRunning);
 	feedback->StartWeaponGlow(false, next, 1.f, 0.f, .18f, 8.f);
-	feedback->BeginWeaponGlowTransfer(feedback->WeaponOpportunitySerial);
+	feedback->BeginWeaponGlowTransfer(feedback->WeaponOpportunitySerial, 18);
 	feedback->EndWeaponGlowOwner(false, next);
-	feedback->FinishWeaponGlowTransfer();
+	feedback->FinishWeaponGlowTransfer(18);
 	TestTrue(TEXT("Failed handoff releases ended owner"), feedback->WeaponEnvelopeState.bReleased);
 	feedback->RestoreCounterWeapon();
 	feedback->StartWeaponGlow(false, next, 1.f, 0.f, .18f, 8.f);
@@ -1222,11 +1222,11 @@ bool FBodyGlowOwnershipTest::RunTest(const FString& Parameters)
 			if (!TestNotNull(TEXT("Weapon class for transfer"), weaponClass)) return false;
 			Field<ACWeaponActor*>(f.References.WeaponComponent, TEXT("WeaponActor")) = f.World->SpawnActor<ACWeaponActor>(weaponClass);
 			feedback->StartWeaponGlow(false, generation, 1.f, .08f, .18f, 8.f);
-			feedback->BeginWeaponGlowTransfer(f.LastPacket.ResultSerial);
+			feedback->BeginWeaponGlowTransfer(f.LastPacket.ResultSerial, 19);
 			reaction->Complete();
 			TestTrue(TEXT("Counter handoff releases body owner"), feedback->BodyEnvelopeState.bReleased);
 			TestFalse(TEXT("Counter handoff preserves weapon independently"), feedback->WeaponEnvelopeState.bReleased);
-			feedback->FinishWeaponGlowTransfer();
+			feedback->FinishWeaponGlowTransfer(19);
 		}
 		else if (scenario == 4)
 		{

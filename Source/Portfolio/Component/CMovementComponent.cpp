@@ -185,6 +185,19 @@ bool UCMovementComponent::StartKnockback(const FCombatKnockbackContext& InContex
 	return true;
 }
 
+void UCMovementComponent::StopOwnedRootMotionSource(const TSharedPtr<FRootMotionSource>& InSource)
+{
+	if (!InSource.IsValid() || !IsValid(CharacterMovementComp_Injected)
+		|| CharacterMovementComp_Injected->GetRootMotionSourceByID(InSource->LocalID) != InSource) return;
+	if (CanClearRootMotionHorizontalVelocity(*InSource))
+	{
+		CharacterMovementComp_Injected->Velocity.X = 0.f;
+		CharacterMovementComp_Injected->Velocity.Y = 0.f;
+	}
+	InSource->FinishVelocityParams.Mode = ERootMotionFinishVelocityMode::MaintainLastRootMotionVelocity;
+	CharacterMovementComp_Injected->RemoveRootMotionSourceByID(InSource->LocalID);
+}
+
 void UCMovementComponent::StopKnockback(const uint64 InOwnerSerial, const TCHAR* InReason)
 {
 	if (InOwnerSerial == 0 || InOwnerSerial != KnockbackOwnerSerial) return;
@@ -368,6 +381,27 @@ bool UCMovementComponent::ValidateRequiredComponentReferences() const
 	return bValid;
 }
 
+// Root Motion Cleanup
+
+bool UCMovementComponent::CanClearRootMotionHorizontalVelocity(const FRootMotionSource& InSource) const
+{
+	if (!IsValid(CharacterMovementComp_Injected) || !CharacterMovementComp_Injected->IsMovingOnGround()) return false;
+	if (!IsValid(OwnerCharacter_Injected) || OwnerCharacter_Injected->IsPlayingRootMotion()) return false;
+	if (!InSource.Status.HasFlag(ERootMotionSourceStatusFlags::Prepared)) return false;
+
+	const FRootMotionSourceGroup& sources = CharacterMovementComp_Injected->CurrentRootMotion;
+	const auto hasOtherSource = [&InSource](const TSharedPtr<FRootMotionSource>& InCandidateSource)
+	{
+		return InCandidateSource.IsValid() && InCandidateSource.Get() != &InSource;
+	};
+
+	if (sources.RootMotionSources.ContainsByPredicate(hasOtherSource)
+		|| sources.PendingAddRootMotionSources.ContainsByPredicate(hasOtherSource)) return false;
+
+	const FVector sourceVelocity = InSource.RootMotionParams.GetRootMotionTransform().GetTranslation();
+	return FVector2D(CharacterMovementComp_Injected->Velocity).Equals(FVector2D(sourceVelocity), KINDA_SMALL_NUMBER);
+}
+
 // Knockback Implementation
 
 bool UCMovementComponent::CanApplyKnockback(const TCHAR** OutReason) const
@@ -400,33 +434,7 @@ void UCMovementComponent::ClearKnockback(const TCHAR* InReason)
 	FCombatKnockbackDebug::RecordStopped(this, InReason);
 	++KnockbackGeneration;
 
-	if (KnockbackSource.IsValid() 
-		&& IsValid(CharacterMovementComp_Injected) 
-		&& CharacterMovementComp_Injected->GetRootMotionSourceByID(KnockbackSource->LocalID) == KnockbackSource)
-	{
-		const FRootMotionSourceGroup& sources = CharacterMovementComp_Injected->CurrentRootMotion;
-
-		const auto hasOtherSource = [this](const TSharedPtr<FRootMotionSource>& InSource)
-			{
-				return InSource.IsValid() && InSource != KnockbackSource;
-			};
-
-		const bool bHasOtherSource = sources.RootMotionSources.ContainsByPredicate(hasOtherSource) || sources.PendingAddRootMotionSources.ContainsByPredicate(hasOtherSource);
-
-		const FVector sourceVelocity = KnockbackSource->RootMotionParams.GetRootMotionTransform().GetTranslation();
-		const bool bHasOwnedVelocity = FVector2D(CharacterMovementComp_Injected->Velocity).Equals(FVector2D(sourceVelocity), KINDA_SMALL_NUMBER);
-
-		if (!bHasOtherSource 
-			&& CharacterMovementComp_Injected->IsMovingOnGround()
-			&& IsValid(OwnerCharacter_Injected) && !OwnerCharacter_Injected->IsPlayingRootMotion()
-			&& KnockbackSource->Status.HasFlag(ERootMotionSourceStatusFlags::Prepared) && bHasOwnedVelocity)
-		{
-			CharacterMovementComp_Injected->Velocity.X = 0.f;
-			CharacterMovementComp_Injected->Velocity.Y = 0.f;
-		}
-
-		CharacterMovementComp_Injected->RemoveRootMotionSourceByID(KnockbackSource->LocalID);
-	}
+	StopOwnedRootMotionSource(KnockbackSource);
 
 	KnockbackSource.Reset();
 	KnockbackOwnerSerial = 0;

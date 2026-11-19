@@ -110,6 +110,7 @@ public:
 	uint64 GetCounterRushSerial() const;
 	// Presentation lifetime, not input eligibility: includes the pre-connect preparation phase.
 	bool IsCounterRushPresentationPending(uint64 InSerial) const;
+	uint64 GetPerfectDodgeGeneration() const { return PerfectGeneration; }
 	AActor* GetPerfectDodgeAttacker() const { return PerfectGeneration != 0 ? PerfectAttacker.Get() : nullptr; }
 
 public:
@@ -123,6 +124,7 @@ public:
 	void ClearPendingPerfectDodgeRequest(uint64 InResultSerial);
 	void BeginPerfectDodgeExecution(uint64 InGeneration, UAnimMontage* InMontage, int32 InMontageInstanceId, uint64 InResultSerial);
 	void EndPerfectDodgeExecution(uint64 InGeneration, bool bCompleted = false);
+	bool CaptureCounterRushTarget(uint32 InRequestSerial, uint64 InSourceGeneration, int32 InSourceMontageInstanceId);
 	bool BeginCounterRushTransition(uint32 InActionRequestSerial);
 	AActor* GetReservedCounterRushTarget(uint32 InActionRequestSerial) const;
 	void EndCounterRushTransition(uint32 InActionRequestSerial);

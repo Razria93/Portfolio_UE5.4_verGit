@@ -19,6 +19,9 @@ public:
 	// Decision
 	FExecutionDecisionResult ResolveExecutionDecision(const FExecutionDecisionQuery& InQuery) const override;
 
+	// Decision Apply
+	TUniqueFunction<void()> MakeApplyCleanup(uint32 InActionRequestSerial) const override;
+
 	// Lifecycle
 	bool Start(const FActionData& InData, uint32 InActionRequestSerial) override;
 

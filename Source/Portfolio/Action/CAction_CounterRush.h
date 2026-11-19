@@ -34,7 +34,13 @@ public:
 	FExecutionDecisionResult ResolveExecutionDecision(const FExecutionDecisionQuery& InQuery) const override;
 	bool WantIntervention(const FExecutionInterventionQuery& InQuery) const override;
 	bool AllowIntervention(const FExecutionInterventionQuery& InQuery) const override;
+
+	// Decision Apply
+	TUniqueFunction<void()> MakeApplyCleanup(uint32 InActionRequestSerial) const override;
+
+	// Lifecycle
 	bool Start(const FActionData& InData, uint32 InActionRequestSerial = 0) override;
+	void Interrupt(const FExecutionInterventionDirective& InDirective) override;
 	bool CommitStarted(uint64 InGeneration) override;
 	bool CanChainCounterAttack() const;
 	AActor* GetRushTarget() const { return RushTarget.Get(); }

@@ -241,6 +241,7 @@ private:
 
 private:
 	// Decision Apply
+	bool ApplyDecisionByMode(const FActionExecutionResult& InResult);
 	bool ApplyExecutionInterventionDirective(const FExecutionInterventionDirective& InDirective);
 	bool ApplyOverlayHandlings(const TArray<EObservableOverlayHandling>& InHandlings);
 

@@ -66,6 +66,29 @@ bool UCReaction_PerfectDodge::Start(const FReactionData& InData)
 	return Super::Start(InData);
 }
 
+bool UCReaction_PerfectDodge::Interrupt(const FExecutionInterventionDirective& InDirective)
+{
+	const bool bCounterRush = InDirective.IncomingPart.IsActionParticipant()
+		&& InDirective.IncomingPart.GetActionContext().ActionDataKey.ActionType == EActionType::CounterRush;
+	if (!bCounterRush) return Super::Interrupt(InDirective);
+	if (!InDirective.IsValidRequest() || InDirective.StopReason != EExecutionStopReason::Interrupted
+		|| !InDirective.ActivePart.IsReactionParticipant() || InDirective.ActivePart.GetExecutor() != this
+		|| !IsValid(ReactionComp_Injected) || !IsValid(DefenseComp_Injected)) return false;
+
+	const uint64 generation = ReactionComp_Injected->GetActiveReactionGeneration();
+	FReactionExecutionContext context;
+	if (!ReactionComp_Injected->IsCurrentReactionExecution(this, generation)
+		|| !ReactionComp_Injected->GetActiveReactionContext(context)
+		|| context.CombatSignalResultSerial == 0
+		|| context.CombatSignalResultSerial != InDirective.ActivePart.GetReactionContext().CombatSignalResultSerial) return false;
+
+	const uint32 requestSerial = InDirective.IncomingPart.GetActionContext().ActionRequestSerial;
+	if (!DefenseComp_Injected->CaptureCounterRushTarget(requestSerial, generation, GetActiveMontageInstanceId())) return false;
+	if (IsValid(ReactionFeedbackComp_Injected))
+		ReactionFeedbackComp_Injected->BeginWeaponGlowTransfer(DefenseComp_Injected->GetCounterRushSerial(), requestSerial);
+	return Super::Interrupt(InDirective);
+}
+
 void UCReaction_PerfectDodge::CommitStarted(uint64 InGeneration)
 {
 	if (!IsValid(ReactionComp_Injected) || !IsValid(DefenseComp_Injected)) return;
@@ -85,7 +108,8 @@ void UCReaction_PerfectDodge::CommitStarted(uint64 InGeneration)
 				feedback->EndBodyGlowOwner(InGeneration);
 				feedback->EndWeaponGlowOwner(false, InGeneration);
 			}
-			if (defense.IsValid()) defense->EndPerfectDodgeExecution(InGeneration, !bInInterrupted);
+			if (defense.IsValid())
+				defense->EndPerfectDodgeExecution(InGeneration, !bInInterrupted && FCString::Strcmp(InReason, TEXT("ReactionCompleted")) == 0);
 		})) return;
 
 	DefenseComp_Injected->BeginPerfectDodgeExecution(InGeneration, ActiveMontage_Cached,

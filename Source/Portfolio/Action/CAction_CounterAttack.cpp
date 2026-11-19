@@ -42,6 +42,17 @@ FExecutionDecisionResult UCAction_CounterAttack::ResolveExecutionDecision(const 
 	return result;
 }
 
+// Decision Apply
+
+TUniqueFunction<void()> UCAction_CounterAttack::MakeApplyCleanup(uint32 InActionRequestSerial) const
+{
+	const TWeakObjectPtr<ACPlayer> player = Cast<ACPlayer>(OwnerCharacter_Injected);
+	return [player, InActionRequestSerial]()
+	{
+		if (player.IsValid()) player->EndCounterAttackTransition(InActionRequestSerial);
+	};
+}
+
 // Lifecycle
 
 bool UCAction_CounterAttack::Start(const FActionData& InData, uint32 InActionRequestSerial)
