@@ -150,7 +150,7 @@ bool UCDefenseComponent::CanDodge() const
 		: DodgeTuning.ContainsInvulnerabilityPosition(position));
 }
 
-EDamageDefenseOutcome UCDefenseComponent::ResolveDodgeContact()
+EDamageDefenseOutcome UCDefenseComponent::ResolveDodgeContact() const
 {
 	if (IsPerfectDodgeActive()) return EDamageDefenseOutcome::Dodge;
 	float position;
@@ -158,14 +158,17 @@ EDamageDefenseOutcome UCDefenseComponent::ResolveDodgeContact()
 		? UCAnimNotifyState_DodgeWindow::Contains(DodgeMontage.Get(), EDodgeWindowKind::Invulnerability, position)
 		: DodgeTuning.ContainsInvulnerabilityPosition(position)))
 		return EDamageDefenseOutcome::None;
-	if (!bPerfectConsumed && (DodgeTuning.bUseMontageWindows
+	const bool bCanConsumePerfect = !bPerfectConsumed && (DodgeTuning.bUseMontageWindows
 		? UCAnimNotifyState_DodgeWindow::Contains(DodgeMontage.Get(), EDodgeWindowKind::Perfect, position)
-		: DodgeTuning.ContainsPerfectPosition(position)))
-	{
-		bPerfectConsumed = true;
-		return EDamageDefenseOutcome::PerfectDodge;
-	}
-	return EDamageDefenseOutcome::Dodge;
+		: DodgeTuning.ContainsPerfectPosition(position));
+	return bCanConsumePerfect ? EDamageDefenseOutcome::PerfectDodge : EDamageDefenseOutcome::Dodge;
+}
+
+void UCDefenseComponent::ConsumePerfectDodgeContact()
+{
+	if (ResolveDodgeContact() != EDamageDefenseOutcome::PerfectDodge) return;
+
+	bPerfectConsumed = true;
 }
 
 void UCDefenseComponent::PreparePerfectDodge(uint64 InResultSerial, AActor* InAttacker)
@@ -198,17 +201,23 @@ bool UCDefenseComponent::CanCommitPerfectDodge(uint64 InResultSerial) const
 		&& IsValid(HealthComp_Injected) && HealthComp_Injected->IsAlive();
 }
 
-void UCDefenseComponent::BeginPerfectDodgeExecution(uint64 InGeneration, UAnimMontage* InMontage, uint64 InResultSerial)
+void UCDefenseComponent::BeginPerfectDodgeExecution(uint64 InGeneration, UAnimMontage* InMontage, int32 InMontageInstanceId, uint64 InResultSerial)
 {
 	if (InGeneration == 0 || !CanCommitPerfectDodge(InResultSerial)
 		|| !IsValid(ReactionComp_Injected) || ReactionComp_Injected->GetActiveReactionGeneration() != InGeneration
 		|| !ReactionComp_Injected->IsActiveReactionType(EReactionType::PerfectDodge)
-		|| !IsValid(OwnerCharacter_Injected) || !IsValid(InMontage)) return;
-	UAnimInstance* anim = OwnerCharacter_Injected->GetMesh()->GetAnimInstance();
-	FAnimMontageInstance* instance = anim ? anim->GetActiveInstanceForMontage(InMontage) : nullptr;
-	if (!instance || !instance->IsPlaying()) return;
+		|| !IsValid(OwnerCharacter_Injected) || !IsValid(InMontage) || InMontageInstanceId == INDEX_NONE) return;
+
+	const UCReaction* executor = ReactionComp_Injected->GetActiveReactionExecutor();
+	if (!IsValid(executor) || !executor->IsActive() || executor->GetActiveMontageInstanceId() != InMontageInstanceId) return;
+
+	const USkeletalMeshComponent* mesh = OwnerCharacter_Injected->GetMesh();
+	UAnimInstance* anim = IsValid(mesh) ? mesh->GetAnimInstance() : nullptr;
+	const FAnimMontageInstance* instance = anim ? anim->GetMontageInstanceForID(InMontageInstanceId) : nullptr;
+	if (!instance || instance->Montage != InMontage || !instance->IsPlaying() || instance->IsStopped()) return;
+
 	PerfectGeneration = InGeneration;
-	PerfectMontageInstanceId = instance->GetInstanceID();
+	PerfectMontageInstanceId = InMontageInstanceId;
 	PerfectMontage = InMontage;
 	PerfectAttacker = PendingPerfectTarget;
 	ClearCounterRush();

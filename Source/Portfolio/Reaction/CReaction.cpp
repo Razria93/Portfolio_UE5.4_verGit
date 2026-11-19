@@ -159,7 +159,7 @@ bool UCReaction::Start(const FReactionData& InData)
 		return false;
 	}
 
-	if (IsValid(ReactionComp_Injected)) ReactionComp_Injected->HandleApplyReactionStarted(this, reactionGeneration);
+	CommitStarted(reactionGeneration);
 	if (!bIsActive || (IsValid(ReactionComp_Injected) && ReactionComp_Injected->GetActiveReactionGeneration() != reactionGeneration)) return false;
 	const FReactionFeedbackRequest feedbackRequest = BuildFeedbackRequest(EReactionFeedbackTiming::Start);
 	PlayFeedbackRequest(feedbackRequest);
@@ -167,6 +167,10 @@ bool UCReaction::Start(const FReactionData& InData)
 	FReactionComponentDebug::PrintReactionExecutorRuntimeDebug(OwnerCharacter_Injected, this, ActiveData_Cached, ActiveMontage_Cached, CachedSerial_ActivePlay, TEXT("Start"));
 
 	return true;
+}
+
+void UCReaction::CommitStarted(uint64 InGeneration)
+{
 }
 
 void UCReaction::Interrupt(const FExecutionInterventionDirective& InDirective)

@@ -208,6 +208,8 @@ bool FDodgeMontageWindowTest::RunTest(const FString& Parameters)
 	anim->Montage_SetPosition(f.Montage, .1f);
 	TestTrue(TEXT("Start inclusive without NotifyBegin delivery"), f.Defense->CanDodge());
 	TestTrue(TEXT("Perfect contact"), f.Defense->ResolveDodgeContact() == EDamageDefenseOutcome::PerfectDodge);
+	TestTrue(TEXT("Reading the outcome does not spend the window"), f.Defense->ResolveDodgeContact() == EDamageDefenseOutcome::PerfectDodge);
+	f.Defense->ConsumePerfectDodgeContact();
 	TestTrue(TEXT("Success only once per execution"), f.Defense->ResolveDodgeContact() == EDamageDefenseOutcome::Dodge);
 	anim->Montage_SetPosition(f.Montage, .5f);
 	TestFalse(TEXT("End exclusive without NotifyEnd delivery"), f.Defense->CanDodge());

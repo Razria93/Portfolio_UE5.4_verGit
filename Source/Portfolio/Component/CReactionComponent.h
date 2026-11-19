@@ -127,7 +127,6 @@ public:
 
 public:
 	// Execution Result Hooks
-	void HandleApplyReactionStarted(const UCReaction* InReaction, uint64 InReactionGeneration);
 	void HandleApplyReactionFinished(const UCReaction* InReaction, EReactionFinishReason InFinishReason);
 
 public:
