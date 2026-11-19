@@ -450,6 +450,19 @@ bool FActionFacingGatesTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FPlayerRequestSerialTest, "Portfolio.Combat.ActionFacing.NumberedPlayerRequests",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FPlayerRequestSerialTest::RunTest(const FString&)
+{
+	ActionFacingTest::FFixture f;
+	f.References.ActionOrchestratorComponent->InitializeReferences(f.References);
+	const FActionRequestResult first = f.Player->HandleCombatAction(ECombatActionIntent::ComboAttack);
+	const FActionRequestResult second = f.Player->HandleCombatAction(ECombatActionIntent::Dodge);
+	TestTrue(TEXT("Even rejected player inputs have distinct nonzero request numbers"),
+		first.ActionRequestSerial != 0 && second.ActionRequestSerial != 0 && first.ActionRequestSerial != second.ActionRequestSerial);
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FActionFacingPlayerInputTest, "Portfolio.Combat.ActionFacing.PlayerInputZeroSerial",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 bool FActionFacingPlayerInputTest::RunTest(const FString& Parameters)

@@ -46,6 +46,26 @@ void UCDefenseComponent::InitializeReferences(const FCharacterComponentReference
 	ValidateRequiredComponentReferences();
 }
 
+// Component Reference Validation
+
+bool UCDefenseComponent::ValidateRequiredComponentReferences() const
+{
+	bool bValid = true;
+
+	const FRequiredReference requiredReferences[] =
+	{
+		{ OwnerCharacter_Injected, TEXT("ACharacter Owner") },
+		{ MovementComp_Injected, TEXT("UCMovementComponent") },
+	};
+
+	for (const FRequiredReference& reference : requiredReferences)
+	{
+		bValid &= FReferenceValidation::EnsureRequiredReference(reference.Object, reference.Label, OwnerCharacter_Injected, this);
+	}
+
+	return bValid;
+}
+
 // Component Lifecycle
 
 void UCDefenseComponent::EndPlay(const EEndPlayReason::Type InEndPlayReason)
@@ -58,6 +78,8 @@ void UCDefenseComponent::EndPlay(const EEndPlayReason::Type InEndPlayReason)
 	EndPerfectDodgeExecution(PerfectGeneration);
 	Super::EndPlay(InEndPlayReason);
 }
+
+// Owner Health Events
 
 void UCDefenseComponent::HandleOwnerHealthChanged()
 {
@@ -79,12 +101,183 @@ void UCDefenseComponent::HandleOwnerDeadStateChanged(EDeadState InPrevious, EDea
 	ClearCounterRush();
 }
 
-void UCDefenseComponent::HandleCounterTargetDeadStateChanged(EDeadState InPrevious, EDeadState InCurrent)
+// Guard Event Entry
+
+void UCDefenseComponent::HandleGuardInputPressed()
 {
-	if (InCurrent == EDeadState::Dead) ClearCounterRush();
+	BeginGuardIntent();
 }
 
-// Dodge Execution Ownership
+void UCDefenseComponent::HandleGuardInputReleased()
+{
+	EndGuardIntent();
+}
+
+void UCDefenseComponent::HandleGuardInStarted()
+{
+	BlockGuardStart();
+
+	BeginGuardPose();
+	CloseGuardWindow();
+	OpenParryWindow();
+
+	ApplyGuardMovementGaitOverride();
+}
+
+void UCDefenseComponent::HandleGuardOutStarted()
+{
+	BlockGuardStart();
+
+	EndGuardPose();
+	CloseGuardWindow();
+	CloseParryWindow();
+
+	ClearMovementGaitOverride();
+}
+
+void UCDefenseComponent::HandleSwitchToGuard()
+{
+	CloseParryWindow();
+
+	if (WantsGuarding())
+	{
+		OpenGuardWindow();
+	}
+	else
+	{
+		CloseGuardWindow();
+	}
+}
+
+void UCDefenseComponent::HandleAllowGuardStart()
+{
+	AllowGuardStart();
+}
+
+void UCDefenseComponent::HandleGuardLifecycleCompleted()
+{
+	ClearGuardState();
+}
+
+void UCDefenseComponent::HandleGuardLifecycleInterrupted()
+{
+	ClearGuardState();
+}
+
+// Guard State Cleanup
+
+void UCDefenseComponent::ClearGuardState()
+{
+	AllowGuardStart();
+	EndGuardIntent();
+
+	EndGuardPose();
+	CloseGuardWindow();
+	CloseParryWindow();
+
+	ClearMovementGaitOverride();
+}
+
+void UCDefenseComponent::ClearGuardOverlay()
+{
+	EndGuardPose();
+	CloseGuardWindow();
+	CloseParryWindow();
+
+	ClearMovementGaitOverride();
+}
+
+void UCDefenseComponent::RestoreGuardOverlay()
+{
+	if (WantsGuarding())
+	{
+		BeginGuardPose();
+		OpenGuardWindow();
+		CloseParryWindow();
+
+		ApplyGuardMovementGaitOverride();
+	}
+}
+
+// Guard State Primitive
+
+void UCDefenseComponent::AllowGuardStart()
+{
+	bCanStartGuard = true;
+}
+
+void UCDefenseComponent::BlockGuardStart()
+{
+	bCanStartGuard = false;
+}
+
+void UCDefenseComponent::BeginGuardIntent()
+{
+	bWantsGuarding = true;
+}
+
+void UCDefenseComponent::EndGuardIntent()
+{
+	bWantsGuarding = false;
+}
+
+void UCDefenseComponent::BeginGuardPose()
+{
+	bIsGuardingPose = true;
+}
+
+void UCDefenseComponent::EndGuardPose()
+{
+	bIsGuardingPose = false;
+}
+
+void UCDefenseComponent::OpenGuardWindow()
+{
+	bCanGuard = true;
+}
+
+void UCDefenseComponent::CloseGuardWindow()
+{
+	bCanGuard = false;
+}
+
+void UCDefenseComponent::OpenParryWindow()
+{
+	bCanParry = true;
+}
+
+void UCDefenseComponent::CloseParryWindow()
+{
+	bCanParry = false;
+}
+
+// Movement Gait Override
+
+void UCDefenseComponent::ApplyGuardMovementGaitOverride()
+{
+	if (!IsValid(MovementComp_Injected)) return;
+
+	MovementComp_Injected->ApplyMovementGaitOverride(EMovementGait::Walk);
+}
+
+void UCDefenseComponent::ClearMovementGaitOverride()
+{
+	if (!IsValid(MovementComp_Injected)) return;
+
+	MovementComp_Injected->ClearMovementGaitOverride();
+}
+
+// Dodge Query
+
+bool UCDefenseComponent::IsDodgeInvulnerabilityActive() const
+{
+	float position;
+	return TryGetDodgePosition(position) && (DodgeTuning.bUseMontageWindows
+		? UCAnimNotifyState_DodgeWindow::Contains(DodgeMontage.Get(), EDodgeWindowKind::Invulnerability, position)
+		: DodgeTuning.ContainsInvulnerabilityPosition(position));
+}
+
+// Dodge Execution
 
 void UCDefenseComponent::BeginDodgeExecution(uint64 InGeneration, UAnimMontage* InMontage, int32 InMontageInstanceId)
 {
@@ -122,37 +315,11 @@ void UCDefenseComponent::ClearDodgeState()
 	bPerfectConsumed = false;
 }
 
-bool UCDefenseComponent::TryGetDodgePosition(float& OutPosition) const
-{
-	OutPosition = 0.f;
-	if (DodgeGeneration == 0 || !DodgeMontage.IsValid()
-		|| !IsValid(OwnerCharacter_Injected) || OwnerCharacter_Injected->IsActorBeingDestroyed()
-		|| !IsValid(HealthComp_Injected) || !HealthComp_Injected->IsAlive()
-		|| !IsValid(ActionComp_Injected)
-		|| ActionComp_Injected->GetActiveActionGeneration() != DodgeGeneration
-		|| !ActionComp_Injected->IsActiveActionType(EActionType::Dodge)) return false;
-
-	const UCAction* executor = ActionComp_Injected->GetActiveActionExecutor();
-	if (!IsValid(executor) || !executor->IsActive()) return false;
-	UAnimInstance* animInstance = OwnerCharacter_Injected->GetMesh()->GetAnimInstance();
-	const FAnimMontageInstance* montageInstance = animInstance ? animInstance->GetActiveInstanceForMontage(DodgeMontage.Get()) : nullptr;
-	if (!montageInstance || !montageInstance->IsPlaying()
-		|| montageInstance->GetInstanceID() != DodgeMontageInstanceId) return false;
-	OutPosition = montageInstance->GetPosition();
-	return true;
-}
-
-bool UCDefenseComponent::CanDodge() const
-{
-	float position;
-	return TryGetDodgePosition(position) && (DodgeTuning.bUseMontageWindows
-		? UCAnimNotifyState_DodgeWindow::Contains(DodgeMontage.Get(), EDodgeWindowKind::Invulnerability, position)
-		: DodgeTuning.ContainsInvulnerabilityPosition(position));
-}
+// Dodge Contact Resolution
 
 EDamageDefenseOutcome UCDefenseComponent::ResolveDodgeContact() const
 {
-	if (IsPerfectDodgeActive()) return EDamageDefenseOutcome::Dodge;
+	if (IsPerfectDodgeExecutionActive()) return EDamageDefenseOutcome::Dodge;
 	float position;
 	if (!TryGetDodgePosition(position) || !(DodgeTuning.bUseMontageWindows
 		? UCAnimNotifyState_DodgeWindow::Contains(DodgeMontage.Get(), EDodgeWindowKind::Invulnerability, position)
@@ -171,19 +338,36 @@ void UCDefenseComponent::ConsumePerfectDodgeContact()
 	bPerfectConsumed = true;
 }
 
+// Dodge Position Query
+
+bool UCDefenseComponent::TryGetDodgePosition(float& OutPosition) const
+{
+	OutPosition = 0.f;
+	if (DodgeGeneration == 0 || !DodgeMontage.IsValid()
+		|| !IsValid(OwnerCharacter_Injected) || OwnerCharacter_Injected->IsActorBeingDestroyed()
+		|| !IsValid(HealthComp_Injected) || !HealthComp_Injected->IsAlive()
+		|| !IsValid(ActionComp_Injected)
+		|| ActionComp_Injected->GetActiveActionGeneration() != DodgeGeneration
+		|| !ActionComp_Injected->IsActiveActionType(EActionType::Dodge)) return false;
+
+	const UCAction* executor = ActionComp_Injected->GetActiveActionExecutor();
+	if (!IsValid(executor) || !executor->IsActive()) return false;
+	UAnimInstance* animInstance = GetOwnerMeshAnimInstance();
+	const FAnimMontageInstance* montageInstance = animInstance ? animInstance->GetActiveInstanceForMontage(DodgeMontage.Get()) : nullptr;
+	if (!montageInstance || !montageInstance->IsPlaying()
+		|| montageInstance->GetInstanceID() != DodgeMontageInstanceId) return false;
+	OutPosition = montageInstance->GetPosition();
+	return true;
+}
+
+// Perfect Dodge Request
+
 void UCDefenseComponent::SetPendingPerfectDodgeRequest(uint64 InResultSerial, AActor* InAttacker)
 {
-	if (InResultSerial == 0 || !bPerfectConsumed || !CanDodge()) return;
+	if (InResultSerial == 0 || !bPerfectConsumed || !IsDodgeInvulnerabilityActive()) return;
 	PendingPerfectSerial = InResultSerial;
 	PendingPerfectDodgeGeneration = DodgeGeneration;
 	PendingPerfectTarget = InAttacker;
-}
-
-bool UCDefenseComponent::CanStartPerfectDodge(uint64 InResultSerial) const
-{
-	return InResultSerial != 0 && PendingPerfectSerial == InResultSerial
-		&& PendingPerfectDodgeGeneration != 0 && DodgeGeneration == PendingPerfectDodgeGeneration
-		&& CanDodge();
 }
 
 void UCDefenseComponent::ClearPendingPerfectDodgeRequest(uint64 InResultSerial)
@@ -194,16 +378,39 @@ void UCDefenseComponent::ClearPendingPerfectDodgeRequest(uint64 InResultSerial)
 	PendingPerfectTarget.Reset();
 }
 
-bool UCDefenseComponent::CanCommitPerfectDodge(uint64 InResultSerial) const
+bool UCDefenseComponent::CanStartRequestedPerfectDodge(uint64 InResultSerial) const
+{
+	return InResultSerial != 0 && PendingPerfectSerial == InResultSerial
+		&& PendingPerfectDodgeGeneration != 0 && DodgeGeneration == PendingPerfectDodgeGeneration
+		&& IsDodgeInvulnerabilityActive();
+}
+
+bool UCDefenseComponent::CanCommitRequestedPerfectDodge(uint64 InResultSerial) const
 {
 	return InResultSerial != 0 && PendingPerfectSerial == InResultSerial
 		&& IsValid(OwnerCharacter_Injected) && !OwnerCharacter_Injected->IsActorBeingDestroyed()
 		&& IsValid(HealthComp_Injected) && HealthComp_Injected->IsAlive();
 }
 
+// Perfect Dodge Execution
+
+bool UCDefenseComponent::IsPerfectDodgeExecutionActive() const
+{
+	if (PerfectGeneration == 0 || !PerfectMontage.IsValid()
+		|| !IsValid(OwnerCharacter_Injected) || OwnerCharacter_Injected->IsActorBeingDestroyed()
+		|| !IsValid(HealthComp_Injected) || !HealthComp_Injected->IsAlive()
+		|| !IsValid(ReactionComp_Injected) || ReactionComp_Injected->GetActiveReactionGeneration() != PerfectGeneration
+		|| !ReactionComp_Injected->IsActiveReactionType(EReactionType::PerfectDodge)) return false;
+	const UCReaction* executor = ReactionComp_Injected->GetActiveReactionExecutor();
+	if (!IsValid(executor) || !executor->IsActive()) return false;
+	UAnimInstance* anim = GetOwnerMeshAnimInstance();
+	const FAnimMontageInstance* instance = anim ? anim->GetMontageInstanceForID(PerfectMontageInstanceId) : nullptr;
+	return instance && instance->IsPlaying();
+}
+
 void UCDefenseComponent::BeginPerfectDodgeExecution(uint64 InGeneration, UAnimMontage* InMontage, int32 InMontageInstanceId, uint64 InResultSerial)
 {
-	if (InGeneration == 0 || !CanCommitPerfectDodge(InResultSerial)
+	if (InGeneration == 0 || !CanCommitRequestedPerfectDodge(InResultSerial)
 		|| !IsValid(ReactionComp_Injected) || ReactionComp_Injected->GetActiveReactionGeneration() != InGeneration
 		|| !ReactionComp_Injected->IsActiveReactionType(EReactionType::PerfectDodge)
 		|| !IsValid(OwnerCharacter_Injected) || !IsValid(InMontage) || InMontageInstanceId == INDEX_NONE) return;
@@ -248,6 +455,17 @@ void UCDefenseComponent::EndPerfectDodgeExecution(uint64 InGeneration, bool bCom
 	PerfectAttacker.Reset();
 }
 
+// Counter Opportunity
+
+bool UCDefenseComponent::SetCounterOpportunityWindow(bool bOpen, uint64 InGeneration, int32 InMontageInstanceId)
+{
+	if (!DodgeTuning.bUseMontageCounterWindow || InGeneration == 0 || InGeneration != PerfectGeneration
+		|| InMontageInstanceId == INDEX_NONE || InMontageInstanceId != PerfectMontageInstanceId
+		|| !IsPerfectDodgeExecutionActive() || bCounterTransition) return false;
+	bCounterOpportunityOpen = bOpen;
+	return true;
+}
+
 AActor* UCDefenseComponent::GetOpenCounterOpportunityTarget() const
 {
 	AActor* target = CounterTarget.Get();
@@ -260,9 +478,9 @@ AActor* UCDefenseComponent::GetOpenCounterOpportunityTarget() const
 		return target;
 	if (PerfectGeneration != 0)
 	{
-		if (!IsPerfectDodgeActive()) return nullptr;
+		if (!IsPerfectDodgeExecutionActive()) return nullptr;
 		if (DodgeTuning.bUseMontageCounterWindow) return bCounterOpportunityOpen ? target : nullptr;
-		UAnimInstance* anim = OwnerCharacter_Injected->GetMesh()->GetAnimInstance();
+		UAnimInstance* anim = GetOwnerMeshAnimInstance();
 		const FAnimMontageInstance* instance = anim ? anim->GetMontageInstanceForID(PerfectMontageInstanceId) : nullptr;
 		if (!instance || !FMath::IsFinite(DodgeTuning.CounterConnectStart)
 			|| instance->GetPosition() < DodgeTuning.CounterConnectStart) return nullptr;
@@ -278,7 +496,6 @@ AActor* UCDefenseComponent::GetCounterRushTarget() const
 	if (!FMath::IsFinite(DodgeTuning.CounterMaxDistance) || DodgeTuning.CounterMaxDistance <= 0.f
 		|| FVector::DistSquared(target->GetActorLocation(), OwnerCharacter_Injected->GetActorLocation())
 			> FMath::Square(DodgeTuning.CounterMaxDistance)) return nullptr;
-
 	return target;
 }
 
@@ -293,7 +510,7 @@ bool UCDefenseComponent::IsCounterRushPresentationPending(uint64 InSerial) const
 		|| CounterTarget->IsActorBeingDestroyed() || !CounterTargetHealth.IsValid() || !CounterTargetHealth->IsAlive()
 		|| !IsValid(HealthComp_Injected) || !HealthComp_Injected->IsAlive()) return false;
 	if (bCounterTransition && ReservedCounterSerial == InSerial) return true;
-	return PerfectGeneration != 0 ? IsPerfectDodgeActive() : CounterExpiresAt > FPlatformTime::Seconds();
+	return PerfectGeneration != 0 ? IsPerfectDodgeExecutionActive() : CounterExpiresAt > FPlatformTime::Seconds();
 }
 
 // Counter Rush Target
@@ -302,7 +519,7 @@ bool UCDefenseComponent::CaptureCounterRushTarget(uint32 InRequestSerial, uint64
 {
 	if (InSourceGeneration == 0 || InSourceGeneration != PerfectGeneration
 		|| InSourceMontageInstanceId == INDEX_NONE || InSourceMontageInstanceId != PerfectMontageInstanceId
-		|| !IsPerfectDodgeActive()) return false;
+		|| !IsPerfectDodgeExecutionActive()) return false;
 	return BeginCounterRushTransition(InRequestSerial);
 }
 
@@ -338,15 +555,6 @@ void UCDefenseComponent::EndCounterRushTransition(uint32 InActionRequestSerial)
 	if (bStoppedReservedReaction) ClearCounterRush();
 }
 
-bool UCDefenseComponent::SetCounterOpportunityWindow(bool bOpen, uint64 InGeneration, int32 InMontageInstanceId)
-{
-	if (!DodgeTuning.bUseMontageCounterWindow || InGeneration == 0 || InGeneration != PerfectGeneration
-		|| InMontageInstanceId == INDEX_NONE || InMontageInstanceId != PerfectMontageInstanceId
-		|| !IsPerfectDodgeActive() || bCounterTransition) return false;
-	bCounterOpportunityOpen = bOpen;
-	return true;
-}
-
 bool UCDefenseComponent::ConsumeCounterRush(uint64 InSerial, uint32 InActionRequestSerial, uint64 InActionGeneration, int32 InMontageInstanceId)
 {
 	if (InSerial == 0 || InSerial != ReservedCounterSerial || !GetReservedCounterRushTarget(InActionRequestSerial)) return false;
@@ -377,41 +585,15 @@ void UCDefenseComponent::ClearCounterRush()
 	bCounterOpportunityOpen = false;
 }
 
-bool UCDefenseComponent::IsPerfectDodgeActive() const
+// Counter Target Health Event
+
+void UCDefenseComponent::HandleCounterTargetDeadStateChanged(EDeadState InPrevious, EDeadState InCurrent)
 {
-	if (PerfectGeneration == 0 || !PerfectMontage.IsValid()
-		|| !IsValid(OwnerCharacter_Injected) || OwnerCharacter_Injected->IsActorBeingDestroyed()
-		|| !IsValid(HealthComp_Injected) || !HealthComp_Injected->IsAlive()
-		|| !IsValid(ReactionComp_Injected) || ReactionComp_Injected->GetActiveReactionGeneration() != PerfectGeneration
-		|| !ReactionComp_Injected->IsActiveReactionType(EReactionType::PerfectDodge)) return false;
-	const UCReaction* executor = ReactionComp_Injected->GetActiveReactionExecutor();
-	if (!IsValid(executor) || !executor->IsActive()) return false;
-	UAnimInstance* anim = OwnerCharacter_Injected->GetMesh()->GetAnimInstance();
-	const FAnimMontageInstance* instance = anim ? anim->GetMontageInstanceForID(PerfectMontageInstanceId) : nullptr;
-	return instance && instance->IsPlaying();
+	if (InCurrent == EDeadState::Dead) ClearCounterRush();
 }
 
-// Component Reference Validation
+// Overlay Policy
 
-bool UCDefenseComponent::ValidateRequiredComponentReferences() const
-{
-	bool bValid = true;
-
-	const FRequiredReference requiredReferences[] =
-	{
-		{ OwnerCharacter_Injected, TEXT("ACharacter Owner") },
-		{ MovementComp_Injected, TEXT("UCMovementComponent") },
-	};
-
-	for (const FRequiredReference& reference : requiredReferences)
-	{
-		bValid &= FReferenceValidation::EnsureRequiredReference(reference.Object, reference.Label, OwnerCharacter_Injected, this);
-	}
-
-	return bValid;
-}
-
-	// Overlay Policy
 void UCDefenseComponent::WriteOverlaySnapshot(FObservableOverlaySnapshot& OutSnapshot) const
 {
 	OutSnapshot.Guard.bCanStartGuard = bCanStartGuard;
@@ -523,164 +705,31 @@ bool UCDefenseComponent::ApplyOverlayHandling(EObservableOverlayHandling InHandl
 	}
 }
 
-// Guard Event Entry
-void UCDefenseComponent::HandleGuardInputPressed()
+// Owner Animation
+
+UAnimInstance* UCDefenseComponent::GetOwnerMeshAnimInstance() const
 {
-	BeginGuardIntent();
+	if (!IsValid(OwnerCharacter_Injected)) return nullptr;
+	const USkeletalMeshComponent* mesh = OwnerCharacter_Injected->GetMesh();
+	return IsValid(mesh) ? mesh->GetAnimInstance() : nullptr;
 }
 
-void UCDefenseComponent::HandleGuardInputReleased()
+bool UCDefenseComponent::HasConsumedPerfectDodgeContact() const
 {
-	EndGuardIntent();
+	return bPerfectConsumed;
 }
 
-void UCDefenseComponent::HandleGuardInStarted()
+bool UCDefenseComponent::CanConsumePerfectDodgeContact() const
 {
-	BlockGuardStart();
-
-	BeginGuardPose();
-	CloseGuardWindow();
-	OpenParryWindow();
-
-	ApplyGuardMovementGaitOverride();
+	return ResolveDodgeContact() == EDamageDefenseOutcome::PerfectDodge;
 }
 
-void UCDefenseComponent::HandleGuardOutStarted()
+bool UCDefenseComponent::TryGetPerfectDodgeAttacker(uint64 InGeneration, int32 InMontageInstanceId, AActor*& OutAttacker) const
 {
-	BlockGuardStart();
-
-	EndGuardPose();
-	CloseGuardWindow();
-	CloseParryWindow();
-
-	ClearMovementGaitOverride();
-}
-
-void UCDefenseComponent::HandleSwitchToGuard()
-{
-	CloseParryWindow();
-
-	if (WantsGuarding())
-	{
-		OpenGuardWindow();
-	}
-	else
-	{
-		CloseGuardWindow();
-	}
-}
-
-void UCDefenseComponent::HandleAllowGuardStart()
-{
-	AllowGuardStart();
-}
-
-void UCDefenseComponent::HandleGuardLifecycleCompleted()
-{
-	ClearGuardState();
-}
-
-void UCDefenseComponent::HandleGuardLifecycleInterrupted()
-{
-	ClearGuardState();
-}
-
-// Guard State Cleanup
-void UCDefenseComponent::ClearGuardState()
-{
-	AllowGuardStart();
-	EndGuardIntent();
-
-	EndGuardPose();
-	CloseGuardWindow();
-	CloseParryWindow();
-
-	ClearMovementGaitOverride();
-}
-
-void UCDefenseComponent::ClearGuardOverlay()
-{
-	EndGuardPose();
-	CloseGuardWindow();
-	CloseParryWindow();
-
-	ClearMovementGaitOverride();
-}
-
-void UCDefenseComponent::RestoreGuardOverlay()
-{
-	if (WantsGuarding())
-	{
-		BeginGuardPose();
-		OpenGuardWindow();
-		CloseParryWindow();
-
-		ApplyGuardMovementGaitOverride();
-	}
-}
-
-// Guard State Primitive
-void UCDefenseComponent::AllowGuardStart()
-{
-	bCanStartGuard = true;
-}
-
-void UCDefenseComponent::BlockGuardStart()
-{
-	bCanStartGuard = false;
-}
-
-void UCDefenseComponent::BeginGuardIntent()
-{
-	bWantsGuarding = true;
-}
-
-void UCDefenseComponent::EndGuardIntent()
-{
-	bWantsGuarding = false;
-}
-
-void UCDefenseComponent::BeginGuardPose()
-{
-	bIsGuardingPose = true;
-}
-
-void UCDefenseComponent::EndGuardPose()
-{
-	bIsGuardingPose = false;
-}
-
-void UCDefenseComponent::OpenGuardWindow()
-{
-	bCanGuard = true;
-}
-
-void UCDefenseComponent::CloseGuardWindow()
-{
-	bCanGuard = false;
-}
-
-void UCDefenseComponent::OpenParryWindow()
-{
-	bCanParry = true;
-}
-
-void UCDefenseComponent::CloseParryWindow()
-{
-	bCanParry = false;
-}
-
-// Movement Gait Override
-void UCDefenseComponent::ApplyGuardMovementGaitOverride()
-{
-	if (!IsValid(MovementComp_Injected)) return;
-
-	MovementComp_Injected->ApplyMovementGaitOverride(EMovementGait::Walk);
-}
-
-void UCDefenseComponent::ClearMovementGaitOverride()
-{
-	if (!IsValid(MovementComp_Injected)) return;
-
-	MovementComp_Injected->ClearMovementGaitOverride();
+	OutAttacker = nullptr;
+	if (InGeneration == 0 || InGeneration != PerfectGeneration
+		|| InMontageInstanceId == INDEX_NONE || InMontageInstanceId != PerfectMontageInstanceId
+		|| !IsPerfectDodgeExecutionActive() || !PerfectAttacker.IsValid()) return false;
+	OutAttacker = PerfectAttacker.Get();
+	return true;
 }

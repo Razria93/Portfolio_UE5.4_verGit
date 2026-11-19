@@ -29,7 +29,7 @@ FExecutionDecisionResult UCReaction_PerfectDodge::ResolveExecutionDecision(const
 	result.Decision = EExecutionDecision::Reject;
 	if (!IsIncomingReactionType(InQuery, EReactionType::PerfectDodge) || InQuery.Snapshot.IsDead()
 		|| !IsValid(DefenseComp_Injected)
-		|| !DefenseComp_Injected->CanStartPerfectDodge(InQuery.IncomingPart.ReactionContext.CombatSignalResultSerial)
+		|| !DefenseComp_Injected->CanStartRequestedPerfectDodge(InQuery.IncomingPart.ReactionContext.CombatSignalResultSerial)
 		|| !CanResolveExclusiveRelationship(InQuery)) return result;
 	result.Decision = EExecutionDecision::Accept;
 	result.Relationship = EExecutionRelationship::Exclusive;
@@ -44,7 +44,7 @@ bool UCReaction_PerfectDodge::WantIntervention(const FExecutionInterventionQuery
 		&& InQuery.ActivePart.IsActionParticipant()
 		&& InQuery.ActivePart.ActionContext.ActionDataKey.ActionType == EActionType::Dodge
 		&& IsValid(DefenseComp_Injected)
-		&& DefenseComp_Injected->CanStartPerfectDodge(InQuery.IncomingPart.ReactionContext.CombatSignalResultSerial);
+		&& DefenseComp_Injected->CanStartRequestedPerfectDodge(InQuery.IncomingPart.ReactionContext.CombatSignalResultSerial);
 }
 
 bool UCReaction_PerfectDodge::AllowIntervention(const FExecutionInterventionQuery& InQuery) const
@@ -62,7 +62,7 @@ bool UCReaction_PerfectDodge::Start(const FReactionData& InData)
 	FReactionExecutionContext context;
 	if (!IsValid(ReactionComp_Injected) || !ReactionComp_Injected->GetActiveReactionContext(context)
 		|| !IsValid(DefenseComp_Injected)
-		|| !DefenseComp_Injected->CanCommitPerfectDodge(context.CombatSignalResultSerial)) return false;
+		|| !DefenseComp_Injected->CanCommitRequestedPerfectDodge(context.CombatSignalResultSerial)) return false;
 	return Super::Start(InData);
 }
 
@@ -114,9 +114,11 @@ void UCReaction_PerfectDodge::CommitStarted(uint64 InGeneration)
 
 	DefenseComp_Injected->BeginPerfectDodgeExecution(InGeneration, ActiveMontage_Cached,
 		GetActiveMontageInstanceId(), context.CombatSignalResultSerial);
-	if (DefenseComp_Injected->IsPerfectDodgeActive() && IsValid(ReactionFeedbackComp_Injected))
+	if (DefenseComp_Injected->IsPerfectDodgeExecutionActive() && IsValid(ReactionFeedbackComp_Injected))
 	{
-		ReactionFeedbackComp_Injected->PlayPerfectDodgeSuccess(DefenseComp_Injected->GetPerfectDodgeAttacker(), context.CombatSignalResultSerial);
+		AActor* attacker = nullptr;
+		if (!DefenseComp_Injected->TryGetPerfectDodgeAttacker(InGeneration, GetActiveMontageInstanceId(), attacker)) return;
+		ReactionFeedbackComp_Injected->PlayPerfectDodgeSuccess(attacker, context.CombatSignalResultSerial);
 	}
 }
 

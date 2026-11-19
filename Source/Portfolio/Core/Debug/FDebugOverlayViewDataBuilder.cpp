@@ -378,6 +378,21 @@ namespace
 			return TEXT("Guard");
 		}
 
+		if (actionType == EActionType::Dodge)
+		{
+			const UCDefenseComponent* defense = FindComponent<UCDefenseComponent>(InPawn);
+			const uint64 generation = IsValid(defense) ? defense->GetDodgeGeneration() : 0;
+			if (generation != 0 && generation == actionComp->GetActiveActionGeneration())
+			{
+				return FString::Printf(TEXT("Dodge[%d] | Gen=%llu ID=%d InWindow=%d Perfect=%d Consumed=%d"),
+					actionIndex, generation, defense->GetDodgeMontageInstanceId(),
+					defense->IsDodgeInvulnerabilityActive() ? 1 : 0,
+					defense->CanConsumePerfectDodgeContact() ? 1 : 0,
+					defense->HasConsumedPerfectDodgeContact() ? 1 : 0);
+			}
+			return FString::Printf(TEXT("Dodge[%d] | InWindow=0 Perfect=0 Consumed=0"), actionIndex);
+		}
+
 		return FString::Printf(
 			TEXT("%s[%d]"),
 			*FormatCompactEnumText(UEnum::GetValueAsString(actionType)),
