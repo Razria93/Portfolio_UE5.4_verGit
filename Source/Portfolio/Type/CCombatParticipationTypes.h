@@ -2,11 +2,10 @@
 
 #include "CoreMinimal.h"
 #include "Type/CEngageAssignmentTypes.h"
+#include "CCombatParticipationTypes.generated.h"
 
 class ACAIController;
 class AActor;
-
-#include "CCombatParticipationTypes.generated.h"
 
 UENUM(BlueprintType)
 enum class ECombatParticipationSource : uint8

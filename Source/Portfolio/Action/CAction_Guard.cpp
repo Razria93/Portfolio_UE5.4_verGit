@@ -10,6 +10,107 @@
 // CAction_Guard only owns Guard In/Out transition actions.
 // Guard Hold is an idle overlay state owned by UCDefenseComponent.
 
+// Decision
+
+FExecutionDecisionResult UCAction_Guard::ResolveExecutionDecision(const FExecutionDecisionQuery& InQuery) const
+{
+	FExecutionDecisionResult result;
+
+	if (!IsValid(OwnerCharacter_Injected))
+	{
+		result.Decision = EExecutionDecision::Reject;
+		return result;
+	}
+
+	if (!IsIncomingActionType(InQuery, EActionType::Guard))
+	{
+		result.Decision = EExecutionDecision::Reject;
+		return result;
+	}
+
+	if (!IsValid(WeaponComp_Injected))
+	{
+		result.Decision = EExecutionDecision::Reject;
+		return result;
+	}
+
+	const FActionExecutionContext& incomingContext = InQuery.IncomingPart.GetActionContext();
+	const EGuardActionPhase incomingGuardPhase = ResolveGuardActionPhase(incomingContext.ActionDataKey);
+
+	if (incomingGuardPhase != EGuardActionPhase::In && incomingGuardPhase != EGuardActionPhase::Out)
+	{
+		result.Decision = EExecutionDecision::Reject;
+		return result;
+	}
+
+	const FGuardObservableOverlaySnapshot& guardOverlaySnapshot = InQuery.Snapshot.ObservableOverlay.Guard;
+	if (incomingGuardPhase == EGuardActionPhase::Out && !guardOverlaySnapshot.HasGuardRuntimeState())
+	{
+		result.Decision = EExecutionDecision::Ignore;
+		return result;
+	}
+
+	EExecutionRelationship relationship = EExecutionRelationship::None;
+
+	if (!TryResolveIndependentOrExclusiveRelationship(InQuery, relationship))
+	{
+		result.Decision = EExecutionDecision::Reject;
+		return result;
+	}
+
+	if (WeaponComp_Injected->CheckCurrentWeaponType(EWeaponType::Unarmed))
+	{
+		result.Decision = EExecutionDecision::Reject;
+		return result;
+	}
+
+	result.Decision = EExecutionDecision::Accept;
+	result.Relationship = relationship;
+	return result;
+}
+
+bool UCAction_Guard::TryResolveDeferredConsumeKey(const FExecutionDecisionQuery& InQuery, EDeferredActionConsumeKey& OutConsumeKey) const
+{
+	OutConsumeKey = EDeferredActionConsumeKey::None;
+
+	if (!InQuery.IncomingPart.IsActionParticipant()) return false;
+
+	const FActionExecutionContext& incomingContext = InQuery.IncomingPart.GetActionContext();
+
+	// Guard defer only applies to Guard-Out candidates.
+	const EGuardActionPhase incomingGuardPhase = ResolveGuardActionPhase(incomingContext.ActionDataKey);
+	if (incomingGuardPhase != EGuardActionPhase::Out) return false;
+
+	if (!InQuery.HasActivePart()) return false;
+
+	// Guard-Out can be deferred until active Guard-In completes.
+	if (InQuery.ActivePart.IsActionParticipant())
+	{
+		const FActionExecutionContext& activeContext = InQuery.ActivePart.GetActionContext();
+		const EGuardActionPhase activeGuardPhase = ResolveGuardActionPhase(activeContext.ActionDataKey);
+
+		if (activeGuardPhase == EGuardActionPhase::In)
+		{
+			OutConsumeKey = EDeferredActionConsumeKey::AfterGuardInAction;
+			return true;
+		}
+	}
+
+	// Guard-Out can be deferred until active Guard-Block reaction completes.
+	if (InQuery.ActivePart.IsReactionParticipant())
+	{
+		const FReactionExecutionContext& activeContext = InQuery.ActivePart.GetReactionContext();
+
+		if (activeContext.ReactionDataKey.ReactionType == EReactionType::BlockHit)
+		{
+			OutConsumeKey = EDeferredActionConsumeKey::AfterGuardBlockReaction;
+			return true;
+		}
+	}
+
+	return false;
+}
+
 // Lifecycle
 
 bool UCAction_Guard::Start(const FActionData& InData, const uint32 InActionRequestSerial)
@@ -110,105 +211,25 @@ void UCAction_Guard::Complete()
 	}
 }
 
-// Decision
+// Notify
 
-FExecutionDecisionResult UCAction_Guard::ResolveExecutionDecision(const FExecutionDecisionQuery& InQuery) const
+void UCAction_Guard::HandleSpecificNotifyCommand(EActionNotifyCommand InCommand)
 {
-	FExecutionDecisionResult result;
+	if (!IsValid(ActionComp_Injected)) return;
 
-	if (!IsValid(OwnerCharacter_Injected))
+	switch (InCommand)
 	{
-		result.Decision = EExecutionDecision::Reject;
-		return result;
+	case EActionNotifyCommand::SwitchToGuard:
+		ActionComp_Injected->ApplyOverlayEvent(FObservableOverlayEventContext(EObservableOverlayEventType::SwitchToGuard));
+		return;
+
+	case EActionNotifyCommand::AllowGuardStart:
+		ActionComp_Injected->ApplyOverlayEvent(FObservableOverlayEventContext(EObservableOverlayEventType::AllowGuardStart));
+		return;
+
+	default:
+		break;
 	}
-
-	if (!IsIncomingActionType(InQuery, EActionType::Guard))
-	{
-		result.Decision = EExecutionDecision::Reject;
-		return result;
-	}
-
-	if (!IsValid(WeaponComp_Injected))
-	{
-		result.Decision = EExecutionDecision::Reject;
-		return result;
-	}
-
-	const FActionExecutionContext& incomingContext = InQuery.IncomingPart.GetActionContext();
-	const EGuardActionPhase incomingGuardPhase = ResolveGuardActionPhase(incomingContext.ActionDataKey);
-
-	if (incomingGuardPhase != EGuardActionPhase::In && incomingGuardPhase != EGuardActionPhase::Out)
-	{
-		result.Decision = EExecutionDecision::Reject;
-		return result;
-	}
-
-	const FGuardObservableOverlaySnapshot& guardOverlaySnapshot = InQuery.Snapshot.ObservableOverlay.Guard;
-	if (incomingGuardPhase == EGuardActionPhase::Out && !guardOverlaySnapshot.HasGuardRuntimeState())
-	{
-		result.Decision = EExecutionDecision::Ignore;
-		return result;
-	}
-
-	EExecutionRelationship relationship = EExecutionRelationship::None;
-
-	if (!TryResolveIndependentOrExclusiveRelationship(InQuery, relationship))
-	{
-		result.Decision = EExecutionDecision::Reject;
-		return result;
-	}
-
-	if (WeaponComp_Injected->CheckCurrentWeaponType(EWeaponType::Unarmed))
-	{
-		result.Decision = EExecutionDecision::Reject;
-		return result;
-	}
-
-	result.Decision = EExecutionDecision::Accept;
-	result.Relationship = relationship;
-	return result;
-}
-
-bool UCAction_Guard::TryResolveDeferredConsumeKey(const FExecutionDecisionQuery& InQuery, EDeferredActionConsumeKey& OutConsumeKey) const
-{
-	OutConsumeKey = EDeferredActionConsumeKey::None;
-
-	if (!InQuery.IncomingPart.IsActionParticipant()) return false;
-
-	const FActionExecutionContext& incomingContext = InQuery.IncomingPart.GetActionContext();
-
-	// Guard defer only applies to Guard-Out candidates.
-	const EGuardActionPhase incomingGuardPhase = ResolveGuardActionPhase(incomingContext.ActionDataKey);
-	if (incomingGuardPhase != EGuardActionPhase::Out) return false;
-	
-	if (!InQuery.HasActivePart()) return false;
-
-	// Guard-Out can be deferred until active Guard-In completes.
-	if (InQuery.ActivePart.IsActionParticipant())
-	{
-		const FActionExecutionContext& activeContext = InQuery.ActivePart.GetActionContext();
-		const EGuardActionPhase activeGuardPhase = ResolveGuardActionPhase(activeContext.ActionDataKey);
-
-		if (activeGuardPhase == EGuardActionPhase::In)
-		{
-			OutConsumeKey = EDeferredActionConsumeKey::AfterGuardInAction;
-			return true;
-		}
-	}
-
-	// Guard-Out can be deferred until active Guard-Block reaction completes.
-	if (InQuery.ActivePart.IsReactionParticipant())
-	{
-		const FReactionExecutionContext& activeContext = InQuery.ActivePart.GetReactionContext();
-
-		if (activeContext.ReactionDataKey.ReactionType == EReactionType::BlockHit)
-		{
-			OutConsumeKey = EDeferredActionConsumeKey::AfterGuardBlockReaction;
-			return true;
-		}
-	}
-
-	return false;
 }
 
 // Observable Overlay
@@ -242,7 +263,7 @@ void UCAction_Guard::ResolveObservableOverlayCondition(const FObservableOverlayQ
 		}
 
 		OutDecision.Decision = EExecutionDecision::Accept;
-		
+
 		// Clear stale Guard overlay before start.
 		if (guardOverlaySnapshot.HasGuardOverlay())
 		{
@@ -268,27 +289,6 @@ void UCAction_Guard::ResolveObservableOverlayCondition(const FObservableOverlayQ
 
 	// CAction_Guard does not execute Guard Hold / Hit / Parry phases.
 	OutDecision.Decision = EExecutionDecision::Reject;
-}
-
-// Notify
-
-void UCAction_Guard::HandleSpecificNotifyCommand(EActionNotifyCommand InCommand)
-{
-	if (!IsValid(ActionComp_Injected)) return;
-
-	switch (InCommand)
-	{
-	case EActionNotifyCommand::SwitchToGuard:
-		ActionComp_Injected->ApplyOverlayEvent(FObservableOverlayEventContext(EObservableOverlayEventType::SwitchToGuard));
-		return;
-
-	case EActionNotifyCommand::AllowGuardStart:
-		ActionComp_Injected->ApplyOverlayEvent(FObservableOverlayEventContext(EObservableOverlayEventType::AllowGuardStart));
-		return;
-
-	default:
-		break;
-	}
 }
 
 // Intervention

@@ -1,11 +1,10 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "CEngageAssignmentTypes.generated.h"
 
 class ACAIController;
 class AActor;
-
-#include "CEngageAssignmentTypes.generated.h"
 
 // Enum
 
