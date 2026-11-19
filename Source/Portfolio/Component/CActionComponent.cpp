@@ -433,9 +433,6 @@ void UCActionComponent::HandleApplyActionStarted(const UCAction* InAction, const
 	if (!IsActive() || !IsValid(InAction) || !InAction->IsActive()) return;
 	if (InAction != ActiveActionExecutor || InActionGeneration == 0 || InActionGeneration != ActiveActionGeneration) return;
 
-	if (ActiveActionType == EActionType::Dodge && IsValid(DefenseComp_Injected))
-		DefenseComp_Injected->BeginDodgeExecution(InActionGeneration, ActiveActionData.Montage);
-
 	ClearPendingStartFacing();
 
 	if (ActiveActionType != EActionType::ComboAttack) return;

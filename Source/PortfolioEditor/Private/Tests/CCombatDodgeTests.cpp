@@ -228,6 +228,11 @@ bool FDodgePlaybackOwnershipTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("Actual montage starts"), f.Actions->ApplyActionDecision(f.MakeStart()));
 	const uint64 firstGeneration = f.Actions->GetActiveActionGeneration();
 	TestTrue(TEXT("Playback opens window"), f.Defense->CanDodge());
+	f.Defense->EndDodgeExecution(firstGeneration);
+	f.Defense->BeginDodgeExecution(firstGeneration, f.Montage, INDEX_NONE);
+	TestFalse(TEXT("Invalid montage instance cannot register dodge"), f.Defense->CanDodge());
+	f.Defense->BeginDodgeExecution(firstGeneration, f.Montage, f.Dodge->GetActiveMontageInstanceId());
+	TestTrue(TEXT("Only the executor-owned montage can register dodge"), f.Defense->CanDodge());
 	UAnimInstance* anim = f.Player->GetMesh()->GetAnimInstance();
 	anim->Montage_SetPosition(f.Montage, 0.5f);
 	TestFalse(TEXT("Actual montage end boundary closes window"), f.Defense->CanDodge());

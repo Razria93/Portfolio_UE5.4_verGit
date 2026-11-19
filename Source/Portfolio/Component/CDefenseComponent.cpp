@@ -86,21 +86,25 @@ void UCDefenseComponent::HandleCounterTargetDeadStateChanged(EDeadState InPrevio
 
 // Dodge Execution Ownership
 
-void UCDefenseComponent::BeginDodgeExecution(uint64 InGeneration, UAnimMontage* InMontage)
+void UCDefenseComponent::BeginDodgeExecution(uint64 InGeneration, UAnimMontage* InMontage, int32 InMontageInstanceId)
 {
 	// Repeated startup notification must not re-arm the one-shot success window.
 	if (InGeneration != 0 && DodgeGeneration == InGeneration) return;
 	if (!IsValid(ActionComp_Injected) || InGeneration == 0
 		|| ActionComp_Injected->GetActiveActionGeneration() != InGeneration
 		|| !ActionComp_Injected->IsActiveActionType(EActionType::Dodge)
-		|| !IsValid(OwnerCharacter_Injected) || !IsValid(InMontage)) return;
+		|| !IsValid(OwnerCharacter_Injected) || !IsValid(InMontage) || InMontageInstanceId == INDEX_NONE) return;
 
-	UAnimInstance* animInstance = OwnerCharacter_Injected->GetMesh()->GetAnimInstance();
-	FAnimMontageInstance* montageInstance = animInstance ? animInstance->GetActiveInstanceForMontage(InMontage) : nullptr;
-	if (!montageInstance || !montageInstance->IsPlaying()) return;
+	const UCAction* executor = ActionComp_Injected->GetActiveActionExecutor();
+	if (!IsValid(executor) || !executor->IsActive() || executor->GetActiveMontageInstanceId() != InMontageInstanceId) return;
+
+	const USkeletalMeshComponent* mesh = OwnerCharacter_Injected->GetMesh();
+	UAnimInstance* animInstance = IsValid(mesh) ? mesh->GetAnimInstance() : nullptr;
+	const FAnimMontageInstance* montageInstance = animInstance ? animInstance->GetMontageInstanceForID(InMontageInstanceId) : nullptr;
+	if (!montageInstance || montageInstance->Montage != InMontage || !montageInstance->IsPlaying() || montageInstance->IsStopped()) return;
 
 	DodgeGeneration = InGeneration;
-	DodgeMontageInstanceId = montageInstance->GetInstanceID();
+	DodgeMontageInstanceId = InMontageInstanceId;
 	DodgeMontage = InMontage;
 	bPerfectConsumed = false;
 }
