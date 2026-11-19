@@ -54,7 +54,7 @@ void UCDefenseComponent::EndPlay(const EEndPlayReason::Type InEndPlayReason)
 	if (IsValid(HealthComp_Injected)) HealthComp_Injected->OnHealthValuesChanged.RemoveAll(this);
 	ClearDodgeState();
 	ClearCounterRush();
-	FinishPerfectDodgeRequest(PendingPerfectSerial);
+	ClearPendingPerfectDodgeRequest(PendingPerfectSerial);
 	EndPerfectDodgeExecution(PerfectGeneration);
 	Super::EndPlay(InEndPlayReason);
 }
@@ -64,7 +64,7 @@ void UCDefenseComponent::HandleOwnerHealthChanged()
 	if (IsValid(HealthComp_Injected) && HealthComp_Injected->IsAlive()) return;
 	ClearGuardState();
 	ClearDodgeState();
-	FinishPerfectDodgeRequest(PendingPerfectSerial);
+	ClearPendingPerfectDodgeRequest(PendingPerfectSerial);
 	EndPerfectDodgeExecution(PerfectGeneration);
 	ClearCounterRush();
 }
@@ -74,7 +74,7 @@ void UCDefenseComponent::HandleOwnerDeadStateChanged(EDeadState InPrevious, EDea
 	if (InCurrent != EDeadState::Dead) return;
 	ClearGuardState();
 	ClearDodgeState();
-	FinishPerfectDodgeRequest(PendingPerfectSerial);
+	ClearPendingPerfectDodgeRequest(PendingPerfectSerial);
 	EndPerfectDodgeExecution(PerfectGeneration);
 	ClearCounterRush();
 }
@@ -171,7 +171,7 @@ void UCDefenseComponent::ConsumePerfectDodgeContact()
 	bPerfectConsumed = true;
 }
 
-void UCDefenseComponent::PreparePerfectDodge(uint64 InResultSerial, AActor* InAttacker)
+void UCDefenseComponent::SetPendingPerfectDodgeRequest(uint64 InResultSerial, AActor* InAttacker)
 {
 	if (InResultSerial == 0 || !bPerfectConsumed || !CanDodge()) return;
 	PendingPerfectSerial = InResultSerial;
@@ -186,7 +186,7 @@ bool UCDefenseComponent::CanStartPerfectDodge(uint64 InResultSerial) const
 		&& CanDodge();
 }
 
-void UCDefenseComponent::FinishPerfectDodgeRequest(uint64 InResultSerial)
+void UCDefenseComponent::ClearPendingPerfectDodgeRequest(uint64 InResultSerial)
 {
 	if (PendingPerfectSerial != InResultSerial) return;
 	PendingPerfectSerial = 0;
@@ -229,7 +229,7 @@ void UCDefenseComponent::BeginPerfectDodgeExecution(uint64 InGeneration, UAnimMo
 		CounterTargetDeathHandle = targetHealth->OnDeadStateChanged.AddUObject(this, &UCDefenseComponent::HandleCounterTargetDeadStateChanged);
 		CounterSerial = InResultSerial;
 	}
-	FinishPerfectDodgeRequest(InResultSerial);
+	ClearPendingPerfectDodgeRequest(InResultSerial);
 }
 
 void UCDefenseComponent::EndPerfectDodgeExecution(uint64 InGeneration, bool bCompleted)

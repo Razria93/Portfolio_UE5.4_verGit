@@ -246,7 +246,7 @@ float UCCombatSignalTargetComponent::HandleDefaultDamageEvent(float DamageAmount
 	if (committedResult.DefenseOutcome == EDamageDefenseOutcome::PerfectDodge && IsValid(DefenseComp_Injected))
 	{
 		perfectDodgeDefense = DefenseComp_Injected;
-		perfectDodgeDefense->PreparePerfectDodge(combatSignalTargetPacket.ResultSerial, InDefaultDamageEvent.SourceActor);
+		perfectDodgeDefense->SetPendingPerfectDodgeRequest(combatSignalTargetPacket.ResultSerial, InDefaultDamageEvent.SourceActor);
 	}
 
 	// Notify: publish target outcome to reaction, feedback, and source-side result receivers.
@@ -257,7 +257,7 @@ float UCCombatSignalTargetComponent::HandleDefaultDamageEvent(float DamageAmount
 	DispatchAcceptedCombatResult(combatSignalTargetPacket);
 	if (UCDefenseComponent* defense = perfectDodgeDefense.Get())
 	{
-		defense->FinishPerfectDodgeRequest(combatSignalTargetPacket.ResultSerial);
+		defense->ClearPendingPerfectDodgeRequest(combatSignalTargetPacket.ResultSerial);
 	}
 	DispatchCombatResultToReceiver(combatSignalTargetPacket);
 

@@ -117,8 +117,8 @@ public:
 	void ClearDodgeState();
 	EDamageDefenseOutcome ResolveDodgeContact() const;
 	void ConsumePerfectDodgeContact();
-	void PreparePerfectDodge(uint64 InResultSerial, AActor* InAttacker = nullptr);
-	void FinishPerfectDodgeRequest(uint64 InResultSerial);
+	void SetPendingPerfectDodgeRequest(uint64 InResultSerial, AActor* InAttacker = nullptr);
+	void ClearPendingPerfectDodgeRequest(uint64 InResultSerial);
 	void BeginPerfectDodgeExecution(uint64 InGeneration, UAnimMontage* InMontage, int32 InMontageInstanceId, uint64 InResultSerial);
 	void EndPerfectDodgeExecution(uint64 InGeneration, bool bCompleted = false);
 	bool BeginCounterRushTransition();
