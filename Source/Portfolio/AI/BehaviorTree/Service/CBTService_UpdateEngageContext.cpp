@@ -150,15 +150,15 @@ EContextBuildResult UCBTService_UpdateEngageContext::ComputeEngageContext(APawn*
 	float engageOuterRange = InOutEngageContext.EngageOffsetRange + InOutEngageContext.EngageEnterBuffer;
 	float engageInnerRange = FMath::Max(0.f, InOutEngageContext.EngageOffsetRange - InOutEngageContext.EngageExitBuffer);
 
-	bool bInEngageRange = InOutEngageContext.bPrevInEngageRange;
+	bool bInMeleeRange = InOutEngageContext.bPrevInEngageRange;
 
-	if (bInEngageRange)
+	if (bInMeleeRange)
 	{
-		if (distanceToTarget > engageOuterRange) bInEngageRange = false;
+		if (distanceToTarget > engageOuterRange) bInMeleeRange = false;
 	}
 	else
 	{
-		if (distanceToTarget <= engageInnerRange) bInEngageRange = true;
+		if (distanceToTarget <= engageInnerRange) bInMeleeRange = true;
 	}
 
 	float currentTime = InOwnerPawn->GetWorld()->GetTimeSeconds();
@@ -167,6 +167,10 @@ EContextBuildResult UCBTService_UpdateEngageContext::ComputeEngageContext(APawn*
 	const bool bIsCombatAction = InBlackboardComp->GetValueAsBool(CAIKey::Engage::bIsCombatAction.KeyName);
 	const bool bIsActiveReaction = InBlackboardComp->GetValueAsBool(CAIKey::Reaction::bIsActiveReaction.KeyName);
 	const ACEnemy* enemy = Cast<ACEnemy>(InOwnerPawn);
+	bool bApproachNeedsFacing = false;
+	const bool bCanApproachAttack = !bInMeleeRange && IsValid(enemy)
+		&& enemy->ResolveAIApproachAttackOpeningIndex(InOutEngageContext.TargetActor, &bApproachNeedsFacing) != INDEX_NONE;
+	const bool bInAttackRange = bInMeleeRange || bCanApproachAttack;
 	const bool bIsBalanceLifecycleBlocking = IsValid(enemy)
 		&& IsValid(enemy->GetBalanceComp())
 		&& enemy->GetBalanceComp()->IsBalanceLifecycleBlocking();
@@ -176,22 +180,19 @@ EContextBuildResult UCBTService_UpdateEngageContext::ComputeEngageContext(APawn*
 	InOutEngageContext.DistanceToTarget = distanceToTarget;
 
 	// Store the computed engage result.
-	InOutEngageContext.bInEngageRange = bInEngageRange;
-	InOutEngageContext.bCanCombatAction = 
-		bInEngageRange				// for ActionRange Check
-		&& bCooldownElapsed			// for ActionCooldown Check
-		&& !bIsCombatAction			// for ActionType Check
-		&& !bIsActiveReaction		// for ActiveReaction Check
-		&& !bIsBalanceLifecycleBlocking;	// for BalanceLifecycle Check
+	const bool bCanAct = bCooldownElapsed && !bIsCombatAction && !bIsActiveReaction && !bIsBalanceLifecycleBlocking;
+	InOutEngageContext.bCanCombatAction = bInAttackRange && bCanAct;
+	// Hold position during tracking rotation to stay in approach attack range.
+	InOutEngageContext.bInEngageRange = bInMeleeRange || ((bCanApproachAttack || bApproachNeedsFacing) && bCanAct);
 
 	FAICombatBTDebug::RecordEngageContextComputedForAudit(InOwnerPawn, InOutEngageContext, bCooldownElapsed, bIsCombatAction, bIsActiveReaction);
 
 	if (!InOutEngageContext.bCanCombatAction)
 	{
 		const TCHAR* reason = TEXT("Unknown");
-		if (!bInEngageRange)
+		if (!bInAttackRange)
 		{
-			reason = TEXT("OutOfEngageRange");
+			reason = bApproachNeedsFacing ? TEXT("ApproachFacingNotReady") : TEXT("OutOfEngageRange");
 		}
 		else if (!bCooldownElapsed)
 		{

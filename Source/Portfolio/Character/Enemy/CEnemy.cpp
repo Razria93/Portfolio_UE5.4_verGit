@@ -37,6 +37,7 @@
 #include "GameFramework/CharacterMovementComponent.h"
 #include "HAL/IConsoleManager.h"
 #include "BehaviorTree/BlackboardComponent.h"
+#include "NavigationSystem.h"
 #include "TimerManager.h"
 
 namespace
@@ -602,7 +603,58 @@ FActionRequestResult ACEnemy::HandleAIEquipmentAction(EEquipmentActionIntent InE
 
 // AI Combat Action Intent
 
-FActionRequestResult ACEnemy::HandleAICombatAction(ECombatActionIntent InCombatActionIntent)
+int32 ACEnemy::ResolveAIApproachAttackOpeningIndex(const AActor* InTarget, bool* OutNeedsFacing) const
+{
+	if (OutNeedsFacing) *OutNeedsFacing = false;
+
+	const FEnemyApproachAttackConfig& approach = EngageConfig.ApproachAttack;
+	if (approach.ComboOpeningIndex < 0 || !IsValid(InTarget)) return INDEX_NONE;
+
+	const FVector toTarget = InTarget->GetActorLocation() - GetActorLocation();
+	const float distance = toTarget.Size();
+	if (distance < approach.MinStartDistance || distance > approach.MaxStartDistance) return INDEX_NONE;
+
+	ACAIController* aiController = Cast<ACAIController>(GetController());
+	if (!IsValid(aiController) || !aiController->LineOfSightTo(InTarget)) return INDEX_NONE;
+
+	const APawn* targetPawn = Cast<APawn>(InTarget);
+	const FVector targetLocation = targetPawn ? targetPawn->GetNavAgentLocation() : InTarget->GetActorLocation();
+	FVector blockedLocation;
+	const bool bBlocked = UNavigationSystemV1::NavigationRaycast(
+		aiController, GetNavAgentLocation(), targetLocation, blockedLocation, nullptr, aiController);
+	if (bBlocked) return INDEX_NONE;
+
+	const float facingAngle = FMath::Abs(FMath::FindDeltaAngleDegrees(GetActorRotation().Yaw, toTarget.Rotation().Yaw));
+	if (facingAngle > approach.MaxStartFacingAngle)
+	{
+		if (OutNeedsFacing) *OutNeedsFacing = true;
+		return INDEX_NONE;
+	}
+
+	return approach.ComboOpeningIndex;
+}
+
+FActionRequestResult ACEnemy::HandleAIEngageCombatAction(ECombatActionIntent InCombatActionIntent)
+{
+	if (InCombatActionIntent != ECombatActionIntent::ComboAttack) return HandleAICombatAction(InCombatActionIntent);
+
+	const TArray<int32>& openingSequence = EngageConfig.ComboOpeningSequence;
+	if (openingSequence.IsEmpty()) return HandleAICombatAction(InCombatActionIntent, EngageConfig.ComboOpeningIndex);
+
+	const int32 openingCount = openingSequence.Num();
+	const int32 openingOffset = NextComboOpeningOffset % openingCount;
+	const int32 openingIndex = openingSequence[openingOffset];
+	if (openingIndex < 0) return FActionRequestResult();
+
+	const FActionRequestResult result = HandleAICombatAction(InCombatActionIntent, openingIndex);
+	if (result.IsStartedResult())
+	{
+		NextComboOpeningOffset = (openingOffset + 1) % openingCount;
+	}
+	return result;
+}
+
+FActionRequestResult ACEnemy::HandleAICombatAction(ECombatActionIntent InCombatActionIntent, int32 InComboOpeningIndex)
 {
 	if (!IsValid(ActionOrchestratorComponent)) return FActionRequestResult();
 
@@ -624,6 +676,7 @@ FActionRequestResult ACEnemy::HandleAICombatAction(ECombatActionIntent InCombatA
 	request.IntentType = InCombatActionIntent;
 	request.IntentEvent = EActionIntentEvent::Started;
 	request.ActionRequestSerial = actionRequestSerial;
+	request.AIComboOpeningIndex = InComboOpeningIndex;
 
 	CombatActionAuthorityRuntime.PendingTargetSnapshot = targetSnapshot;
 	CombatActionAuthorityRuntime.PendingParticipationRevision = participationRevision;

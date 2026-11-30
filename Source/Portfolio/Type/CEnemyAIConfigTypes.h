@@ -80,6 +80,24 @@ struct FEnemyAlertConfig
 };
 
 USTRUCT(BlueprintType)
+struct FEnemyApproachAttackConfig
+{
+	GENERATED_BODY()
+
+	UPROPERTY(EditAnywhere, meta = (ClampMin = "-1", ToolTip = "Combo opening used during approach. -1 disables this attack."))
+	int32 ComboOpeningIndex = INDEX_NONE;
+
+	UPROPERTY(EditAnywhere, meta = (ClampMin = "0.0", Units = "cm"))
+	float MinStartDistance = 0.f;
+
+	UPROPERTY(EditAnywhere, meta = (ClampMin = "0.0", Units = "cm"))
+	float MaxStartDistance = 0.f;
+
+	UPROPERTY(EditAnywhere, meta = (ClampMin = "0.0", ClampMax = "180.0", Units = "deg", ToolTip = "Maximum yaw difference before starting. 180 allows any heading."))
+	float MaxStartFacingAngle = 180.f;
+};
+
+USTRUCT(BlueprintType)
 struct FEnemyEngageConfig
 {
 	GENERATED_BODY()
@@ -89,4 +107,13 @@ struct FEnemyEngageConfig
 
 	UPROPERTY(EditAnywhere)
 	float CombatActionCooldown = 0.f;
+
+	UPROPERTY(EditAnywhere, meta = (ClampMin = "-1", ToolTip = "Combo opening index for AI engagement. -1 uses the default opening."))
+	int32 ComboOpeningIndex = INDEX_NONE;
+
+	UPROPERTY(EditAnywhere, meta = (ToolTip = "Ordered combo openings for AI engagement. Empty uses Combo Opening Index."))
+	TArray<int32> ComboOpeningSequence;
+
+	UPROPERTY(EditAnywhere)
+	FEnemyApproachAttackConfig ApproachAttack;
 };
