@@ -52,6 +52,10 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Intervention|Allow")
 	TArray<FExecutionInterventionAllowRule> AllowInterventionRules;
 
+	// Montage seconds. An empty interval leaves the authored intervention rules alone.
+	UPROPERTY(EditAnywhere, Category = "Intervention|Allow")
+	FVector2D ResourceHitInterventionRange = FVector2D::ZeroVector;
+
 public:
 	FActionData() = default;
 

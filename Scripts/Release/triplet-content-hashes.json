@@ -1,0 +1,20 @@
+{
+  "Content/04_Montage/Combat/Sword/Stellar/Skills/M_Triplet_Thrust_StrongLightMiddle_Combat.uasset": "4cd9770aabb5b5854e633656512c91e9dd2eaac4ecc37aaf272af201c8032214",
+  "Content/03_Animation/Sword/Stellar/Skills/AS_Triplet_Thrust_Source_Celeste04.uasset": "3bdb37803cbac5b0021aefb85edff56d5d656b74bb539667ba1393819623061e",
+  "Content/07_FX/Combat/Attack/Stellar/VFX/MixedMagic4/NS_Triplet_BladeLightning_Recovery.uasset": "115a06036777e7e14c392fb40852d08472e191f6f0b175d78e96c878c805f80c",
+  "Content/07_FX/Combat/Attack/Stellar/VFX/MixedMagic4/Materials/MI_Flare_Inst_1.uasset": "09bb7b9cdcc0d5de66a5e30ae2d3b83a61e6efa5487a60b9c81922b8d61a38d7",
+  "Content/07_FX/Combat/Attack/Stellar/VFX/MixedMagic4/Materials/MI_Lightning_Inst_1.uasset": "f7e3774b7fff3a5269f67006e92922287c2373d545123ca919f1c3193243b07e",
+  "Content/07_FX/Combat/Attack/Stellar/VFX/MixedMagic4/Materials/MI_Lightning_Inst_4.uasset": "1163943f20b3a83c33b2ffba7ec717580b51df43ba05e6b9fd1a8bf1f8693817",
+  "Content/07_FX/Combat/Attack/Stellar/VFX/MixedMagic4/Materials/MI_Lightning_Inst_5.uasset": "efe3db2ffe9bd157ea5febfa81665bea390b6a704bd40624a41c6956827cfa28",
+  "Content/07_FX/Combat/Attack/Stellar/VFX/MixedMagic4/Materials/M_Flare.uasset": "3df698acd98bcba4ba715f3793c2e72f35dc73788565c37948b14ee51094b99d",
+  "Content/07_FX/Combat/Attack/Stellar/VFX/MixedMagic4/Curves/Curve_Atlas.uasset": "26d1f733a71529a35bac4bf3d38ae93bcb6b09a27e58476a47f3d6473ced11e6",
+  "Content/07_FX/Combat/Attack/Stellar/VFX/MixedMagic4/Curves/Curve_Mask_2.uasset": "8a7fa1b34d15260f050f0c1ae9bc75d1da68ce5ab83ae00b04308c4e46752e62",
+  "Content/07_FX/Combat/Attack/Stellar/VFX/MixedMagic4/Curves/Curve_Offset_2.uasset": "6618fcacd2db01d9115c03926ee061e374c44be15d83c2d0d7fd94c86e370a8a",
+  "Content/07_FX/Combat/Attack/Stellar/VFX/MixedMagic4/Materials/M_Lightning.uasset": "1526d04bc085fa8ce25aa9732d7fc0ce1e5cf9a5964bf219d012e189d14cda8f",
+  "Content/07_FX/Combat/Attack/Stellar/VFX/MixedMagic4/Curves/Curve_Color_1.uasset": "8c58072f49d15ec713c3f629f528c103d73985d1be85c8d3ae3b9468afd79fb3",
+  "Content/07_FX/Combat/Attack/Stellar/VFX/MixedMagic4/Curves/Curve_Color_2.uasset": "5ed2db4e186bd8e26513fa1aee2e72ee270df538617b113eba344b34525732ed",
+  "Content/07_FX/Combat/Attack/Stellar/VFX/MixedMagic4/Curves/Curve_Mask_1.uasset": "c91774ce247b377a7a222bc421d5e653e8c26c8ad38d72fd76436518bbfe8782",
+  "Content/07_FX/Combat/Attack/Stellar/VFX/MixedMagic4/Curves/Curve_Mask_3.uasset": "eec1df9d90a42c43e2953d4526e7d1dcfb1e0b0e9bb0d57c7d12ca9474d1baf8",
+  "Content/07_FX/Combat/Attack/Stellar/VFX/MixedMagic4/Curves/Curve_Offset_1.uasset": "bc4318733afa50860e1575fa9e62942f7235493cba59513e158443effbb56ed2",
+  "Content/07_FX/Combat/Attack/Stellar/VFX/MixedMagic4/Curves/Curve_Offset_3.uasset": "66d3081280d52dc036fbc4b6e39d4edcd2fb5a7deeba4134802380c6916f2dc4"
+}

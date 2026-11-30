@@ -211,6 +211,7 @@ void ACPlayerController::SetupInputComponent()
 	InputComponent->BindAction("Dodge", EInputEvent::IE_Pressed, this, &ACPlayerController::PressDodge);
 	InputComponent->BindAction("Counter", EInputEvent::IE_Pressed, this, &ACPlayerController::PressCounter);
 	InputComponent->BindAction("GroundDash", EInputEvent::IE_Pressed, this, &ACPlayerController::PressGroundDash);
+	InputComponent->BindAction("Triplet", EInputEvent::IE_Pressed, this, &ACPlayerController::PressTriplet);
 	InputComponent->BindAction("Execution", EInputEvent::IE_Pressed, this, &ACPlayerController::PressExecution);
 
 	InputComponent->BindAction("TargetLock", EInputEvent::IE_Pressed, this, &ACPlayerController::PressTargetLock);
@@ -400,6 +401,14 @@ void ACPlayerController::PressGroundDash()
 {
 	// Dispatch after this frame's axis bindings have been processed.
 	bGroundDashInputPending = true;
+}
+
+void ACPlayerController::PressTriplet()
+{
+	ACPlayer* player = ResolveControlledPlayer(this);
+	if (!IsValid(player)) return;
+
+	player->HandleCombatAction(ECombatActionIntent::Triplet);
 }
 
 void ACPlayerController::PressExecution()

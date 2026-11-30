@@ -99,6 +99,7 @@ protected:
 	void PressDodge();
 	void PressCounter();
 	void PressGroundDash();
+	void PressTriplet();
 	void PressExecution();
 
 protected:

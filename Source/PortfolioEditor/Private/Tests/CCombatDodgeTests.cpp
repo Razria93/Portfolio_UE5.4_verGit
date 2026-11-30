@@ -1,5 +1,7 @@
 #if WITH_DEV_AUTOMATION_TESTS
 #include "Misc/AutomationTest.h"
+#include "Tests/CCombatKnockbackProbe.h"
+#include "Action/CAction_ComboAttack.h"
 #include "HAL/IConsoleManager.h"
 #include "Misc/ScopeExit.h"
 #include "Reaction/CReaction_Hit.h"
@@ -1543,4 +1545,150 @@ bool FBodyGlowOwnershipTest::RunTest(const FString& Parameters)
 	}
 	return true;
 }
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FResourceHitInterventionTest, "Portfolio.Combat.Boss.ResourceHitIntervention",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FResourceHitInterventionTest::RunTest(const FString&)
+{
+	using namespace CombatDodgeTest;
+	FEditorScriptExecutionGuard scriptExecutionGuard;
+	FFixture f;
+	if (!TestNotNull(TEXT("Fixture montage"), f.Montage)) return false;
+	f.Player->DispatchBeginPlay();
+	auto* balance = NewObject<UCBalanceComponent>(f.Player);
+	f.Player->AddInstanceComponent(balance);
+	balance->RegisterComponent();
+	f.References.BalanceComponent = balance;
+	f.References.ReactionOrchestratorComponent->InitializeReferences(f.References);
+	f.References.ObservableOverlayComponent->InitializeReferences(f.References);
+	f.Target->InitializeReferences(f.References);
+	f.References.HealthComponent->InitializeHealth(100.f, 100.f, EMaxHPUpdatePolicy::ClampCurrent);
+
+	FActorSpawnParameters spawn;
+	spawn.bDeferConstruction = true;
+	auto* weapon = f.World->SpawnActor<ACWeaponActor>(spawn);
+	weapon->PivotSocketName = NAME_None;
+	weapon->FinishSpawning(FTransform::Identity);
+	weapon->SetOwner(f.Player);
+	weapon->InitializeReferences(f.References);
+	Field<ACWeaponActor*>(f.References.WeaponComponent, TEXT("WeaponActor")) = weapon;
+
+	auto* combo = NewObject<UCAction_ComboAttack>(f.Actions);
+	combo->InitializeReferences(f.References);
+	FActionExecutionResult start = f.MakeStart();
+	auto& action = start.ResolvedContext;
+	action.ActionExecutor = combo;
+	action.ActionRequestSerial = 100;
+	action.ActionDataKey = FActionDataKey{ EActionType::ComboAttack, 100 };
+	action.ActionData.ActionDataKey = action.ActionDataKey;
+	action.ActionData.ActionExecutorKey = combo->GetClass();
+	action.ActionData.ResourceHitInterventionRange = FVector2D(.30, .70);
+
+	auto* reaction = f.References.ReactionComponent;
+	auto* hit = NewObject<UCCombatKnockbackProbe>(reaction);
+	hit->InitializeReferences(f.References);
+	FReactionData hitData;
+	hitData.ReactionDataKey.ReactionType = EReactionType::Hit;
+	hitData.ReactionDataKey.MatchMode = EReactionDataMatchMode::DamageSpec;
+	hitData.ReactionDataKey.DamageSpecKey.WeaponType = EWeaponType::Sword;
+	hitData.ReactionDataKey.DamageSpecKey.ActionType = EActionType::All;
+	hitData.ReactionExecutorKey = hit->GetClass();
+	hitData.Montage = f.Montage;
+	FExecutionInterventionParticipantFilter anyAction;
+	anyAction.Domain = EExecutionDomain::Action;
+	anyAction.ActionType = EActionType::All;
+	hitData.WantInterventionRules.AddDefaulted_GetRef().ParticipantFilters.Add(anyAction);
+	Field<TMap<FReactionDataKey, FReactionData>>(reaction, TEXT("ReactionDataMap")).Add(hitData.ReactionDataKey, hitData);
+	Field<TMap<UClass*, UCReaction*>>(reaction, TEXT("ReactionExecutorMap")).Add(hit->GetClass(), hit);
+	for (EActionType type : { EActionType::Triplet, EActionType::Slash, EActionType::CounterAttack })
+	{
+		FExecutionInterventionParticipantFilter filter;
+		filter.Domain = EExecutionDomain::Reaction;
+		filter.ReactionType = EReactionType::Hit;
+		filter.ReactionSourceActionType = type;
+		action.ActionData.AllowInterventionRules.AddDefaulted_GetRef().ParticipantFilters.Add(filter);
+	}
+
+	EReactionRequestResultType result = EReactionRequestResultType::None;
+	const auto resultHandle = f.Target->OnCombatSignalTargetReactionResolved.AddLambda(
+		[&](const FCombatSignalTargetPacket&, const FReactionRequestResult& InResult) { result = InResult.ResultType; });
+	const auto deliver = [&](EActionType InType, uint64 InGeneration, int32 InHitIndex = 0)
+	{
+		FDefaultDamageEvent damage = f.Damage();
+		damage.DamageSpecKey.ActionType = InType;
+		damage.DamageSpec.BaseDamage = 1.f;
+		damage.DamageRequestAmount.RequestDamage = 1.f;
+		damage.SourceActionGeneration = InGeneration;
+		damage.HitIndex = InHitIndex;
+		f.Target->RequestCombatDamageTarget(1.f, damage, f.Controller, f.Attacker);
+	};
+	auto* anim = f.Player->GetMesh()->GetAnimInstance();
+	const auto verifyIntervention = [&]()
+	{
+		if (!TestTrue(TEXT("Boss pattern starts"), f.Actions->ApplyActionDecision(start))) return;
+		anim->Montage_SetPosition(f.Montage, .10f);
+		deliver(EActionType::Triplet, 8);
+		TestEqual(TEXT("Before preparation only commits damage"), result, EReactionRequestResultType::Ignored);
+		anim->Montage_SetPosition(f.Montage, .80f);
+		deliver(EActionType::Triplet, 8);
+		TestEqual(TEXT("Past the preparation window only commits damage"), result, EReactionRequestResultType::Ignored);
+		anim->Montage_SetPosition(f.Montage, .50f);
+		deliver(EActionType::Triplet, 0);
+		TestEqual(TEXT("A delivery needs its source execution"), result, EReactionRequestResultType::Ignored);
+		Field<bool>(weapon, TEXT("bHitWindowOpened")) = true;
+		deliver(EActionType::Triplet, 8);
+		TestEqual(TEXT("Open blade blocks the interruption"), result, EReactionRequestResultType::Ignored);
+		Field<bool>(weapon, TEXT("bHitWindowOpened")) = false;
+		deliver(EActionType::CounterRush, 7);
+		TestEqual(TEXT("First R retains its ordinary rule"), result, EReactionRequestResultType::Rejected);
+		deliver(EActionType::Triplet, 8);
+		TestEqual(TEXT("Triplet interrupts in preparation"), result, EReactionRequestResultType::Intervened);
+		TestFalse(TEXT("The old pattern is no longer active"), f.Actions->IsActive());
+		hit->Complete();
+		const float hp = f.References.HealthComponent->GetCurrentHP();
+		deliver(EActionType::Triplet, 8);
+		TestEqual(TEXT("Same cast cannot start a second reaction during idle"), result, EReactionRequestResultType::Ignored);
+		TestEqual(TEXT("Suppressed followup still deals damage"), f.References.HealthComponent->GetCurrentHP(), hp - 1.f);
+
+		if (!TestTrue(TEXT("Next pattern starts"), f.Actions->ApplyActionDecision(start))) return;
+		anim->Montage_SetPosition(f.Montage, .50f);
+		deliver(EActionType::Slash, 9);
+		TestEqual(TEXT("New cast can interrupt"), result, EReactionRequestResultType::Intervened);
+		hit->Complete();
+		if (!TestTrue(TEXT("Pattern starts for legacy R"), f.Actions->ApplyActionDecision(start))) return;
+		anim->Montage_SetPosition(f.Montage, .80f);
+		deliver(EActionType::CounterAttack, 10);
+		TestEqual(TEXT("Legacy followup R remains available outside the new window"), result, EReactionRequestResultType::Intervened);
+	};
+	verifyIntervention();
+	hit->Complete();
+
+	Field<bool>(f.References.ReactionOrchestratorComponent, TEXT("bAllowTripletHitIntervention")) = true;
+	Field<bool>(balance, TEXT("bAdvanceBalanceOnTripletHit")) = true;
+	Field<int32>(balance, TEXT("BalanceThreshold")) = 8;
+	auto* health = f.References.HealthComponent;
+	Field<float>(health, TEXT("InitMaxShield")) = 5.f;
+	health->InitializeHealth(100.f, 100.f, EMaxHPUpdatePolicy::FillToMax);
+	deliver(EActionType::Triplet, 11, 1);
+	TestEqual(TEXT("Shield-only contact starts a resource Hit"), result, EReactionRequestResultType::Started);
+	TestEqual(TEXT("Shield absorbs the damage"), health->GetCurrentShield(), 4.f);
+	TestEqual(TEXT("Absorption does not take HP"), health->GetCurrentHP(), 100.f);
+	TestEqual(TEXT("First Triplet hit leaves Balance unchanged"), balance->GetCurrentBalanceCount(), 0);
+	FReactionExecutionContext activeHit;
+	TestTrue(TEXT("The reaction retains the resource hit identity"),
+		reaction->GetActiveReactionContext(activeHit) && activeHit.bResourceSkillHit);
+	deliver(EActionType::Triplet, 11, 2);
+	TestEqual(TEXT("Second hit does not restart the reaction"), result, EReactionRequestResultType::Ignored);
+	TestEqual(TEXT("Second Triplet hit leaves Balance unchanged"), balance->GetCurrentBalanceCount(), 0);
+	deliver(EActionType::Triplet, 11, 3);
+	TestEqual(TEXT("Third hit does not restart the reaction"), result, EReactionRequestResultType::Ignored);
+	TestEqual(TEXT("Suppressed reactions still spend shield"), health->GetCurrentShield(), 2.f);
+	TestEqual(TEXT("Third Triplet hit spends one Balance"), balance->GetCurrentBalanceCount(), 1);
+	deliver(EActionType::Triplet, 11, 3);
+	TestEqual(TEXT("Duplicate third hit does not spend more Balance"), balance->GetCurrentBalanceCount(), 1);
+	hit->Complete();
+
+	f.Target->OnCombatSignalTargetReactionResolved.Remove(resultHandle);
+	return true;
+}
+
 #endif

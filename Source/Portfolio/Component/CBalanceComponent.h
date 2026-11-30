@@ -34,6 +34,9 @@ private:
 	UPROPERTY(EditAnywhere, Category = "Balance", meta = (ClampMin = 1))
 	int32 BalanceThreshold = 3;
 
+	UPROPERTY(EditAnywhere, Category = "Balance")
+	bool bAdvanceBalanceOnTripletHit = false;
+
 	// Collapse
 	UPROPERTY(EditAnywhere, Category = "Balance", meta = (ClampMin = 0.0))
 	float CollapseLoopDuration = 5.f;
@@ -81,6 +84,7 @@ private:
 
 	// Result Deduplication Runtime
 	TMap<TWeakObjectPtr<class AActor>, uint64> LastAcceptedParryResultSerialByTarget;
+	TMap<TWeakObjectPtr<class AActor>, uint64> LastAcceptedTripletGenerationBySource;
 
 public:
 	// Balance Observation
@@ -138,6 +142,11 @@ public:
 public:
 	// Balance Result Ingress
 	FBalanceAdvanceResult AdvanceBalanceFromParry(const struct FCombatResultPacket& InPacket);
+	FBalanceAdvanceResult AdvanceBalanceFromTripletHit(const struct FCombatSignalTargetPacket& InPacket);
+
+private:
+	FBalanceAdvanceResult GetBalanceAdvanceResult() const;
+	FBalanceAdvanceResult AdvanceBalance(const TCHAR* InAuditEvent, const FString& InAuditDetails);
 
 public:
 	// Reaction Request Resolution

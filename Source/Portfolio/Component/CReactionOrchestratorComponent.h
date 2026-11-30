@@ -15,6 +15,15 @@ public:
 	UCReactionOrchestratorComponent();
 
 private:
+	UPROPERTY(EditAnywhere, Category = "Combat|Reaction")
+	bool bAllowResourceSkillHitReaction = false;
+
+	UPROPERTY(EditAnywhere, Category = "Combat|Reaction")
+	bool bAllowTripletHitIntervention = false;
+
+	UPROPERTY(EditAnywhere, Category = "Combat|Reaction", meta = (EditCondition = "bAllowTripletHitIntervention"))
+	bool bRestrictTripletHitInterventionToPreparation = false;
+
 	UPROPERTY(Transient)
 	class ACharacter* OwnerCharacter_Injected = nullptr;
 
@@ -36,6 +45,9 @@ private:
 	UPROPERTY(Transient)
 	class UCReactionComponent* ReactionComp_Injected = nullptr;
 
+	// Highest source generation that has triggered a resource skill Hit on this target.
+	TMap<TWeakObjectPtr<AActor>, uint64> ResourceHitInterventions;
+
 public:
 	// Component Reference
 	void InitializeReferences(const FCharacterComponentReferences& InReferences);
@@ -56,6 +68,7 @@ public:
 
 private:
 	// Request Validation
+	bool TryHandleResourceHit(const FCombatSignalTargetPacket& InPacket, const FReactionCandidate& InCandidate, FReactionRequestResult& OutResult);
 	bool CanAcceptReactionRequest(EReactionRequestRejectReason& OutRejectReason) const;
 
 private:

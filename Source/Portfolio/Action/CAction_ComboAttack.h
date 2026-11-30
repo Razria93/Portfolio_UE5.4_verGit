@@ -45,6 +45,8 @@ public:
 	// Chain Window
 	void OpenReserveChainWindow();
 	void CloseReserveChainWindow();
+	bool HasResourceHitInterventionRange() const;
+	bool IsInResourceHitInterventionRange() const;
 
 private:
 	// Chain Query

@@ -9,6 +9,7 @@
 #include "Component/CReactionComponent.h"
 #include "Component/CObservableOverlayComponent.h"
 #include "Action/CAction.h"
+#include "Action/CAction_ComboAttack.h"
 #include "Reaction/CReaction.h"
 #include "Core/Debug/FExecutionOrchestratorDebug.h"
 
@@ -20,6 +21,7 @@ UCReactionOrchestratorComponent::UCReactionOrchestratorComponent()
 
 void UCReactionOrchestratorComponent::InitializeReferences(const FCharacterComponentReferences& InReferences)
 {
+	ResourceHitInterventions.Reset();
 	OwnerCharacter_Injected = InReferences.OwnerCharacter;
 	StateComp_Injected = InReferences.StateComponent;
 	HealthComp_Injected = InReferences.HealthComponent;
@@ -76,6 +78,10 @@ FReactionRequestResult UCReactionOrchestratorComponent::RequestDamageReaction(co
 
 	if (!ResolveDamageReactionCandidate(InIncomingRequest, candidate, rejectReason))
 		return BuildReactionRequestResult(EReactionRequestResultType::Rejected, rejectReason);
+
+	FReactionRequestResult resourceResult;
+	if (TryHandleResourceHit(InIncomingRequest.CombatSignalTargetPacket, candidate, resourceResult))
+		return resourceResult;
 
 	return ProcessReactionCandidate(candidate);
 }
@@ -167,6 +173,71 @@ bool UCReactionOrchestratorComponent::QueryPreparedReactionAvailability(const FR
 }
 
 // Request Validation
+
+bool UCReactionOrchestratorComponent::TryHandleResourceHit(const FCombatSignalTargetPacket& InPacket,
+	const FReactionCandidate& InCandidate, FReactionRequestResult& OutResult)
+{
+	const EActionType type = InCandidate.ReactionDataKey.DamageSpecKey.ActionType;
+	if (InCandidate.ReactionDataKey.ReactionType != EReactionType::Hit
+		|| (type != EActionType::Triplet && type != EActionType::Slash)) return false;
+
+	const TWeakObjectPtr<AActor> source = InPacket.Payload.SourceActor;
+	const uint64 generation = InPacket.Payload.SourceActionGeneration;
+	const uint64 previous = source.IsValid() ? ResourceHitInterventions.FindRef(source) : 0;
+	const auto ignore = [&](const TCHAR* InReason)
+	{
+		FExecutionOrchestratorDebug::RecordResourceHitInterventionForAudit(OwnerCharacter_Injected,
+			InPacket, InReason);
+		OutResult = BuildReactionRequestResult(EReactionRequestResultType::Ignored);
+		return true;
+	};
+	if (generation != 0 && generation <= previous)
+		return ignore(TEXT("AlreadyUsed"));
+
+	if (!IsValid(ActionComp_Injected)) return false;
+	const bool bActionActive = ActionComp_Injected->IsActive();
+	UCAction_ComboAttack* combo = Cast<UCAction_ComboAttack>(ActionComp_Injected->GetActiveActionExecutor());
+	const bool bLimitTriplet = bAllowTripletHitIntervention && bRestrictTripletHitInterventionToPreparation;
+	const bool bLimitThisHit = bLimitTriplet && type == EActionType::Triplet;
+	// On a boss with restricted Triplet, the authored preparation range belongs to Triplet.
+	const bool bConfiguredWindow = (!bLimitTriplet || bLimitThisHit)
+		&& IsValid(combo) && combo->HasResourceHitInterventionRange();
+	const bool bAllowFullAttack = bAllowResourceSkillHitReaction || (bAllowTripletHitIntervention && type == EActionType::Triplet);
+	if (!bConfiguredWindow && !bAllowFullAttack) return false;
+
+	if (!InPacket.Result.HasAppliedDamage() || !source.IsValid() || generation == 0)
+		return ignore(TEXT("NoCommittedSkillHit"));
+	if (bActionActive && !IsValid(combo))
+		return ignore(TEXT("UnsupportedAction"));
+	if (bActionActive && (bLimitThisHit || !bAllowFullAttack)
+		&& (!bConfiguredWindow || !combo->IsInResourceHitInterventionRange()))
+		return ignore(TEXT("OutsidePreparation"));
+
+	FReactionExecutionContext activeReaction;
+	if (ReactionComp_Injected->GetActiveReactionContext(activeReaction)
+		&& activeReaction.ReactionDataKey.ReactionType != EReactionType::Hit)
+		return ignore(TEXT("ProtectedReaction"));
+
+	const uint64 targetGeneration = bActionActive ? ActionComp_Injected->GetActiveActionGeneration() : 0;
+	FReactionCandidate resourceCandidate = InCandidate;
+	resourceCandidate.bResourceSkillHit = true;
+	ResourceHitInterventions.Add(source, generation);
+	OutResult = ProcessReactionCandidate(resourceCandidate);
+
+	if (!OutResult.IsAccepted()
+		&& (!bActionActive || (IsValid(ActionComp_Injected)
+			&& ActionComp_Injected->IsCurrentActionExecution(combo, targetGeneration)))
+		&& ResourceHitInterventions.FindRef(source) == generation)
+	{
+		// A later hit can retry if no running attack was taken over.
+		if (previous == 0) ResourceHitInterventions.Remove(source);
+		else ResourceHitInterventions.Add(source, previous);
+	}
+	const TCHAR* auditReason = bActionActive ? TEXT("Applied") : TEXT("AppliedOutsideAttack");
+	FExecutionOrchestratorDebug::RecordResourceHitInterventionForAudit(OwnerCharacter_Injected,
+		InPacket, OutResult.IsAccepted() ? auditReason : TEXT("DecisionRejected"));
+	return true;
+}
 
 bool UCReactionOrchestratorComponent::CanAcceptReactionRequest(EReactionRequestRejectReason& OutRejectReason) const
 {
@@ -361,6 +432,7 @@ bool UCReactionOrchestratorComponent::ResolveReactionContext(const FReactionCand
 	OutIncomingContext.ReactionExecutor = incomingReactionExecutor;
 	OutIncomingContext.CombatSignalResultSerial = InIncomingCandidate.CombatSignalResultSerial;
 	OutIncomingContext.BalanceLifecycleSerial = InIncomingCandidate.BalanceLifecycleSerial;
+	OutIncomingContext.bResourceSkillHit = InIncomingCandidate.bResourceSkillHit;
 	OutIncomingContext.Knockback = InIncomingCandidate.Knockback;
 
 	return true;
