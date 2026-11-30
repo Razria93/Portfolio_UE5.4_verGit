@@ -15,5 +15,6 @@ public:
 
 	// Diagnostic Hooks
 	static void Record(const UCActionComponent* InAction, uint64 InGeneration, const AActor* InTarget,
-		const TCHAR* InResult, const TCHAR* InReason, const FVector* InOrigin = nullptr, const float* InBeforeYaw = nullptr);
+		const TCHAR* InResult, const TCHAR* InReason, const FVector* InOrigin = nullptr, const float* InBeforeYaw = nullptr,
+		const TCHAR* InTrigger = TEXT("Start"), float InMaxAngle = -1.f);
 };

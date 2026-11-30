@@ -92,7 +92,8 @@ void FActionFacingDebug::DrawWorldDebug(UWorld* InWorld, const AActor* InActor)
 
 // Diagnostic Hooks
 void FActionFacingDebug::Record(const UCActionComponent* InAction, uint64 InGeneration, const AActor* InTarget,
-	const TCHAR* InResult, const TCHAR* InReason, const FVector* InOrigin, const float* InBeforeYaw)
+	const TCHAR* InResult, const TCHAR* InReason, const FVector* InOrigin, const float* InBeforeYaw, const TCHAR* InTrigger,
+	float InMaxAngle)
 {
 #if !UE_BUILD_SHIPPING
 	if ((!IsEnabled() && Audit.GetValueOnGameThread() == 0) || !InAction || InGeneration == 0) return;
@@ -105,7 +106,7 @@ void FActionFacingDebug::Record(const UCActionComponent* InAction, uint64 InGene
 	record.Target = const_cast<AActor*>(InTarget);
 	record.WorldTime = actor->GetWorld()->GetTimeSeconds();
 	record.MaxDistance = InAction->ActiveActionData.StartFacingMaxDistance;
-	record.MaxAngle = InAction->ActiveActionData.StartFacingMaxAngle;
+	record.MaxAngle = InMaxAngle >= 0.f ? InMaxAngle : InAction->ActiveActionData.StartFacingMaxAngle;
 	record.Origin = InOrigin ? *InOrigin : actor->GetActorLocation();
 	record.DrawOrigin = CombatMotionDebugDraw::FootAnchor(actor, record.Origin) + FVector(0, 0, 4);
 	record.BeforeYaw = InBeforeYaw ? *InBeforeYaw : actor->GetActorRotation().Yaw;
@@ -120,8 +121,8 @@ void FActionFacingDebug::Record(const UCActionComponent* InAction, uint64 InGene
 	}
 	if (IsEnabled()) FDebugOverlaySnapshotStore::RecordAttackFacingDiagnostic(actor, record);
 	if (!FDebugOverlaySnapshotStore::IsCollecting() && Audit.GetValueOnGameThread() == 0) return;
-	const FString summary = FString::Printf(TEXT("Owner=%s | Target=%s | Action=%s[%d] | Generation=%llu | Reason=%s | Distance=%.1f/%.1f | Angle=%.1f/%.1f | Yaw=%.1f->%.1f"),
-		*GetNameSafe(actor), *GetNameSafe(InTarget), *UEnum::GetValueAsString(record.ActionKey.ActionType), record.ActionKey.ActionIndex, InGeneration, InReason,
+	const FString summary = FString::Printf(TEXT("Owner=%s | Target=%s | Action=%s[%d] | Generation=%llu | Trigger=%s | Reason=%s | Distance=%.1f/%.1f | Angle=%.1f/%.1f | Yaw=%.1f->%.1f"),
+		*GetNameSafe(actor), *GetNameSafe(InTarget), *UEnum::GetValueAsString(record.ActionKey.ActionType), record.ActionKey.ActionIndex, InGeneration, InTrigger, InReason,
 		record.Distance, record.MaxDistance, record.Angle, record.MaxAngle, record.BeforeYaw, record.AfterYaw);
 	if (IsEnabled()) FDebugOverlaySnapshotStore::AddEvent(actor, TEXT("AttackFacing"), InResult, GetNameSafe(actor), GetNameSafe(actor), GetNameSafe(InTarget), summary, actor, actor, InTarget);
 	if (Audit.GetValueOnGameThread() != 0) UE_LOG(LogTemp, Log, TEXT("[AttackFacing|%s] %s"), InResult, *summary);

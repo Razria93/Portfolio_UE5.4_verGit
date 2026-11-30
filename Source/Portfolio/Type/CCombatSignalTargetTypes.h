@@ -70,6 +70,15 @@ public:
 	uint64 SourceActionGeneration = 0;
 
 	UPROPERTY(Transient)
+	float HitVFXScale = 1.f;
+
+	UPROPERTY(Transient)
+	float HitStopDurationLimit = 0.f;
+
+	UPROPERTY(Transient)
+	bool bSuppressSourceHitStop = false;
+
+	UPROPERTY(Transient)
 	int32 HitIndex = 0;
 
 public:

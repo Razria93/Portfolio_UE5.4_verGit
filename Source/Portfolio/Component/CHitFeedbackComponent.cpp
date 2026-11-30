@@ -5,13 +5,15 @@
 #include "ProjectGlobal.h"
 
 #include "Action/CGroundDashPresentation.h"
-
 #include "Core/Debug/FCombatFeedbackDebug.h"
 #include "Core/Profiling/CCombatFeedbackProfiling.h"
 #include "System/Combat/CWorldSubsystem_CombatFeedback.h"
 #include "Type/CCombatHitTypes.h"
 #include "Type/CCombatSignalTargetTypes.h"
 
+#include "Animation/AnimInstance.h"
+#include "Animation/AnimMontage.h"
+#include "Components/SkeletalMeshComponent.h"
 #include "GameFramework/Character.h"
 #include "Kismet/GameplayStatics.h"
 #include "NiagaraFunctionLibrary.h"
@@ -51,8 +53,56 @@ bool UCHitFeedbackComponent::ValidateRequiredComponentReferences() const
 
 // Entry
 
+void UCHitFeedbackComponent::CaptureOutgoingContactOverrides(FCombatSignalTargetPayload& InOutPayload) const
+{
+	const UCHitFeedbackComponent* source = ResolveSourceFeedback(InOutPayload.SourceActor);
+	if (!source) return;
+
+	const FOutgoingHitVFXOverride& vfx = source->OutgoingHitVFXOverride;
+	if (IsValid(vfx.VFX) && vfx.DamageKey == InOutPayload.DamageSpecKey
+		&& source->IsInOutgoingContactWindow(vfx.Montage, vfx.MontageTimeRange))
+	{
+		InOutPayload.HitVFXOverride = vfx.VFX;
+		InOutPayload.HitVFXHeightOffset = ResolveHitVFXHeightOffset(InOutPayload.HitImpactContext, vfx.VFXMinimumHeightSocket);
+		InOutPayload.HitVFXScale = FMath::IsFinite(vfx.VFXScale) && vfx.VFXScale > 0.f ? vfx.VFXScale : 1.f;
+	}
+
+	const auto applyHitStopLimit = [&](const FOutgoingHitStopOverride& InOverride)
+	{
+		if (!FMath::IsFinite(InOverride.DurationLimit) || InOverride.DurationLimit <= KINDA_SMALL_NUMBER
+			|| !(InOverride.DamageKey == InOutPayload.DamageSpecKey)
+			|| !source->IsInOutgoingContactWindow(InOverride.Montage, InOverride.MontageTimeRange)) return;
+
+		float& limit = InOutPayload.HitStopDurationLimit;
+		limit = limit > 0.f ? FMath::Min(limit, InOverride.DurationLimit) : InOverride.DurationLimit;
+		InOutPayload.bSuppressSourceHitStop |= InOverride.bSuppressSourceHitStop;
+	};
+	applyHitStopLimit(source->OutgoingHitStopOverride);
+	for (const FOutgoingHitStopOverride& hitStop : source->AdditionalOutgoingHitStopOverrides)
+	{
+		applyHitStopLimit(hitStop);
+	}
+}
+
 void UCHitFeedbackComponent::PlayHitFeedback(const FCombatSignalTargetPacket& InCombatSignalTargetPacket)
 {
+	if (!InCombatSignalTargetPacket.Result.bAccepted) return;
+
+	const FCombatSignalTargetPayload& payload = InCombatSignalTargetPacket.Payload;
+	const EDamageDefenseOutcome defense = InCombatSignalTargetPacket.Result.DefenseOutcome;
+	if (!InCombatSignalTargetPacket.Result.bShouldCommitDamage)
+	{
+		if (defense != EDamageDefenseOutcome::Parry) return;
+
+		const UCHitFeedbackComponent* source = ResolveSourceFeedback(payload.SourceActor);
+		if (!source || FCombatFeedbackProfiling::ShouldSkipEnemyCombatFeedback(OwnerCharacter_Injected)) return;
+
+		const FOutgoingContactPresentation& parry = source->OutgoingParryPresentation;
+		if (IsValid(parry.VFX)) PlayHitVFX(InCombatSignalTargetPacket, parry.VFX);
+		if (IsValid(parry.SFX)) PlayHitSFX(InCombatSignalTargetPacket, parry.SFX);
+		return;
+	}
+
 	if (!CanPlayHitFeedback(InCombatSignalTargetPacket)) return;
 
 	FCombatFeedbackDebug::RecordHitFeedbackRequestAcceptedForAudit(OwnerCharacter_Injected, this, InCombatSignalTargetPacket);
@@ -67,16 +117,20 @@ void UCHitFeedbackComponent::PlayHitFeedback(const FCombatSignalTargetPacket& In
 		return;
 	}
 
-	const FCombatSignalTargetPayload& payload = InCombatSignalTargetPacket.Payload;
-	const bool bRushContact = IsValid(payload.SourceActor) && payload.DamageSpecKey.ActionType == EActionType::GroundDash
-		&& InCombatSignalTargetPacket.Result.DefenseOutcome == EDamageDefenseOutcome::None
-		&& InCombatSignalTargetPacket.Result.HasAppliedDamage();
-	ACGroundDashPresentation* rush = bRushContact ? ACGroundDashPresentation::Find(*payload.SourceActor) : nullptr;
+	const UCHitFeedbackComponent* source = defense == EDamageDefenseOutcome::None ? ResolveSourceFeedback(payload.SourceActor) : nullptr;
+	UNiagaraSystem* vfx = source && IsValid(source->OutgoingHitPresentation.VFX) ? source->OutgoingHitPresentation.VFX : HitVFX;
+	USoundBase* sfx = source && IsValid(source->OutgoingHitPresentation.SFX) ? source->OutgoingHitPresentation.SFX : HitSFX;
+	ACGroundDashPresentation* rush = IsValid(payload.SourceActor) && payload.DamageSpecKey.ActionType == EActionType::GroundDash
+		&& defense == EDamageDefenseOutcome::None && InCombatSignalTargetPacket.Result.HasAppliedDamage()
+		? ACGroundDashPresentation::Find(*payload.SourceActor) : nullptr;
 	if (!rush || !rush->TryPlayImpact(InCombatSignalTargetPacket))
 	{
-		PlayHitVFX(InCombatSignalTargetPacket);
+		if (defense == EDamageDefenseOutcome::None && IsValid(payload.HitVFXOverride))
+			PlayHitVFX(InCombatSignalTargetPacket, payload.HitVFXOverride, payload.HitVFXHeightOffset, payload.HitVFXScale);
+		else
+			PlayHitVFX(InCombatSignalTargetPacket, vfx);
 	}
-	PlayHitSFX(InCombatSignalTargetPacket);
+	PlayHitSFX(InCombatSignalTargetPacket, sfx);
 	PlayCameraShake(InCombatSignalTargetPacket);
 }
 
@@ -99,7 +153,8 @@ void UCHitFeedbackComponent::PlayHitStop(const FCombatSignalTargetPacket& InComb
 	feedbackSubsystem->RequestHitStop(hitStopRequest);
 }
 
-void UCHitFeedbackComponent::PlayHitVFX(const FCombatSignalTargetPacket& InCombatSignalTargetPacket)
+void UCHitFeedbackComponent::PlayHitVFX(const FCombatSignalTargetPacket& InCombatSignalTargetPacket, UNiagaraSystem* InVFX,
+	double InHeightOffset, float InScale)
 {
 	if (!IsValid(GetWorld()))
 	{
@@ -112,23 +167,24 @@ void UCHitFeedbackComponent::PlayHitVFX(const FCombatSignalTargetPacket& InComba
 		return;
 	}
 
-	if (!IsValid(HitVFX))
+	if (!IsValid(InVFX))
 	{
 		FCombatFeedbackDebug::RecordHitFeedbackAssetRejectedForAudit(OwnerCharacter_Injected, this, TEXT("VFX"), HitVFX, TEXT("InvalidAsset"));
 		return;
 	}
 
-	const FVector location = ResolveHitFeedbackLocation(InCombatSignalTargetPacket);
+	FVector location = ResolveHitFeedbackLocation(InCombatSignalTargetPacket);
+	location.Z += InHeightOffset;
 	const FRotator rotation = ResolveHitFeedbackRotation(InCombatSignalTargetPacket);
 
 	FCombatFeedbackProfiling::RecordHitVFX();
-	FCombatFeedbackDebug::RecordHitFeedbackPresentationPlayedForAudit(OwnerCharacter_Injected, this, TEXT("VFX"), HitVFX, TEXT("Spawn"));
+	FCombatFeedbackDebug::RecordHitFeedbackPresentationPlayedForAudit(OwnerCharacter_Injected, this, TEXT("VFX"), InVFX, TEXT("Spawn"));
 
-	UNiagaraComponent* spawned = UNiagaraFunctionLibrary::SpawnSystemAtLocation(GetWorld(), HitVFX, location, rotation);
-	FWeaponPresentationDebug::SpawnResult(OwnerCharacter_Injected, TEXT("Hit"), HitVFX, spawned);
+	UNiagaraComponent* spawned = UNiagaraFunctionLibrary::SpawnSystemAtLocation(GetWorld(), InVFX, location, rotation, FVector(InScale));
+	FWeaponPresentationDebug::SpawnResult(OwnerCharacter_Injected, TEXT("Hit"), InVFX, spawned);
 }
 
-void UCHitFeedbackComponent::PlayHitSFX(const FCombatSignalTargetPacket& InCombatSignalTargetPacket)
+void UCHitFeedbackComponent::PlayHitSFX(const FCombatSignalTargetPacket& InCombatSignalTargetPacket, USoundBase* InSFX)
 {
 	if (!IsValid(OwnerCharacter_Injected))
 	{
@@ -136,7 +192,7 @@ void UCHitFeedbackComponent::PlayHitSFX(const FCombatSignalTargetPacket& InComba
 		return;
 	}
 
-	if (!IsValid(HitSFX))
+	if (!IsValid(InSFX))
 	{
 		FCombatFeedbackDebug::RecordHitFeedbackAssetRejectedForAudit(OwnerCharacter_Injected, this, TEXT("SFX"), HitSFX, TEXT("InvalidAsset"));
 		return;
@@ -145,9 +201,9 @@ void UCHitFeedbackComponent::PlayHitSFX(const FCombatSignalTargetPacket& InComba
 	const FVector location = ResolveHitFeedbackLocation(InCombatSignalTargetPacket);
 
 	FCombatFeedbackProfiling::RecordHitSFX();
-	FCombatFeedbackDebug::RecordHitFeedbackPresentationPlayedForAudit(OwnerCharacter_Injected, this, TEXT("SFX"), HitSFX, TEXT("Play"));
+	FCombatFeedbackDebug::RecordHitFeedbackPresentationPlayedForAudit(OwnerCharacter_Injected, this, TEXT("SFX"), InSFX, TEXT("Play"));
 
-	UGameplayStatics::PlaySoundAtLocation(this, HitSFX, location);
+	UGameplayStatics::PlaySoundAtLocation(this, InSFX, location);
 }
 
 void UCHitFeedbackComponent::PlayCameraShake(const FCombatSignalTargetPacket& InCombatSignalTargetPacket)
@@ -183,7 +239,7 @@ bool UCHitFeedbackComponent::CanPlayHitFeedback(const FCombatSignalTargetPacket&
 		FCombatFeedbackDebug::RecordHitFeedbackRequestRejectedForAudit(OwnerCharacter_Injected, this, InCombatSignalTargetPacket, TEXT("RejectedCombatSignal"));
 		return false;
 	}
-	if (InCombatSignalTargetPacket.Result.CommittedDamage <= KINDA_SMALL_NUMBER)
+	if (!InCombatSignalTargetPacket.Result.HasAppliedDamage())
 	{
 		FCombatFeedbackDebug::RecordHitFeedbackRequestRejectedForAudit(OwnerCharacter_Injected, this, InCombatSignalTargetPacket, TEXT("NoCommittedDamage"));
 		return false;
@@ -203,6 +259,11 @@ bool UCHitFeedbackComponent::CanPlayHitStop(const FCombatSignalTargetPacket& InC
 	if (HitStopTuning.Audience == EFeedbackAudience::None)
 	{
 		FCombatFeedbackDebug::RecordHitFeedbackPresentationRejectedForAudit(OwnerCharacter_Injected, this, InCombatSignalTargetPacket, TEXT("HitStop"), TEXT("AudienceNone"));
+		return false;
+	}
+	if (HitStopTuning.Audience == EFeedbackAudience::Source && InCombatSignalTargetPacket.Payload.bSuppressSourceHitStop)
+	{
+		FCombatFeedbackDebug::RecordHitFeedbackPresentationRejectedForAudit(OwnerCharacter_Injected, this, InCombatSignalTargetPacket, TEXT("HitStop"), TEXT("SourceSuppressed"));
 		return false;
 	}
 	if (!FMath::IsFinite(HitStopTuning.Duration))
@@ -266,7 +327,27 @@ bool UCHitFeedbackComponent::CanPlayCameraShake(const FCombatSignalTargetPacket&
 	return true;
 }
 
+bool UCHitFeedbackComponent::IsInOutgoingContactWindow(const UAnimMontage* InMontage, const FVector2D& InTimeRange) const
+{
+	if (!IsValid(InMontage)) return false;
+
+	const USkeletalMeshComponent* mesh = IsValid(OwnerCharacter_Injected) ? OwnerCharacter_Injected->GetMesh() : nullptr;
+	const UAnimInstance* anim = IsValid(mesh) ? mesh->GetAnimInstance() : nullptr;
+	const FAnimMontageInstance* montage = IsValid(anim) ? anim->GetActiveInstanceForMontage(InMontage) : nullptr;
+	if (!montage) return false;
+
+	const float position = montage->GetPosition();
+	return position >= InTimeRange.X && position < InTimeRange.Y;
+}
+
 // Resolve
+
+const UCHitFeedbackComponent* UCHitFeedbackComponent::ResolveSourceFeedback(const AActor* InSource) const
+{
+	if (!IsValid(InSource) || InSource == OwnerCharacter_Injected) return nullptr;
+
+	return InSource->FindComponentByClass<UCHitFeedbackComponent>();
+}
 
 FVector UCHitFeedbackComponent::ResolveHitFeedbackLocation(const FCombatSignalTargetPacket& InCombatSignalTargetPacket) const
 {
@@ -292,6 +373,18 @@ FRotator UCHitFeedbackComponent::ResolveHitFeedbackRotation(const FCombatSignalT
 	return IsValid(OwnerCharacter_Injected) ? OwnerCharacter_Injected->GetActorRotation() : FRotator::ZeroRotator;
 }
 
+double UCHitFeedbackComponent::ResolveHitVFXHeightOffset(const FHitImpactContext& InImpact, FName InMinimumHeightSocket) const
+{
+	if (!InImpact.bHasHitResult || InMinimumHeightSocket.IsNone() || !IsValid(OwnerCharacter_Injected))
+		return 0.;
+
+	const USkeletalMeshComponent* mesh = OwnerCharacter_Injected->GetMesh();
+	if (!IsValid(mesh) || !mesh->DoesSocketExist(InMinimumHeightSocket)) return 0.;
+
+	const double minHeight = mesh->GetSocketLocation(InMinimumHeightSocket).Z;
+	return FMath::Max(0., minHeight - InImpact.HitResult.ImpactPoint.Z);
+}
+
 // Request
 
 FHitStopRequest UCHitFeedbackComponent::BuildHitStopRequest(const FCombatSignalTargetPacket& InCombatSignalTargetPacket) const
@@ -301,6 +394,15 @@ FHitStopRequest UCHitFeedbackComponent::BuildHitStopRequest(const FCombatSignalT
 	hitStopRequest.HitStopAudience = HitStopTuning.Audience;
 	hitStopRequest.HitStopDuration = HitStopTuning.Duration;
 	hitStopRequest.HitStopDilation = HitStopTuning.Dilation;
+	if (hitStopRequest.HitStopAudience == EFeedbackAudience::Both && InCombatSignalTargetPacket.Payload.bSuppressSourceHitStop)
+	{
+		hitStopRequest.HitStopAudience = EFeedbackAudience::Target;
+	}
+	if (InCombatSignalTargetPacket.Payload.HitStopDurationLimit > 0.f)
+	{
+		hitStopRequest.HitStopDuration = FMath::Min(hitStopRequest.HitStopDuration, InCombatSignalTargetPacket.Payload.HitStopDurationLimit);
+	}
+
 	hitStopRequest.SourceActor = InCombatSignalTargetPacket.Context.SourceActor;
 	hitStopRequest.TargetActor = InCombatSignalTargetPacket.Context.TargetActor;
 

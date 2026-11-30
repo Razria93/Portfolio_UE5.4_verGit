@@ -213,5 +213,6 @@ private:
 	void CreateTrailComponents();
 	void DestroyTrailComponents();
 	const TArray<TObjectPtr<class UWeaponTrailComponent>>* FindTrailComponents(FName InTriggerKey) const;
-	static void SetTrailComponentActive(class UWeaponTrailComponent* InTrailComponent, bool bEnable);
+	static void SetTrailComponentActive(class UWeaponTrailComponent* InTrailComponent, bool bEnable,
+		bool bLetParticlesFinish = false);
 };

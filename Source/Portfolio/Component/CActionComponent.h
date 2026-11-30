@@ -211,6 +211,7 @@ public:
 	void HandleActionFeedbackWindowBegin(FName InTriggerKey);
 	void HandleActionFeedbackWindowEnd(FName InTriggerKey);
 
+	void HandleActionFacingTracking(const struct FAnimNotifyEventReference& InEventReference, float InFrameDeltaTime, float InMaxTrackingAngle);
 	void HandleActionCollisionWindowBegin(FName InCollisionName);
 	void HandleActionCollisionWindowEnd();
 
@@ -282,6 +283,10 @@ private:
 private:
 	// Start Facing
 	void ApplyPendingStartFacing();
+	const struct FAnimMontageInstance* ResolveOwnedActionMontageInstance(
+		const struct FAnimNotifyEventReference& InEventReference, bool bInAllowBlendOut = false) const;
+	AActor* ResolveActionFacingTarget() const;
+	void ApplyActionFacing(uint64 InGeneration, AActor* InTarget, const TCHAR* InTrigger, float InMaxAngle, float InTrackingDeltaSeconds = 0.f);
 	void ClearPendingStartFacing(bool bConsumed = false);
 
 private:
