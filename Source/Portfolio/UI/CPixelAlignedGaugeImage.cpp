@@ -11,6 +11,7 @@ public:
 
 	// Grid Layout
 	int32 UnitColumns = 0;
+	float ExtraGroupGap = 0.f;
 
 	// Boss Alignment
 	bool bBossGrid = false;
@@ -55,11 +56,11 @@ private:
 
 	FGeometry BuildPixelAlignedGeometry(const FGeometry& Geometry, const FVector2D& Origin, const FVector2D& AxisScale) const
 	{
-		const CombatHUDGauge::FPixelMetrics xPixels(AxisScale.X);
+		const CombatHUDGauge::FPixelMetrics xPixels(AxisScale.X, ExtraGroupGap);
 		const CombatHUDGauge::FPixelMetrics yPixels(AxisScale.Y);
 
 		const FVector2D gridOrigin = Origin - FVector2D(
-			CombatHUDGauge::ColumnX(Column, UnitColumns, bBossGrid) * AxisScale.X,
+			CombatHUDGauge::ColumnX(Column, UnitColumns, bBossGrid, ExtraGroupGap) * AxisScale.X,
 			Row * (CombatHUDGauge::CellSize + CombatHUDGauge::CellGap) * AxisScale.Y);
 		const int32 gridPixelWidth = xPixels.ColumnX(CombatHUDGauge::BossHealthColumns - 1, 0) + xPixels.Cell;
 		const float centerOffset = bBossGrid ? (CombatHUDGauge::BossWidth * AxisScale.X - gridPixelWidth) / 2.f : 0.f;
@@ -86,6 +87,7 @@ TSharedRef<SWidget> UCPixelAlignedGaugeImage::RebuildWidget()
 	image->Row = Row;
 
 	image->UnitColumns = UnitColumns;
+	image->ExtraGroupGap = ExtraGroupGap;
 
 	image->bBossGrid = bBossGrid;
 	image->bBossOffsetOnly = bBossOffsetOnly;

@@ -1,4 +1,5 @@
 #include "Component/CCombatHUDPresenterComponent.h"
+#include "Action/CAction_GroundDash.h"
 #include "Character/Player/CPlayer.h"
 #include "Character/Enemy/CEnemy.h"
 #include "Component/CHealthComponent.h"
@@ -24,6 +25,18 @@ namespace
 			result.Availability = EHUDResourceAvailability::Available;
 			result.Current = Health->GetCurrentHP();
 			result.Maximum = Health->GetMaxHP();
+		}
+		return result;
+	}
+
+	FHUDResourceViewData ReadShield(const UCHealthComponent* Health)
+	{
+		FHUDResourceViewData result;
+		if (IsValid(Health) && Health->GetMaxShield() > 0.f)
+		{
+			result.Availability = EHUDResourceAvailability::Available;
+			result.Current = Health->GetCurrentShield();
+			result.Maximum = Health->GetMaxShield();
 		}
 		return result;
 	}
@@ -117,7 +130,11 @@ void UCCombatHUDPresenterComponent::CachePlayerReferences(ACPlayer* InPlayer)
 void UCCombatHUDPresenterComponent::BindPlayerEvents()
 {
 	if (Player.IsValid())
+	{
 		Player->OnEndPlay.AddUniqueDynamic(this, &ThisClass::HandlePlayerEndPlay);
+		Player->OnBetaEnergyValuesChanged.AddUObject(this, &ThisClass::RefreshView);
+		Player->OnBurstGaugeValuesChanged.AddUObject(this, &ThisClass::RefreshView);
+	}
 
 	if (PlayerCombatTarget.IsValid())
 		PlayerCombatTarget->OnCombatTargetChanged.AddUObject(this, &ThisClass::HandleTargetChanged);
@@ -132,7 +149,11 @@ void UCCombatHUDPresenterComponent::BindPlayerEvents()
 void UCCombatHUDPresenterComponent::UnbindPlayerEvents()
 {
 	if (Player.IsValid())
+	{
 		Player->OnEndPlay.RemoveDynamic(this, &ThisClass::HandlePlayerEndPlay);
+		Player->OnBetaEnergyValuesChanged.RemoveAll(this);
+		Player->OnBurstGaugeValuesChanged.RemoveAll(this);
+	}
 
 	if (PlayerCombatTarget.IsValid())
 		PlayerCombatTarget->OnCombatTargetChanged.RemoveAll(this);
@@ -221,6 +242,19 @@ void UCCombatHUDPresenterComponent::RefreshView()
 	if (ViewData.bHasPlayer)
 	{
 		ViewData.PlayerHealth = ReadHealth(PlayerHealth.Get());
+		ViewData.PlayerShield = ReadShield(PlayerHealth.Get());
+		if (Player->GetMaxBurstGauge() > 0)
+		{
+			ViewData.PlayerBurstGauge.Availability = EHUDResourceAvailability::Available;
+			ViewData.PlayerBurstGauge.Current = Player->GetCurrentBurstGauge();
+			ViewData.PlayerBurstGauge.Maximum = Player->GetMaxBurstGauge();
+		}
+		if (Player->GetMaxBetaEnergy() > 0)
+		{
+			ViewData.PlayerBetaEnergy.Availability = EHUDResourceAvailability::Available;
+			ViewData.PlayerBetaEnergy.Current = Player->GetCurrentBetaEnergy();
+			ViewData.PlayerBetaEnergy.Maximum = Player->GetMaxBetaEnergy();
+		}
 		ViewData.TargetRevision = PlayerCombatTarget.IsValid() ? PlayerCombatTarget->GetCombatTargetRevision() : 0;
 
 		ViewData.bHasTarget = Target.IsValid() && !Target->IsActorBeingDestroyed()
@@ -230,6 +264,7 @@ void UCCombatHUDPresenterComponent::RefreshView()
 		if (ViewData.bHasTarget)
 		{
 			ViewData.TargetHealth = ReadHealth(TargetHealth.Get());
+			ViewData.TargetShield = ReadShield(TargetHealth.Get());
 			ViewData.bTargetLethalHealth = ReadTargetLethalHealth();
 
 			const ACEnemy* enemy = Cast<ACEnemy>(Target.Get());
@@ -246,24 +281,6 @@ void UCCombatHUDPresenterComponent::RefreshView()
 	if (Widget) Widget->ApplyViewData(ViewData);
 
 	RefreshActions();
-}
-
-bool UCCombatHUDPresenterComponent::ReadTargetLethalHealth() const
-{
-	if (!ViewData.bHasTarget || !TargetExecution.IsValid()) return false;
-	const FExecutionCollaborationRuntimeSnapshot session = TargetExecution->GetExecutionCollaborationRuntimeSnapshot();
-	if (session.bHasActiveSession && !session.bIsSourceRole)
-		return session.CollaborationContext.OutcomePolicy == EExecutionOutcomePolicy::Lethal;
-	return TargetExecution->IsInLethalExecutionHealthRange();
-}
-
-void UCCombatHUDPresenterComponent::RefreshTargetLethalHealth()
-{
-	// Session/policy can change without a health event. Only publish changed hints.
-	const bool lethal = ReadTargetLethalHealth();
-	if (ViewData.bTargetLethalHealth == lethal) return;
-	ViewData.bTargetLethalHealth = lethal;
-	if (Widget) Widget->ApplyViewData(ViewData);
 }
 
 void UCCombatHUDPresenterComponent::RefreshActions()
@@ -284,6 +301,55 @@ void UCCombatHUDPresenterComponent::RefreshActions()
 		next.bCounterOpportunityOpen = Defense.IsValid() && Defense->GetOpenCounterOpportunityTarget();
 
 		const bool bExternalInputAllowed = !Execution.IsValid() || Execution->GetExternalCombatInputPolicy() == EExternalCombatInputPolicy::Normal;
+		const auto readActionState = [&](EActionType InType, ECombatActionIntent InIntent)
+		{
+			if (bExternalInputAllowed && Actions.IsValid() && Actions->IsActiveActionType(InType))
+				return EHUDActionState::Active;
+
+			return ActionOrchestrator.IsValid() && ActionOrchestrator->QueryCombatActionAvailability(InIntent, reason)
+				? EHUDActionState::Ready : EHUDActionState::Unavailable;
+		};
+		const auto readBetaSkill = [&](EActionType InType, ECombatActionIntent InIntent)
+		{
+			FHUDSkillViewData skill;
+			skill.Cost = Player->GetBetaEnergyCost(InType);
+			skill.bCanAfford = Player->CanSpendBetaEnergy(InType);
+			skill.State = readActionState(InType, InIntent);
+			return skill;
+		};
+
+		next.GroundDash = readActionState(EActionType::GroundDash, ECombatActionIntent::GroundDash);
+		FActionExecutionContext groundDashContext;
+		const FActionDataKey groundDashKey{ EActionType::GroundDash, CActionIndexConstants::FirstActionIndex };
+		if (Actions.IsValid() && Actions->FindPreparedActionContext(groundDashKey, groundDashContext))
+		{
+			if (const UCAction_GroundDash* dash = Cast<UCAction_GroundDash>(groundDashContext.ActionExecutor))
+			{
+				next.GroundDashCooldownEndTime = dash->GetCooldownEndTime();
+				next.GroundDashCooldownDuration = dash->GetCooldownDuration();
+			}
+		}
+		next.Triplet = readBetaSkill(EActionType::Triplet, ECombatActionIntent::Triplet);
+		next.Slash = readBetaSkill(EActionType::Slash, ECombatActionIntent::Slash);
+		next.Shockwave = readBetaSkill(EActionType::Shockwave, ECombatActionIntent::Shockwave);
+		const FActionDataKey shieldBreakerKey{ EActionType::ShieldBreaker, CActionIndexConstants::FirstActionIndex };
+		FActionExecutionContext shieldBreakerContext;
+		if (Actions.IsValid() && Actions->FindPreparedActionContext(shieldBreakerKey, shieldBreakerContext))
+			next.ShieldBreaker = readBetaSkill(EActionType::ShieldBreaker, ECombatActionIntent::ShieldBreaker);
+
+		const uint64 attackSerial = bExternalInputAllowed ? Player->GetReadyCounterAttackSerial() : 0;
+		next.bCounterAttackOpportunityOpen = attackSerial != 0;
+		if (next.bCounterAttackOpportunityOpen)
+		{
+			next.CounterAttack.Cost = Player->GetCounterAttackBurstCost();
+			next.CounterAttack.bCanAfford = Player->CanAffordCounterAttack();
+			next.CounterAttack.State = readActionState(EActionType::CounterAttack, ECombatActionIntent::CounterAttack);
+
+			// Match the R input priority when a newer first-rush opportunity is also usable.
+			if (next.CounterRush == EHUDActionState::Ready && Defense.IsValid())
+				next.bCounterAttackOpportunityOpen = next.CounterAttack.State == EHUDActionState::Ready
+					&& Defense->GetCounterRushSerial() <= attackSerial;
+		}
 
 		if (bExternalInputAllowed && Defense.IsValid() && Defense->IsGuardingPose())
 			next.Guard = EHUDActionState::Active;
@@ -324,6 +390,24 @@ void UCCombatHUDPresenterComponent::RefreshActions()
 	ViewData.Actions = next;
 
 	if (Widget) Widget->ApplyActionViewData(next);
+}
+
+bool UCCombatHUDPresenterComponent::ReadTargetLethalHealth() const
+{
+	if (!ViewData.bHasTarget || !TargetExecution.IsValid()) return false;
+	const FExecutionCollaborationRuntimeSnapshot session = TargetExecution->GetExecutionCollaborationRuntimeSnapshot();
+	if (session.bHasActiveSession && !session.bIsSourceRole)
+		return session.CollaborationContext.OutcomePolicy == EExecutionOutcomePolicy::Lethal;
+	return TargetExecution->IsInLethalExecutionHealthRange();
+}
+
+void UCCombatHUDPresenterComponent::RefreshTargetLethalHealth()
+{
+	// Session/policy can change without a health event. Only publish changed hints.
+	const bool lethal = ReadTargetLethalHealth();
+	if (ViewData.bTargetLethalHealth == lethal) return;
+	ViewData.bTargetLethalHealth = lethal;
+	if (Widget) Widget->ApplyViewData(ViewData);
 }
 
 // Event Handlers
