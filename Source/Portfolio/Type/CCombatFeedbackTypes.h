@@ -2,10 +2,9 @@
 
 #include "CoreMinimal.h"
 #include "Camera/CameraShakeBase.h"
+#include "CCombatFeedbackTypes.generated.h"
 
 class AActor;
-
-#include "CCombatFeedbackTypes.generated.h"
 
 // Enum
 

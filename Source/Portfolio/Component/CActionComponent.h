@@ -1,6 +1,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "Templates/Function.h"
 #include "Components/ActorComponent.h"
 #include "Type/CCharacterComponentReferenceTypes.h"
 #include "Type/CActionTypes.h"
@@ -63,6 +64,10 @@ private:
 	// Execution Generation
 	uint64 ActiveActionGeneration = 0;
 	uint64 NextActionGeneration = 0;
+
+	// Execution Cleanup
+	TUniqueFunction<void(const TCHAR*)> ActiveExecutionCleanup;
+	uint64 ActiveExecutionCleanupGeneration = 0;
 
 	// Start Facing Runtime
 	uint64 PendingStartFacingGeneration = 0;
@@ -138,6 +143,7 @@ public:
 	// Query
 	FORCEINLINE bool IsActiveActionType(EActionType InType) const { return ActiveActionType == InType; }
 	bool IsActive() const;
+	bool IsCurrentActionExecution(const UCAction* InAction, uint64 InGeneration) const;
 
 	EActionType GetActiveActionType() const;
 	int32 GetActiveActionIndex() const;
@@ -165,7 +171,14 @@ public:
 	// Execution Result Hooks
 	void HandleApplyActionStarted(const UCAction* InAction, uint64 InActionGeneration);
 	bool HandleApplyActionConsumed(const UCAction* InAction, const FActionData& InData, uint32 InActionRequestSerial);
-	void HandleApplyActionFinished(const class UCAction* InAction, EActionFinishReason InFinishReason);
+	void HandleApplyActionFinished(const class UCAction* InAction, uint64 InGeneration, EActionFinishReason InFinishReason);
+
+public:
+	// Execution Cleanup
+	bool RegisterActiveExecutionCleanup(const UCAction* InAction, uint64 InGeneration, TUniqueFunction<void(const TCHAR*)> InCleanup);
+
+private:
+	void RunActiveExecutionCleanup(const TCHAR* InReason);
 
 public:
 	// Execution Collaboration Bridge
@@ -228,6 +241,7 @@ private:
 
 private:
 	// Decision Apply
+	bool ApplyDecisionByMode(const FActionExecutionResult& InResult);
 	bool ApplyExecutionInterventionDirective(const FExecutionInterventionDirective& InDirective);
 	bool ApplyOverlayHandlings(const TArray<EObservableOverlayHandling>& InHandlings);
 
@@ -246,7 +260,7 @@ private:
 private:
 	// Active Context
 	void AdvanceActionGeneration();
-	void SetActiveActionContext(const FActionExecutionContext& InContext);
+	uint64 SetActiveActionContext(const FActionExecutionContext& InContext);
 	void ClearActiveActionContext();
 
 private:

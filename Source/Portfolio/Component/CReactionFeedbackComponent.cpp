@@ -319,15 +319,19 @@ void UCReactionFeedbackComponent::EndWeaponGlowOwner(bool bInAction, uint64 InGe
 	ReleaseCounterWeapon(WeaponOpportunitySerial);
 }
 
-void UCReactionFeedbackComponent::BeginWeaponGlowTransfer(uint64 InOpportunitySerial)
+void UCReactionFeedbackComponent::BeginWeaponGlowTransfer(uint64 InOpportunitySerial, uint32 InRequestSerial)
 {
-	if (WeaponOpportunitySerial == InOpportunitySerial && !bWeaponTransferredToAttack && !WeaponEnvelopeState.bReleased)
-		PendingWeaponTransfer = InOpportunitySerial;
+	if (InRequestSerial == 0 || PendingWeaponTransferRequestSerial != 0) return;
+	if (WeaponOpportunitySerial != InOpportunitySerial || bWeaponTransferredToAttack || WeaponEnvelopeState.bReleased) return;
+	PendingWeaponTransfer = InOpportunitySerial;
+	PendingWeaponTransferRequestSerial = InRequestSerial;
 }
 
-void UCReactionFeedbackComponent::FinishWeaponGlowTransfer()
+void UCReactionFeedbackComponent::FinishWeaponGlowTransfer(uint32 InRequestSerial)
 {
+	if (InRequestSerial == 0 || PendingWeaponTransferRequestSerial != InRequestSerial) return;
 	PendingWeaponTransfer = 0;
+	PendingWeaponTransferRequestSerial = 0;
 	if (bWeaponOwnerEnded) ReleaseCounterWeapon(WeaponOpportunitySerial);
 }
 
@@ -339,6 +343,7 @@ void UCReactionFeedbackComponent::RestoreCounterWeapon()
 	WeaponOpportunitySerial = 0;
 	bWeaponTransferredToAttack = false;
 	WeaponOwnerGeneration = PendingWeaponTransfer = 0;
+	PendingWeaponTransferRequestSerial = 0;
 	bWeaponOwnerEnded = false;
 	WeaponSafetyDeadline = 0.;
 	WeaponPeakWeight = 1.f;

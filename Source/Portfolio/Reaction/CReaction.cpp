@@ -7,6 +7,9 @@
 #include "Core/Debug/FReactionComponentDebug.h"
 
 #include "GameFramework/Character.h"
+#include "Components/SkeletalMeshComponent.h"
+#include "Animation/AnimInstance.h"
+#include "Animation/AnimMontage.h"
 
 // Component Reference
 
@@ -36,6 +39,15 @@ bool UCReaction::ValidateRequiredReferences() const
 	}
 
 	return bValid;
+}
+
+// Query
+
+bool UCReaction::IsCurrentExecution(uint64 InGeneration) const
+{
+	return bIsActive
+		&& IsValid(ReactionComp_Injected)
+		&& ReactionComp_Injected->IsCurrentReactionExecution(this, InGeneration);
 }
 
 // Decision
@@ -89,13 +101,11 @@ bool UCReaction::IsIncomingReactionType(const FExecutionInterventionQuery& InQue
 
 bool UCReaction::CanResolveIndependentRelationship(const FExecutionDecisionQuery& InQuery) const
 {
-	// Idle state accepts independent reaction requests.
 	return InQuery.Snapshot.IsIdle() && !InQuery.HasActivePart();
 }
 
 bool UCReaction::CanResolveExclusiveRelationship(const FExecutionDecisionQuery& InQuery) const
 {
-	// Active state can accept exclusive requests against the current part.
 	return !InQuery.Snapshot.IsIdle() && InQuery.HasActivePart();
 }
 
@@ -103,7 +113,6 @@ bool UCReaction::TryResolveIndependentOrExclusiveRelationship(const FExecutionDe
 {
 	OutRelationship = EExecutionRelationship::None;
 
-	// Idle state resolves to an independent relationship.
 	if (CanResolveIndependentRelationship(InQuery))
 	{
 		OutRelationship = EExecutionRelationship::Independent;
@@ -134,35 +143,44 @@ bool UCReaction::Start(const FReactionData& InData)
 		return false;
 	}
 
-	ActiveDataKey_Cached = InData.ReactionDataKey;
-	ActiveData_Cached = InData;
-	ActiveMontage_Cached = InData.Montage;
+	const FReactionData reactionData = InData;
+	const uint64 reactionGeneration = IsValid(ReactionComp_Injected) ? ReactionComp_Injected->GetActiveReactionGeneration() : 0;
+	if (!IsValid(ReactionComp_Injected) || !ReactionComp_Injected->IsCurrentReactionExecution(this, reactionGeneration)) return false;
+
+	ActiveDataKey_Cached = reactionData.ReactionDataKey;
+	ActiveData_Cached = reactionData;
+	ActiveMontageAnimInstance_Cached.Reset();
+	ActiveMontage_Cached = reactionData.Montage;
+	ActiveMontageInstanceId = INDEX_NONE;
 	LastStopReason_Cached = EReactionStopReason::None;
 	bIsActive = true;
-	const uint64 reactionGeneration = IsValid(ReactionComp_Injected) ? ReactionComp_Injected->GetActiveReactionGeneration() : 0;
 
-	if (!PlayMontage(InData))
+	const bool bPlayed = PlayMontage(reactionData);
+	if (!IsCurrentExecution(reactionGeneration)) return false;
+
+	if (!bPlayed)
 	{
-		if (!IsValid(ReactionComp_Injected) || ReactionComp_Injected->GetActiveReactionGeneration() == reactionGeneration)
-			ClearRuntime();
-		return false;
-	}
-
-	// Playback may have ended this execution through a callback.
-	if (!bIsActive) return false;
-	if (IsValid(ReactionComp_Injected) && ReactionComp_Injected->GetActiveReactionGeneration() != reactionGeneration) return false;
-
-	if (!BindMontageEndDelegate())
-	{
-		StopMontage(0.f);
 		ClearRuntime();
 		return false;
 	}
 
+	const bool bBound = BindMontageEndDelegate();
+	if (!IsCurrentExecution(reactionGeneration)) return false;
+
+	if (!bBound)
+	{
+		StopMontage(0.f);
+		if (IsCurrentExecution(reactionGeneration)) ClearRuntime();
+		return false;
+	}
+
 	CommitStarted(reactionGeneration);
-	if (!bIsActive || (IsValid(ReactionComp_Injected) && ReactionComp_Injected->GetActiveReactionGeneration() != reactionGeneration)) return false;
+	if (!IsCurrentExecution(reactionGeneration)) return false;
+
 	const FReactionFeedbackRequest feedbackRequest = BuildFeedbackRequest(EReactionFeedbackTiming::Start);
 	PlayFeedbackRequest(feedbackRequest);
+	if (!IsCurrentExecution(reactionGeneration)) return false;
+
 	FReactionComponentDebug::RecordReactionExecutorStartedForAudit(OwnerCharacter_Injected, this, ActiveData_Cached);
 	FReactionComponentDebug::PrintReactionExecutorRuntimeDebug(OwnerCharacter_Injected, this, ActiveData_Cached, ActiveMontage_Cached, CachedSerial_ActivePlay, TEXT("Start"));
 
@@ -173,20 +191,22 @@ void UCReaction::CommitStarted(uint64 InGeneration)
 {
 }
 
-void UCReaction::Interrupt(const FExecutionInterventionDirective& InDirective)
+bool UCReaction::Interrupt(const FExecutionInterventionDirective& InDirective)
 {
 	if (!bIsActive)
 	{
 		FReactionComponentDebug::RecordReactionExecutorRejectedForAudit(OwnerCharacter_Injected, this, ActiveData_Cached, TEXT("Interrupt"), TEXT("NotActive"));
-		return;
+		return true;
 	}
+
 	if (!InDirective.IsValidRequest())
 	{
 		FReactionComponentDebug::RecordReactionExecutorRejectedForAudit(OwnerCharacter_Injected, this, ActiveData_Cached, TEXT("Interrupt"), TEXT("InvalidDirective"));
-		return;
+		return false;
 	}
 
 	HandleReactionStop(ResolveReactionStopReason(InDirective));
+	return true;
 }
 
 void UCReaction::Stop(EReactionStopReason InStopReason)
@@ -196,6 +216,7 @@ void UCReaction::Stop(EReactionStopReason InStopReason)
 		FReactionComponentDebug::RecordReactionExecutorRejectedForAudit(OwnerCharacter_Injected, this, ActiveData_Cached, TEXT("Stop"), TEXT("NotActive"));
 		return;
 	}
+
 	if (InStopReason == EReactionStopReason::None)
 	{
 		FReactionComponentDebug::RecordReactionExecutorRejectedForAudit(OwnerCharacter_Injected, this, ActiveData_Cached, TEXT("Stop"), TEXT("InvalidStopReason"));
@@ -213,18 +234,29 @@ void UCReaction::Complete()
 		return;
 	}
 
-	const FReactionFeedbackRequest feedbackRequest = BuildFeedbackRequest(EReactionFeedbackTiming::Complete);
+	const uint64 reactionGeneration = IsValid(ReactionComp_Injected) ? ReactionComp_Injected->GetActiveReactionGeneration() : 0;
+	if (!IsCurrentExecution(reactionGeneration)) return;
+
+	TWeakObjectPtr<UCReactionComponent> reactionComp = ReactionComp_Injected;
+	const int32 montageInstanceId = ActiveMontageInstanceId;
 	const FReactionData activeData = ActiveData_Cached;
+	const FReactionFeedbackRequest feedbackRequest = BuildFeedbackRequest(EReactionFeedbackTiming::Complete);
+	if (!IsCurrentExecution(reactionGeneration)) return;
 
 	CleanupRuntimeEffects();
+	if (!IsCurrentExecution(reactionGeneration)) return;
+
 	ClearRuntime();
+	FReactionComponentDebug::RecordReactionExecutionOwnershipForAudit(OwnerCharacter_Injected, this, reactionGeneration, montageInstanceId, TEXT("ExecutionCompleted"));
 
 	PlayFeedbackRequest(feedbackRequest);
+	if (!reactionComp.IsValid() || !reactionComp->IsCurrentReactionExecution(this, reactionGeneration)) return;
+
 	FReactionComponentDebug::RecordReactionExecutorStoppedForAudit(OwnerCharacter_Injected, this, activeData, TEXT("Completed"));
 
-	if (IsValid(ReactionComp_Injected))
+	if (reactionComp.IsValid())
 	{
-		ReactionComp_Injected->HandleApplyReactionFinished(this, EReactionFinishReason::Completed);
+		reactionComp->HandleApplyReactionFinished(this, reactionGeneration, EReactionFinishReason::Completed);
 	}
 }
 
@@ -249,6 +281,11 @@ void UCReaction::HandleReactionStop(EReactionStopReason InStopReason)
 		return;
 	}
 
+	const uint64 reactionGeneration = IsValid(ReactionComp_Injected) ? ReactionComp_Injected->GetActiveReactionGeneration() : 0;
+	if (!IsCurrentExecution(reactionGeneration)) return;
+
+	TWeakObjectPtr<UCReactionComponent> reactionComp = ReactionComp_Injected;
+	const int32 montageInstanceId = ActiveMontageInstanceId;
 	LastStopReason_Cached = InStopReason;
 
 	EReactionFeedbackTiming feedbackTiming = EReactionFeedbackTiming::None;
@@ -268,33 +305,43 @@ void UCReaction::HandleReactionStop(EReactionStopReason InStopReason)
 	}
 
 	const FReactionFeedbackRequest feedbackRequest = BuildFeedbackRequest(feedbackTiming);
+	if (!IsCurrentExecution(reactionGeneration)) return;
+
 	const FReactionData activeData = ActiveData_Cached;
 
-	StopMontage(CExecutionConstants::DefaultMontageStopBlendOutTime);
+	StopMontage();
+	if (!IsCurrentExecution(reactionGeneration)) return;
+
 	CleanupRuntimeEffects();
+	if (!IsCurrentExecution(reactionGeneration)) return;
+
 	ClearRuntime();
+	FReactionComponentDebug::RecordReactionExecutionOwnershipForAudit(OwnerCharacter_Injected, this, reactionGeneration, montageInstanceId, TEXT("ExecutionStopped"));
 
 	PlayFeedbackRequest(feedbackRequest);
+	if (!reactionComp.IsValid() || !reactionComp->IsCurrentReactionExecution(this, reactionGeneration)) return;
+
 	const FString finishReasonName = UEnum::GetValueAsString(finishReason);
 	FReactionComponentDebug::RecordReactionExecutorStoppedForAudit(OwnerCharacter_Injected, this, activeData, *finishReasonName);
 
-	if (IsValid(ReactionComp_Injected))
+	if (reactionComp.IsValid())
 	{
-		ReactionComp_Injected->HandleApplyReactionFinished(this, finishReason);
+		reactionComp->HandleApplyReactionFinished(this, reactionGeneration, finishReason);
 	}
 }
 
 void UCReaction::ClearRuntime()
 {
-	ActiveMontageInstanceId = INDEX_NONE;
 	bIsActive = false;
+	AllowInterventionWindowKeys.Reset();
 
 	ActiveDataKey_Cached = FReactionDataKey();
 	ActiveData_Cached = FReactionData();
+	ActiveMontageAnimInstance_Cached.Reset();
 	ActiveMontage_Cached = nullptr;
-	LastStopReason_Cached = EReactionStopReason::None;
 
-	AllowInterventionWindowKeys.Reset();
+	ActiveMontageInstanceId = INDEX_NONE;
+	LastStopReason_Cached = EReactionStopReason::None;
 }
 
 void UCReaction::CleanupRuntimeEffects()
@@ -314,58 +361,89 @@ bool UCReaction::PlayMontage(const FReactionData& InData)
 		FReactionComponentDebug::RecordReactionMontageRejectedForAudit(OwnerCharacter_Injected, this, InData, TEXT("PlayMontage"), TEXT("InvalidOwner"));
 		return false;
 	}
+
 	if (!IsValid(InData.Montage))
 	{
 		FReactionComponentDebug::RecordReactionMontageRejectedForAudit(OwnerCharacter_Injected, this, InData, TEXT("PlayMontage"), TEXT("InvalidMontage"));
 		return false;
 	}
 
-	const float duration = OwnerCharacter_Injected->PlayAnimMontage(InData.Montage, InData.PlayRate);
-	if (duration <= 0.0f)
+	const FReactionData reactionData = InData;
+	const uint64 reactionGeneration = IsValid(ReactionComp_Injected) ? ReactionComp_Injected->GetActiveReactionGeneration() : 0;
+	if (!IsCurrentExecution(reactionGeneration)) return false;
+
+	USkeletalMeshComponent* meshComp = OwnerCharacter_Injected->GetMesh();
+	TWeakObjectPtr<UAnimInstance> animInstance = IsValid(meshComp) ? meshComp->GetAnimInstance() : nullptr;
+	if (!animInstance.IsValid())
 	{
-		FReactionComponentDebug::RecordReactionMontageRejectedForAudit(OwnerCharacter_Injected, this, InData, TEXT("PlayMontage"), TEXT("InvalidDuration"));
+		FReactionComponentDebug::RecordReactionMontageRejectedForAudit(OwnerCharacter_Injected, this, reactionData, TEXT("PlayMontage"), TEXT("InvalidAnimInstance"));
 		return false;
 	}
 
-	FReactionComponentDebug::RecordReactionMontagePlayedForAudit(OwnerCharacter_Injected, this, InData, duration);
-	UAnimInstance* playbackAnim = OwnerCharacter_Injected->GetMesh()->GetAnimInstance();
-	const FAnimMontageInstance* playbackInstance = playbackAnim ? playbackAnim->GetActiveInstanceForMontage(InData.Montage) : nullptr;
-	ActiveMontageInstanceId = playbackInstance ? playbackInstance->GetInstanceID() : INDEX_NONE;
+	ActiveMontageAnimInstance_Cached.Reset();
+	ActiveMontageInstanceId = INDEX_NONE;
 
-	if (!InData.StartSectionName.IsNone())
+	const float duration = OwnerCharacter_Injected->PlayAnimMontage(reactionData.Montage, reactionData.PlayRate);
+
+	if (!IsCurrentExecution(reactionGeneration))
 	{
-		USkeletalMeshComponent* meshComp = OwnerCharacter_Injected->GetMesh();
-		if (!IsValid(meshComp))
-		{
-			FReactionComponentDebug::RecordReactionMontageIgnoredForAudit(OwnerCharacter_Injected, this, InData.Montage, CachedSerial_ActivePlay, CachedSerial_ActivePlay, TEXT("MissingMeshForSectionJump"));
-			return true;
-		}
-
-		UAnimInstance* animInstance = meshComp->GetAnimInstance();
-		if (!IsValid(animInstance))
-		{
-			FReactionComponentDebug::RecordReactionMontageIgnoredForAudit(OwnerCharacter_Injected, this, InData.Montage, CachedSerial_ActivePlay, CachedSerial_ActivePlay, TEXT("MissingAnimInstanceForSectionJump"));
-			return true;
-		}
-
-		animInstance->Montage_JumpToSection(InData.StartSectionName, InData.Montage);
+		FReactionComponentDebug::RecordReactionExecutionOwnershipForAudit(OwnerCharacter_Injected, this, reactionGeneration, INDEX_NONE, TEXT("PlaybackDiscarded"));
+		return false;
 	}
 
-	return true;
+	if (duration <= 0.0f)
+	{
+		FReactionComponentDebug::RecordReactionMontageRejectedForAudit(OwnerCharacter_Injected, this, reactionData, TEXT("PlayMontage"), TEXT("InvalidDuration"));
+		return false;
+	}
+
+	meshComp = OwnerCharacter_Injected->GetMesh();
+	if (!animInstance.IsValid() || !IsValid(meshComp) || meshComp->GetAnimInstance() != animInstance.Get())
+	{
+		FReactionComponentDebug::RecordReactionMontageRejectedForAudit(OwnerCharacter_Injected, this, reactionData, TEXT("PlayMontage"), TEXT("AnimInstanceChanged"));
+		return false;
+	}
+
+	FAnimMontageInstance* montageInstance = animInstance->GetActiveInstanceForMontage(reactionData.Montage);
+	if (!montageInstance)
+	{
+		FReactionComponentDebug::RecordReactionMontageRejectedForAudit(OwnerCharacter_Injected, this, reactionData, TEXT("PlayMontage"), TEXT("MissingMontageInstance"));
+		return false;
+	}
+
+	ActiveMontageAnimInstance_Cached = animInstance;
+	ActiveMontageInstanceId = montageInstance->GetInstanceID();
+
+	FReactionComponentDebug::RecordReactionExecutionOwnershipForAudit(OwnerCharacter_Injected, this, reactionGeneration, ActiveMontageInstanceId, TEXT("MontageInstanceBound"));
+	FReactionComponentDebug::RecordReactionMontagePlayedForAudit(OwnerCharacter_Injected, this, reactionData, duration);
+
+	if (!reactionData.StartSectionName.IsNone())
+	{
+		montageInstance->JumpToSectionName(reactionData.StartSectionName);
+	}
+
+	return IsCurrentExecution(reactionGeneration);
 }
 
 void UCReaction::StopMontage(float InBlendOutTime)
 {
-	if (!IsValid(OwnerCharacter_Injected)) return;
-	if (!IsValid(ActiveMontage_Cached)) return;
+	UAnimInstance* animInstance = ActiveMontageAnimInstance_Cached.Get();
+	if (!IsValid(animInstance) || ActiveMontageInstanceId == INDEX_NONE) return;
 
-	USkeletalMeshComponent* meshComp = OwnerCharacter_Injected->GetMesh();
-	if (!IsValid(meshComp)) return;
+	FAnimMontageInstance* montageInstance = animInstance->GetMontageInstanceForID(ActiveMontageInstanceId);
+	if (!montageInstance || montageInstance->Montage != ActiveMontage_Cached) return;
 
-	UAnimInstance* animInstance = meshComp->GetAnimInstance();
-	if (!IsValid(animInstance)) return;
+	FMontageBlendSettings blendOutSettings;
+	blendOutSettings.Blend = montageInstance->Montage->BlendOut;
+	blendOutSettings.Blend.BlendTime = InBlendOutTime;
+	blendOutSettings.BlendMode = montageInstance->Montage->BlendModeOut;
+	blendOutSettings.BlendProfile = montageInstance->Montage->BlendProfileOut;
 
-	animInstance->Montage_Stop(InBlendOutTime, ActiveMontage_Cached);
+	// Invalidate before Stop can dispatch a blending-out callback.
+	ActiveMontageAnimInstance_Cached.Reset();
+	ActiveMontageInstanceId = INDEX_NONE;
+
+	montageInstance->Stop(blendOutSettings);
 }
 
 bool UCReaction::BindMontageEndDelegate()
@@ -376,22 +454,17 @@ bool UCReaction::BindMontageEndDelegate()
 		return false;
 	}
 
-	USkeletalMeshComponent* meshComp = OwnerCharacter_Injected->GetMesh();
-	if (!IsValid(meshComp))
-	{
-		FReactionComponentDebug::RecordReactionMontageRejectedForAudit(OwnerCharacter_Injected, this, ActiveData_Cached, TEXT("BindMontageEnd"), TEXT("InvalidMesh"));
-		return false;
-	}
-
-	UAnimInstance* animInstance = meshComp->GetAnimInstance();
+	UAnimInstance* animInstance = ActiveMontageAnimInstance_Cached.Get();
 	if (!IsValid(animInstance))
 	{
 		FReactionComponentDebug::RecordReactionMontageRejectedForAudit(OwnerCharacter_Injected, this, ActiveData_Cached, TEXT("BindMontageEnd"), TEXT("InvalidAnimInstance"));
 		return false;
 	}
-	if (!IsValid(ActiveMontage_Cached))
+
+	FAnimMontageInstance* montageInstance = animInstance->GetMontageInstanceForID(ActiveMontageInstanceId);
+	if (!montageInstance || montageInstance->Montage != ActiveMontage_Cached)
 	{
-		FReactionComponentDebug::RecordReactionMontageRejectedForAudit(OwnerCharacter_Injected, this, ActiveData_Cached, TEXT("BindMontageEnd"), TEXT("InvalidActiveMontage"));
+		FReactionComponentDebug::RecordReactionMontageRejectedForAudit(OwnerCharacter_Injected, this, ActiveData_Cached, TEXT("BindMontageEnd"), TEXT("InvalidOwnedMontageInstance"));
 		return false;
 	}
 
@@ -400,7 +473,7 @@ bool UCReaction::BindMontageEndDelegate()
 
 	FOnMontageEnded montageEnd;
 	montageEnd.BindUObject(this, &UCReaction::OnMontageEnd, thisPlaySerial);
-	animInstance->Montage_SetEndDelegate(montageEnd, ActiveMontage_Cached);
+	montageInstance->OnMontageEnded = montageEnd;
 
 	return true;
 }
@@ -412,6 +485,7 @@ void UCReaction::OnMontageEnd(UAnimMontage* InAnimMontage, bool bInterrupted, ui
 		FReactionComponentDebug::RecordReactionMontageIgnoredForAudit(OwnerCharacter_Injected, this, InAnimMontage, InSerial, CachedSerial_ActivePlay, TEXT("StaleMontageEnd"));
 		return;
 	}
+
 	if (bInterrupted)
 	{
 		// Do not stop or clear here: interrupted MontageEnd is audit-only; formal termination enters via Stop/Interrupt.
@@ -426,6 +500,7 @@ void UCReaction::OnMontageEnd(UAnimMontage* InAnimMontage, bool bInterrupted, ui
 bool UCReaction::CanHandleMontageEnd(UAnimMontage* InMontage, uint32 InSerial) const
 {
 	if (!bIsActive) return false;
+	if (ActiveMontageInstanceId == INDEX_NONE || !ActiveMontageAnimInstance_Cached.IsValid()) return false;
 	if (InSerial != CachedSerial_ActivePlay) return false;
 	if (InMontage != ActiveMontage_Cached) return false;
 
@@ -550,12 +625,10 @@ void UCReaction::ResolveObservableOverlayCondition(const FObservableOverlayQuery
 
 	if (!InQuery.DecisionQuery.IncomingPart.IsReactionParticipant())
 	{
-		// Reject non-Reaction overlay queries.
 		OutDecision.Decision = EExecutionDecision::Reject;
 		return;
 	}
 
-	// Default Reaction overlay handling accepts without cleanup.
 	OutDecision.Decision = EExecutionDecision::Accept;
 }
 
@@ -600,7 +673,6 @@ bool UCReaction::IsAllowInterventionRuleTimingSatisfied(const FExecutionInterven
 
 bool UCReaction::MatchesAnyInterventionFilter(const TArray<FExecutionInterventionParticipantFilter>& InFilters, const FExecutionParticipant& InParticipant) const
 {
-	// Match the actual query participant against counterpart filters opened by notify windows.
 	for (const FExecutionInterventionParticipantFilter& filter : InFilters)
 	{
 		if (filter.MatchesParticipant(InParticipant)) return true;

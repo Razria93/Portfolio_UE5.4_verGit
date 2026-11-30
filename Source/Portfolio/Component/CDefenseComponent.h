@@ -84,15 +84,21 @@ public:
 	// Component Reference
 	void InitializeReferences(const FCharacterComponentReferences& InReferences);
 
+private:
+	// Component Reference Validation
+	bool ValidateRequiredComponentReferences() const;
+
 protected:
 	// Component Lifecycle
 	void EndPlay(const EEndPlayReason::Type InEndPlayReason) override;
 
 private:
-	bool ValidateRequiredComponentReferences() const;
+	// Owner Health Events
+	void HandleOwnerHealthChanged();
+	void HandleOwnerDeadStateChanged(EDeadState InPrevious, EDeadState InCurrent);
 
 public:
-	// Query
+	// Guard Query
 	FORCEINLINE bool CanStartGuard() const { return bCanStartGuard; }
 	FORCEINLINE bool WantsGuarding() const { return bWantsGuarding; }
 	FORCEINLINE bool IsGuardingPose() const { return bIsGuardingPose; }
@@ -101,51 +107,7 @@ public:
 	FORCEINLINE bool HasGuardOverlay() const { return bIsGuardingPose || bCanGuard || bCanParry; }
 	FORCEINLINE bool HasGuardRuntimeState() const { return !bCanStartGuard || bWantsGuarding || HasGuardOverlay(); }
 	FORCEINLINE float GetGuardDamageTakenMultiplier() const { return GuardTuning.GuardDamageTakenMultiplier; }
-	bool CanDodge() const;
-	bool IsPerfectDodgeActive() const;
-	bool CanStartPerfectDodge(uint64 InResultSerial) const;
-	bool CanCommitPerfectDodge(uint64 InResultSerial) const;
-	AActor* GetOpenCounterOpportunityTarget() const;
-	AActor* GetCounterRushTarget() const;
-	uint64 GetCounterRushSerial() const;
-	// Presentation lifetime, not input eligibility: includes the pre-connect preparation phase.
-	bool IsCounterRushPresentationPending(uint64 InSerial) const;
-	AActor* GetPerfectDodgeAttacker() const { return PerfectGeneration != 0 ? PerfectAttacker.Get() : nullptr; }
 
-public:
-	// Dodge Execution Ownership
-	void BeginDodgeExecution(uint64 InGeneration, UAnimMontage* InMontage, int32 InMontageInstanceId);
-	void EndDodgeExecution(uint64 InGeneration);
-	void ClearDodgeState();
-	EDamageDefenseOutcome ResolveDodgeContact() const;
-	void ConsumePerfectDodgeContact();
-	void SetPendingPerfectDodgeRequest(uint64 InResultSerial, AActor* InAttacker = nullptr);
-	void ClearPendingPerfectDodgeRequest(uint64 InResultSerial);
-	void BeginPerfectDodgeExecution(uint64 InGeneration, UAnimMontage* InMontage, int32 InMontageInstanceId, uint64 InResultSerial);
-	void EndPerfectDodgeExecution(uint64 InGeneration, bool bCompleted = false);
-	bool BeginCounterRushTransition(uint32 InActionRequestSerial);
-	AActor* GetReservedCounterRushTarget(uint32 InActionRequestSerial) const;
-	void EndCounterRushTransition(uint32 InActionRequestSerial);
-	// Point markers may only mutate the current PerfectDodge montage instance.
-	bool SetCounterOpportunityWindow(bool bOpen, uint64 InGeneration, int32 InMontageInstanceId);
-	bool ConsumeCounterRush(uint64 InSerial, uint32 InActionRequestSerial, uint64 InActionGeneration, int32 InMontageInstanceId);
-	void ClearCounterRush();
-
-private:
-	bool TryGetDodgePosition(float& OutPosition) const;
-	void HandleOwnerHealthChanged();
-	void HandleOwnerDeadStateChanged(EDeadState InPrevious, EDeadState InCurrent);
-	void HandleCounterTargetDeadStateChanged(EDeadState InPrevious, EDeadState InCurrent);
-
-public:
-	// Overlay Policy
-	void WriteOverlaySnapshot(FObservableOverlaySnapshot& OutSnapshot) const override;
-	bool CanApplyOverlayEvent(const FObservableOverlayEventContext& InContext) const override;
-	bool ApplyOverlayEvent(const FObservableOverlayEventContext& InContext) override;
-	bool CanApplyOverlayHandling(EObservableOverlayHandling InHandling) const override;
-	bool ApplyOverlayHandling(EObservableOverlayHandling InHandling) override;
-
-public:
 	// Guard Event Entry
 	void HandleGuardInputPressed();
 	void HandleGuardInputReleased();
@@ -159,7 +121,6 @@ public:
 	void HandleGuardLifecycleCompleted();
 	void HandleGuardLifecycleInterrupted();
 
-public:
 	// Guard State Cleanup
 	void ClearGuardState();
 	void ClearGuardOverlay();
@@ -182,8 +143,78 @@ private:
 	void OpenParryWindow();
 	void CloseParryWindow();
 
-private:
 	// Movement Gait Override
 	void ApplyGuardMovementGaitOverride();
 	void ClearMovementGaitOverride();
+
+public:
+	// Dodge Query
+	bool IsDodgeInvulnerabilityActive() const;
+	uint64 GetDodgeGeneration() const { return DodgeGeneration; }
+	int32 GetDodgeMontageInstanceId() const { return DodgeMontageInstanceId; }
+
+	// Dodge Execution
+	void BeginDodgeExecution(uint64 InGeneration, UAnimMontage* InMontage, int32 InMontageInstanceId);
+	void EndDodgeExecution(uint64 InGeneration);
+
+	void ClearDodgeState();
+
+	// Dodge Contact Resolution
+	EDamageDefenseOutcome ResolveDodgeContact() const;
+	bool HasConsumedPerfectDodgeContact() const;
+	bool CanConsumePerfectDodgeContact() const;
+	void ConsumePerfectDodgeContact();
+
+private:
+	// Dodge Position Query
+	bool TryGetDodgePosition(float& OutPosition) const;
+
+public:
+	// Perfect Dodge Request
+	void SetPendingPerfectDodgeRequest(uint64 InResultSerial, AActor* InAttacker = nullptr);
+	void ClearPendingPerfectDodgeRequest(uint64 InResultSerial);
+
+	bool CanStartRequestedPerfectDodge(uint64 InResultSerial) const;
+	bool CanCommitRequestedPerfectDodge(uint64 InResultSerial) const;
+
+	// Perfect Dodge Execution
+	bool IsPerfectDodgeExecutionActive() const;
+	uint64 GetPerfectDodgeGeneration() const { return PerfectGeneration; }
+	bool TryGetPerfectDodgeAttacker(uint64 InGeneration, int32 InMontageInstanceId, AActor*& OutAttacker) const;
+
+	void BeginPerfectDodgeExecution(uint64 InGeneration, UAnimMontage* InMontage, int32 InMontageInstanceId, uint64 InResultSerial);
+	void EndPerfectDodgeExecution(uint64 InGeneration, bool bCompleted = false);
+
+	// Counter Opportunity
+	// Point markers may only mutate the current PerfectDodge montage instance.
+	bool SetCounterOpportunityWindow(bool bOpen, uint64 InGeneration, int32 InMontageInstanceId);
+	AActor* GetOpenCounterOpportunityTarget() const;
+	AActor* GetCounterRushTarget() const;
+	uint64 GetCounterRushSerial() const;
+	// Presentation lifetime, not input eligibility: includes the pre-connect preparation phase.
+	bool IsCounterRushPresentationPending(uint64 InSerial) const;
+
+	// Counter Rush Target
+	bool CaptureCounterRushTarget(uint32 InRequestSerial, uint64 InSourceGeneration, int32 InSourceMontageInstanceId);
+	bool BeginCounterRushTransition(uint32 InActionRequestSerial);
+	AActor* GetReservedCounterRushTarget(uint32 InActionRequestSerial) const;
+	void EndCounterRushTransition(uint32 InActionRequestSerial);
+
+	bool ConsumeCounterRush(uint64 InSerial, uint32 InActionRequestSerial, uint64 InActionGeneration, int32 InMontageInstanceId);
+	void ClearCounterRush();
+
+private:
+	// Counter Target Health Event
+	void HandleCounterTargetDeadStateChanged(EDeadState InPrevious, EDeadState InCurrent);
+
+public:
+	// Overlay Policy
+	void WriteOverlaySnapshot(FObservableOverlaySnapshot& OutSnapshot) const override;
+	bool CanApplyOverlayEvent(const FObservableOverlayEventContext& InContext) const override;
+	bool ApplyOverlayEvent(const FObservableOverlayEventContext& InContext) override;
+	bool CanApplyOverlayHandling(EObservableOverlayHandling InHandling) const override;
+	bool ApplyOverlayHandling(EObservableOverlayHandling InHandling) override;
+private:
+	// Owner Animation
+	UAnimInstance* GetOwnerMeshAnimInstance() const;
 };

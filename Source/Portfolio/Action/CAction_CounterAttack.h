@@ -19,11 +19,14 @@ public:
 	// Decision
 	FExecutionDecisionResult ResolveExecutionDecision(const FExecutionDecisionQuery& InQuery) const override;
 
+	// Decision Apply
+	TUniqueFunction<void()> MakeApplyCleanup(uint32 InActionRequestSerial) const override;
+
 	// Lifecycle
 	bool Start(const FActionData& InData, uint32 InActionRequestSerial) override;
 
 protected:
-	void CommitStarted() override;
+	bool CommitStarted(uint64 InGeneration) override;
 	void ClearRuntime() override;
 
 public:

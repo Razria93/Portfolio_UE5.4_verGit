@@ -301,3 +301,12 @@ void FActionComponentDebug::PrintActionExecutorRuntimeDebug(const AActor* InOwne
 		InSerial,
 		*FormatActionComponentData(InData)));
 }
+
+void FActionComponentDebug::RecordActionExecutionOwnershipForAudit(const AActor* InOwner, const UCAction* InAction, uint64 InGeneration, int32 InMontageInstanceId, const TCHAR* InEvent)
+{
+	if (!ShouldAuditActionComponent()) return;
+
+	FLog::Log(FString::Printf(
+		TEXT("[Action|Executor|%s] Owner=%s | Executor=%s | Generation=%llu | MontageInstanceId=%d"),
+		InEvent, *GetNameSafe(InOwner), *GetNameSafe(InAction), InGeneration, InMontageInstanceId));
+}

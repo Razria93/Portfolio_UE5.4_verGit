@@ -63,6 +63,7 @@ private:
 	bool bWeaponTransferredToAttack = false;
 	uint64 WeaponOwnerGeneration = 0;
 	uint64 PendingWeaponTransfer = 0;
+	uint32 PendingWeaponTransferRequestSerial = 0;
 	bool bWeaponOwnerEnded = false;
 	double WeaponSafetyDeadline = 0.;
 	float WeaponPeakWeight = 1.f;
@@ -125,8 +126,8 @@ public:
 	void StartWeaponGlow(bool bInAction, uint64 InGeneration, float InPeak, float InFadeIn, float InFadeOut, float InSafetySeconds);
 	void EndWeaponGlow(bool bInAction, uint64 InGeneration, float InFadeOut);
 	void EndWeaponGlowOwner(bool bInAction, uint64 InGeneration);
-	void BeginWeaponGlowTransfer(uint64 InOpportunitySerial);
-	void FinishWeaponGlowTransfer();
+	void BeginWeaponGlowTransfer(uint64 InOpportunitySerial, uint32 InRequestSerial);
+	void FinishWeaponGlowTransfer(uint32 InRequestSerial);
 	void StartPerfectDodgeSlow(const FCombatPresentationEnvelope& InEnvelope, float InDilation, bool bInPlayer, bool bInAttacker);
 	void StartPerfectDodgeVignette(const FCombatPresentationEnvelope& InEnvelope, float InPeakIntensity);
 	void BeginRushPresentation(uint64 InSerial);

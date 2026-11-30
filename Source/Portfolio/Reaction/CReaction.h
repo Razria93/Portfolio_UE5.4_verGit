@@ -27,6 +27,9 @@ protected:
 protected:
 	uint32 Serial_CurrentPlay = 0;		// Serial of Current Play Reaction
 	int32 ActiveMontageInstanceId = INDEX_NONE;
+
+	UPROPERTY(Transient)
+	TWeakObjectPtr<class UAnimInstance> ActiveMontageAnimInstance_Cached;
 	uint32 CachedSerial_ActivePlay = 0;	// Cached Serial of Active Play Reaction
 
 protected:
@@ -72,6 +75,9 @@ public:
 	const FReactionData& GetActiveData() const { return ActiveData_Cached; }
 	int32 GetActiveMontageInstanceId() const { return ActiveMontageInstanceId; }
 
+private:
+	bool IsCurrentExecution(uint64 InGeneration) const;
+
 public:
 	// Decision
 	virtual FExecutionDecisionResult ResolveExecutionDecision(const FExecutionDecisionQuery& InQuery) const;
@@ -88,8 +94,12 @@ protected:
 public:
 	// Lifecycle
 	virtual bool Start(const FReactionData& InData);
+
+protected:
 	virtual void CommitStarted(uint64 InGeneration);
-	virtual void Interrupt(const FExecutionInterventionDirective& InDirective);
+
+public:
+	virtual bool Interrupt(const FExecutionInterventionDirective& InDirective);
 	virtual void Stop(EReactionStopReason InStopReason);
 	virtual void Complete();
 

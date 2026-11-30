@@ -462,6 +462,17 @@ bool FHUDExecutionIconTest::RunTest(const FString& Parameters)
 	widget->Initialize();
 	widget->TakeWidget();
 	if (!TestNotNull(TEXT("Execution image"), widget->ExecutionImage.Get())) return false;
+	FHUDActionViewData opportunity;
+	opportunity.bCounterOpportunityOpen = true;
+	widget->ApplyActionViewData(opportunity);
+	TestTrue(TEXT("Open but unavailable rush shows the opportunity outline"), widget->CounterOpportunityOutline->GetVisibility() == ESlateVisibility::HitTestInvisible);
+	opportunity.CounterRush = EHUDActionState::Ready;
+	widget->ApplyActionViewData(opportunity);
+	TestTrue(TEXT("Ready rush hides the unavailable outline"), widget->CounterOpportunityOutline->GetVisibility() == ESlateVisibility::Collapsed);
+	opportunity.CounterRush = EHUDActionState::Unavailable;
+	opportunity.bCounterOpportunityOpen = false;
+	widget->ApplyActionViewData(opportunity);
+	TestTrue(TEXT("Closed opportunity hides the outline"), widget->CounterOpportunityOutline->GetVisibility() == ESlateVisibility::Collapsed);
 	FHUDActionViewData standard;
 	standard.Execution = EHUDActionState::Ready;
 	standard.ExecutionOutcome = EExecutionOutcomePolicy::Standard;

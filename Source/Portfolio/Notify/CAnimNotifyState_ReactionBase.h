@@ -17,7 +17,7 @@ protected:
 	UPROPERTY(EditAnywhere, Category = "Trigger")
 	EReactionType TriggerReactionType = EReactionType::All;
 
-protected:
+public:
 	bool CanProcessReactionNotify(const class UCReactionComponent* InReactionComp, const FAnimNotifyEventReference& InReference) const;
 
 protected:

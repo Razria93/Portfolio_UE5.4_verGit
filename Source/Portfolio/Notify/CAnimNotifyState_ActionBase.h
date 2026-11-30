@@ -20,7 +20,7 @@ protected:
 	UPROPERTY(EditAnywhere, Category = "Trigger")
 	int32 TriggerActionIndex = INDEX_NONE;
 
-protected:
+public:
 	bool CanProcessActionNotify(const class UCActionComponent* InActionComp, const FAnimNotifyEventReference& InReference) const;
 
 protected:

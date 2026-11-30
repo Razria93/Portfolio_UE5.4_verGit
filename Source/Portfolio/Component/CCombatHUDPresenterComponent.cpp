@@ -291,7 +291,7 @@ void UCCombatHUDPresenterComponent::RefreshActions()
 		if (bExternalInputAllowed && Actions.IsValid() && Actions->IsActiveActionType(EActionType::Dodge))
 			next.Dodge = EHUDActionState::Active;
 
-		next.bPerfectDodgeActive = bExternalInputAllowed && Defense.IsValid() && Defense->IsPerfectDodgeActive();
+		next.bPerfectDodgeActive = bExternalInputAllowed && Defense.IsValid() && Defense->IsPerfectDodgeExecutionActive();
 		if (next.bPerfectDodgeActive)
 			next.Dodge = EHUDActionState::Active;
 

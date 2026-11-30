@@ -191,7 +191,7 @@ bool FDodgeMontageWindowTest::RunTest(const FString& Parameters)
 	TestFalse(TEXT("Existing assets retain legacy timing"), tuning.bUseMontageWindows);
 	tuning.bUseMontageWindows = true;
 	TestTrue(TEXT("Dodge starts"), f.Actions->ApplyActionDecision(f.MakeStart()));
-	TestFalse(TEXT("Missing markers fail closed, no numeric fallback"), f.Defense->CanDodge());
+	TestFalse(TEXT("Missing markers fail closed, no numeric fallback"), f.Defense->IsDodgeInvulnerabilityActive());
 	const auto add = [&f](EDodgeWindowKind kind, float start, float end)
 	{
 		auto* marker = NewObject<UCAnimNotifyState_DodgeWindow>(f.Montage);
@@ -208,17 +208,17 @@ bool FDodgeMontageWindowTest::RunTest(const FString& Parameters)
 	anim->Montage_SetPosition(f.Montage, .05f);
 	TestTrue(TEXT("Perfect marker outside immunity cannot grant defense"), f.Defense->ResolveDodgeContact() == EDamageDefenseOutcome::None);
 	anim->Montage_SetPosition(f.Montage, .1f);
-	TestTrue(TEXT("Start inclusive without NotifyBegin delivery"), f.Defense->CanDodge());
+	TestTrue(TEXT("Start inclusive without NotifyBegin delivery"), f.Defense->IsDodgeInvulnerabilityActive());
 	TestTrue(TEXT("Perfect contact"), f.Defense->ResolveDodgeContact() == EDamageDefenseOutcome::PerfectDodge);
 	TestTrue(TEXT("Reading the outcome does not spend the window"), f.Defense->ResolveDodgeContact() == EDamageDefenseOutcome::PerfectDodge);
 	f.Defense->ConsumePerfectDodgeContact();
 	TestTrue(TEXT("Success only once per execution"), f.Defense->ResolveDodgeContact() == EDamageDefenseOutcome::Dodge);
 	anim->Montage_SetPosition(f.Montage, .5f);
-	TestFalse(TEXT("End exclusive without NotifyEnd delivery"), f.Defense->CanDodge());
+	TestFalse(TEXT("End exclusive without NotifyEnd delivery"), f.Defense->IsDodgeInvulnerabilityActive());
 	TestFalse(TEXT("NaN rejected"), UCAnimNotifyState_DodgeWindow::Contains(f.Montage, EDodgeWindowKind::Perfect, std::numeric_limits<float>::quiet_NaN()));
 	anim->Montage_SetPosition(f.Montage, .2f);
 	f.Actions->CancelActiveActionForSystem();
-	TestFalse(TEXT("Interrupt clears ownership inside interval"), f.Defense->CanDodge());
+	TestFalse(TEXT("Interrupt clears ownership inside interval"), f.Defense->IsDodgeInvulnerabilityActive());
 	return true;
 }
 
@@ -229,24 +229,24 @@ bool FDodgePlaybackOwnershipTest::RunTest(const FString& Parameters)
 	using namespace CombatDodgeTest;
 	FFixture f;
 	if (!TestNotNull(TEXT("Dodge montage loaded"), f.Montage)) return false;
-	TestFalse(TEXT("Idle has no immunity"), f.Defense->CanDodge());
+	TestFalse(TEXT("Idle has no immunity"), f.Defense->IsDodgeInvulnerabilityActive());
 	TestTrue(TEXT("Actual montage starts"), f.Actions->ApplyActionDecision(f.MakeStart()));
 	const uint64 firstGeneration = f.Actions->GetActiveActionGeneration();
 	const int32 firstInstanceId = f.Dodge->GetActiveMontageInstanceId();
-	TestTrue(TEXT("Playback opens window"), f.Defense->CanDodge());
+	TestTrue(TEXT("Playback opens window"), f.Defense->IsDodgeInvulnerabilityActive());
 	f.Defense->EndDodgeExecution(firstGeneration);
 	f.Defense->BeginDodgeExecution(firstGeneration, f.Montage, INDEX_NONE);
-	TestFalse(TEXT("Invalid montage instance cannot register dodge"), f.Defense->CanDodge());
+	TestFalse(TEXT("Invalid montage instance cannot register dodge"), f.Defense->IsDodgeInvulnerabilityActive());
 	f.Defense->BeginDodgeExecution(firstGeneration, f.Montage, f.Dodge->GetActiveMontageInstanceId());
-	TestTrue(TEXT("Only the executor-owned montage can register dodge"), f.Defense->CanDodge());
+	TestTrue(TEXT("Only the executor-owned montage can register dodge"), f.Defense->IsDodgeInvulnerabilityActive());
 	UAnimInstance* anim = f.Player->GetMesh()->GetAnimInstance();
 	anim->Montage_SetPosition(f.Montage, 0.5f);
-	TestFalse(TEXT("Actual montage end boundary closes window"), f.Defense->CanDodge());
+	TestFalse(TEXT("Actual montage end boundary closes window"), f.Defense->IsDodgeInvulnerabilityActive());
 	f.Dodge->Complete();
-	TestFalse(TEXT("Completion removes immunity"), f.Defense->CanDodge());
+	TestFalse(TEXT("Completion removes immunity"), f.Defense->IsDodgeInvulnerabilityActive());
 	TestTrue(TEXT("Second execution starts"), f.Actions->ApplyActionDecision(f.MakeStart()));
 	f.Defense->EndDodgeExecution(firstGeneration);
-	TestTrue(TEXT("Old cleanup cannot clear successor"), f.Defense->CanDodge());
+	TestTrue(TEXT("Old cleanup cannot clear successor"), f.Defense->IsDodgeInvulnerabilityActive());
 
 	const uint64 secondGeneration = f.Actions->GetActiveActionGeneration();
 	const int32 secondInstanceId = f.Dodge->GetActiveMontageInstanceId();
@@ -254,17 +254,17 @@ bool FDodgePlaybackOwnershipTest::RunTest(const FString& Parameters)
 		firstInstanceId != INDEX_NONE && secondInstanceId != INDEX_NONE && firstInstanceId != secondInstanceId);
 	f.Defense->EndDodgeExecution(secondGeneration);
 	f.Defense->BeginDodgeExecution(secondGeneration, f.Montage, firstInstanceId);
-	TestFalse(TEXT("Previous playback ID cannot register the current dodge"), f.Defense->CanDodge());
+	TestFalse(TEXT("Previous playback ID cannot register the current dodge"), f.Defense->IsDodgeInvulnerabilityActive());
 	f.Defense->BeginDodgeExecution(secondGeneration, f.Montage, secondInstanceId);
-	TestTrue(TEXT("Current playback ID registers the replay"), f.Defense->CanDodge());
+	TestTrue(TEXT("Current playback ID registers the replay"), f.Defense->IsDodgeInvulnerabilityActive());
 
 	anim->Montage_Stop(0.f, f.Montage);
-	TestFalse(TEXT("Stopped animation cannot retain immunity"), f.Defense->CanDodge());
+	TestFalse(TEXT("Stopped animation cannot retain immunity"), f.Defense->IsDodgeInvulnerabilityActive());
 	f.Actions->CancelActiveActionForSystem();
 	FActionExecutionResult failed = f.MakeStart();
 	failed.ResolvedContext.ActionData.Montage = NewObject<UAnimMontage>();
 	TestFalse(TEXT("Invalid playback fails"), f.Actions->ApplyActionDecision(failed));
-	TestFalse(TEXT("Failed start cannot grant immunity"), f.Defense->CanDodge());
+	TestFalse(TEXT("Failed start cannot grant immunity"), f.Defense->IsDodgeInvulnerabilityActive());
 	FExecutionDecisionQuery query;
 	query.Snapshot.ExecutionState = EExecutionState::Reaction;
 	query.IncomingPart.bIsValid = true;
@@ -390,7 +390,7 @@ bool FPerfectDodgeLifecycleTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("Perfect contact avoids damage"), f.Target->RequestCombatDamageTarget(10.f, damage, f.Controller, f.Attacker), 0.f);
 	TestTrue(TEXT("Perfect outcome"), f.LastPacket.Result.DefenseOutcome == EDamageDefenseOutcome::PerfectDodge);
 	TestTrue(TEXT("Dodge interrupted"), !f.Actions->IsActive());
-	TestTrue(TEXT("Actual success reaction owns immunity"), f.Defense->IsPerfectDodgeActive());
+	TestTrue(TEXT("Actual success reaction owns immunity"), f.Defense->IsPerfectDodgeExecutionActive());
 	TestNull(TEXT("Counter connection not open at start"), f.Defense->GetCounterRushTarget());
 	TestTrue(TEXT("Presentation includes preparation before input opens"), f.Defense->IsCounterRushPresentationPending(f.LastPacket.ResultSerial));
 	TestFalse(TEXT("Success waits for body Start marker"), Field<FCombatPresentationEnvelopeState>(feedback, TEXT("BodyEnvelopeState")).bRunning);
@@ -401,7 +401,7 @@ bool FPerfectDodgeLifecycleTest::RunTest(const FString& Parameters)
 	feedback->EndWeaponGlow(false, perfectGeneration + 1, 0.f);
 	TestFalse(TEXT("Stale End ignored"), Field<FCombatPresentationEnvelopeState>(feedback, TEXT("WeaponEnvelopeState")).bReleased);
 	f.Defense->EndDodgeExecution(dodgeGeneration);
-	TestTrue(TEXT("Old dodge cleanup preserves perfect immunity"), f.Defense->IsPerfectDodgeActive());
+	TestTrue(TEXT("Old dodge cleanup preserves perfect immunity"), f.Defense->IsPerfectDodgeExecutionActive());
 	f.Player->GetMesh()->GetAnimInstance()->Montage_SetPosition(data.Montage, 0.9f);
 	TestTrue(TEXT("Counter remembers attacker"), f.Defense->GetCounterRushTarget() == f.Attacker);
 	const uint64 opportunity = f.Defense->GetCounterRushSerial();
@@ -411,7 +411,7 @@ bool FPerfectDodgeLifecycleTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("No restart on contact"), f.References.ReactionComponent->GetActiveReactionGeneration(), perfectGeneration);
 	f.References.ReactionComponent->GetActiveReactionExecutor()->Complete();
 	TestTrue(TEXT("Completion without End releases glow"), Field<FCombatPresentationEnvelopeState>(feedback, TEXT("WeaponEnvelopeState")).bReleased);
-	TestFalse(TEXT("Completion clears immunity"), f.Defense->IsPerfectDodgeActive());
+	TestFalse(TEXT("Completion clears immunity"), f.Defense->IsPerfectDodgeExecutionActive());
 	TestTrue(TEXT("Completion grants real-time grace"), f.Defense->GetCounterRushTarget() == f.Attacker);
 	f.Attacker->SetActorLocation(FVector(1000.f, 0.f, 0.f));
 	TestNull(TEXT("Out of range rejected"), f.Defense->GetCounterRushTarget());
@@ -452,21 +452,21 @@ bool FPerfectDodgeLifecycleTest::RunTest(const FString& Parameters)
 	TestFalse(TEXT("Old reaction End cannot release rush glow"), Field<FCombatPresentationEnvelopeState>(feedback, TEXT("WeaponEnvelopeState")).bReleased);
 	feedback->EndWeaponGlow(true, f.Actions->GetActiveActionGeneration(), .12f);
 	TestTrue(TEXT("Point End releases weapon"), Field<FCombatPresentationEnvelopeState>(feedback, TEXT("WeaponEnvelopeState")).bReleased);
-	TestFalse(TEXT("Rush inherits no invulnerability"), f.Defense->CanDodge() || f.Defense->IsPerfectDodgeActive());
+	TestFalse(TEXT("Rush inherits no invulnerability"), f.Defense->IsDodgeInvulnerabilityActive() || f.Defense->IsPerfectDodgeExecutionActive());
 	TestFalse(TEXT("Repeated request cannot reuse success"), f.Actions->ApplyActionDecision(rushResult));
 	f.Actions->CancelActiveActionForSystem();
 	TestTrue(TEXT("Next dodge starts"), f.Actions->ApplyActionDecision(f.MakeStart()));
 	f.Target->RequestCombatDamageTarget(10.f, damage, f.Controller, f.Attacker);
 	f.Defense->EndPerfectDodgeExecution(perfectGeneration);
-	TestTrue(TEXT("Stale success cleanup preserves successor"), f.Defense->IsPerfectDodgeActive());
+	TestTrue(TEXT("Stale success cleanup preserves successor"), f.Defense->IsPerfectDodgeExecutionActive());
 	f.References.ReactionComponent->CancelActiveReactionForSystem();
-	TestFalse(TEXT("Interrupt clears immunity"), f.Defense->IsPerfectDodgeActive());
+	TestFalse(TEXT("Interrupt clears immunity"), f.Defense->IsPerfectDodgeExecutionActive());
 	data.Montage = NewObject<UAnimMontage>();
 	Field<TMap<FReactionDataKey, FReactionData>>(f.References.ReactionComponent, TEXT("ReactionDataMap")).Add(data.ReactionDataKey, data);
 	TestTrue(TEXT("Dodge before failed success start"), f.Actions->ApplyActionDecision(f.MakeStart()));
 	TestEqual(TEXT("Failed reaction never retroactively applies damage"), f.Target->RequestCombatDamageTarget(10.f, damage, f.Controller, f.Attacker), 0.f);
-	TestFalse(TEXT("Failed reaction leaves no immunity"), f.Defense->IsPerfectDodgeActive());
-	TestFalse(TEXT("Failed reaction leaves no pending authorization"), f.Defense->CanStartPerfectDodge(f.LastPacket.ResultSerial));
+	TestFalse(TEXT("Failed reaction leaves no immunity"), f.Defense->IsPerfectDodgeExecutionActive());
+	TestFalse(TEXT("Failed reaction leaves no pending authorization"), f.Defense->CanStartRequestedPerfectDodge(f.LastPacket.ResultSerial));
 	return true;
 }
 
@@ -499,7 +499,7 @@ bool FWeaponGlowOwnershipTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("Repeated Start cannot extend deadline"), feedback->WeaponSafetyDeadline, deadline);
 	f.Player->GetMesh()->GetAnimInstance()->Montage_SetPosition(data.Montage, .9f);
 	const uint64 serial = f.Defense->GetCounterRushSerial();
-	feedback->BeginWeaponGlowTransfer(serial);
+	feedback->BeginWeaponGlowTransfer(serial, 17);
 	f.References.ReactionComponent->GetActiveReactionExecutor()->Complete();
 	TestFalse(TEXT("Pending handoff survives old reaction cleanup"), feedback->WeaponEnvelopeState.bReleased);
 	auto* rush = NewObject<UCAction_CounterRush>(f.Actions);
@@ -528,9 +528,9 @@ bool FWeaponGlowOwnershipTest::RunTest(const FString& Parameters)
 	feedback->TickComponent(0.f, LEVELTICK_All, nullptr);
 	TestFalse(TEXT("Missing End times out and restores"), feedback->WeaponEnvelopeState.bRunning);
 	feedback->StartWeaponGlow(false, next, 1.f, 0.f, .18f, 8.f);
-	feedback->BeginWeaponGlowTransfer(feedback->WeaponOpportunitySerial);
+	feedback->BeginWeaponGlowTransfer(feedback->WeaponOpportunitySerial, 18);
 	feedback->EndWeaponGlowOwner(false, next);
-	feedback->FinishWeaponGlowTransfer();
+	feedback->FinishWeaponGlowTransfer(18);
 	TestTrue(TEXT("Failed handoff releases ended owner"), feedback->WeaponEnvelopeState.bReleased);
 	feedback->RestoreCounterWeapon();
 	feedback->StartWeaponGlow(false, next, 1.f, 0.f, .18f, 8.f);
@@ -573,7 +573,7 @@ bool FPerfectDodgeCleanupTest::RunTest(const FString& Parameters)
 	targetHealth->TryKill();
 	TestTrue(TEXT("Target synchronously revived"), targetHealth->IsAlive());
 	TestNull(TEXT("Death permanently invalidates old opportunity"), f.Defense->GetCounterRushTarget());
-	TestTrue(TEXT("Target death does not cancel perfect immunity"), f.Defense->IsPerfectDodgeActive());
+	TestTrue(TEXT("Target death does not cancel perfect immunity"), f.Defense->IsPerfectDodgeExecutionActive());
 	f.References.ReactionComponent->CancelActiveReactionForSystem();
 	Field<FDefenseDodgeTuning>(f.Defense, TEXT("DodgeTuning")).CounterGraceSeconds = 0.f;
 	startPerfect();
@@ -581,13 +581,13 @@ bool FPerfectDodgeCleanupTest::RunTest(const FString& Parameters)
 	TestNull(TEXT("Zero grace expires at completion"), f.Defense->GetCounterRushTarget());
 	startPerfect();
 	f.Defense->InitializeReferences(f.References);
-	TestFalse(TEXT("Reference reset clears immunity"), f.Defense->IsPerfectDodgeActive());
+	TestFalse(TEXT("Reference reset clears immunity"), f.Defense->IsPerfectDodgeExecutionActive());
 	TestNull(TEXT("Reference reset clears opportunity"), f.Defense->GetCounterRushTarget());
 	f.References.ReactionComponent->CancelActiveReactionForSystem();
 	startPerfect();
 	f.References.HealthComponent->TryKill();
 	f.References.HealthComponent->InitializeHealth(100.f, 100.f, EMaxHPUpdatePolicy::FillToMax);
-	TestFalse(TEXT("Owner death then revive cannot restore immunity"), f.Defense->IsPerfectDodgeActive());
+	TestFalse(TEXT("Owner death then revive cannot restore immunity"), f.Defense->IsPerfectDodgeExecutionActive());
 	TestNull(TEXT("Owner death then revive cannot restore opportunity"), f.Defense->GetCounterRushTarget());
 	targetHealth->OnDeadStateChanged.Clear();
 	return true;
@@ -625,7 +625,7 @@ bool FDodgeAuthoredPlaybackTest::RunTest(const FString& Parameters)
 	auto* anim = CastChecked<UCMontageProbeAnimInstance>(f.Player->GetMesh()->GetAnimInstance());
 	for (int32 tick = 0; tick < 60; ++tick) anim->AdvanceWeightedProbe(1.f / 30.f);
 	TestFalse(TEXT("Original completion notify exits dodge"), f.Actions->IsActive());
-	TestFalse(TEXT("Original completion clears immunity"), f.Defense->CanDodge());
+	TestFalse(TEXT("Original completion clears immunity"), f.Defense->IsDodgeInvulnerabilityActive());
 	Field<FDefenseDodgeTuning>(f.Defense, TEXT("DodgeTuning")).PerfectEnd = .18f;
 	FReactionData data;
 	data.ReactionDataKey.MatchMode = EReactionDataMatchMode::Global;
@@ -636,7 +636,7 @@ bool FDodgeAuthoredPlaybackTest::RunTest(const FString& Parameters)
 	Field<TMap<FReactionDataKey, FReactionData>>(f.References.ReactionComponent, TEXT("ReactionDataMap")).Add(data.ReactionDataKey, data);
 	TestTrue(TEXT("Dodge before authored perfect"), f.Actions->ApplyActionDecision(f.MakeStart()));
 	f.Target->RequestCombatDamageTarget(10.f, f.Damage(), f.Controller, f.Attacker);
-	TestTrue(TEXT("Authored perfect owns immunity"), f.Defense->IsPerfectDodgeActive());
+	TestTrue(TEXT("Authored perfect owns immunity"), f.Defense->IsPerfectDodgeExecutionActive());
 	TestFalse(TEXT("Success itself does not start vignette before Notify"),
 		Field<FCombatPresentationEnvelopeState>(f.References.ReactionFeedbackComponent, TEXT("ScreenEnvelopeState")).bRunning);
 	TestEqual(TEXT("Success itself does not start slow before Notify"), f.Player->CustomTimeDilation, 1.f);
@@ -659,7 +659,7 @@ bool FDodgeAuthoredPlaybackTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("Authored point Notify slows remembered attacker"), f.Attacker->CustomTimeDilation < 1.f);
 	for (int32 tick = 0; tick < 60; ++tick) anim->AdvanceWeightedProbe(1.f / 30.f);
 	TestFalse(TEXT("Authored complete reaction notify exits success"), f.References.ReactionComponent->IsActive());
-	TestFalse(TEXT("Authored completion clears perfect immunity"), f.Defense->IsPerfectDodgeActive());
+	TestFalse(TEXT("Authored completion clears perfect immunity"), f.Defense->IsPerfectDodgeExecutionActive());
 	TestNotNull(TEXT("Authored completion grants opportunity"), f.Defense->GetCounterRushTarget());
 	f.Player->GetMesh()->SetSkeletalMesh(stellar);
 	f.Player->GetMesh()->InitAnim(true);
@@ -677,6 +677,13 @@ bool FDodgeAuthoredPlaybackTest::RunTest(const FString& Parameters)
 	Field<TMap<UClass*, UCAction*>>(f.Actions, TEXT("ActionExecutorMap")).Add(rush->GetClass(), rush);
 
 	EActionRequestRejectReason reason;
+	const FVector originalAttackerLocation = f.Attacker->GetActorLocation();
+	f.Attacker->SetActorLocation(f.Player->GetActorLocation() + FVector(10000.f, 0.f, 0.f));
+	TestNotNull(TEXT("Out of range attacker still has an open opportunity"), f.Defense->GetOpenCounterOpportunityTarget());
+	TestFalse(TEXT("HUD input eligibility rejects an out of range rush"), orchestrator->QueryCombatActionAvailability(ECombatActionIntent::CounterRush, reason));
+	TestFalse(TEXT("Actual input rejects an out of range rush"), f.Player->HandleCombatAction(ECombatActionIntent::CounterRush).IsAccepted());
+	TestNotNull(TEXT("Rejected input keeps the open opportunity"), f.Defense->GetOpenCounterOpportunityTarget());
+	f.Attacker->SetActorLocation(originalAttackerLocation);
 	TestFalse(TEXT("Attack input does not select the reserved rush"), orchestrator->QueryCombatActionAvailability(ECombatActionIntent::ComboAttack, reason));
 	TestTrue(TEXT("HUD query reports the dedicated rush available"), orchestrator->QueryCombatActionAvailability(ECombatActionIntent::CounterRush, reason));
 	f.Attacker->SetActorLocation(f.Player->GetActorLocation() + FVector(25., 0., 0.));
@@ -868,7 +875,7 @@ bool FNormalDodgePlayerDeathTest::RunTest(const FString& Parameters)
 		TestTrue(TEXT("Horizontal momentum cleared"), FVector2D(movement->Velocity).IsNearlyZero());
 		TestEqual(TEXT("Vertical fall velocity preserved"), movement->Velocity.Z, -90.0);
 		TestEqual(TEXT("Movement mode preserved"), movement->MovementMode, mode);
-		TestFalse(TEXT("Dodge immunity ended"), f.Defense->CanDodge());
+		TestFalse(TEXT("Dodge immunity ended"), f.Defense->IsDodgeInvulnerabilityActive());
 		TestNull(TEXT("No counter opportunity created"), f.Defense->GetCounterRushTarget());
 		TestFalse(TEXT("Repeated kill is harmless"), f.Player->GetHealthComp()->TryKill());
 	}
@@ -932,7 +939,7 @@ bool FPerfectDodgePlayerDeathTest::RunTest(const FString& Parameters)
 		TestFalse(TEXT("Pending movement root motion cleared"), movement->RootMotionParams.bHasRootMotion);
 		TestTrue(TEXT("Horizontal momentum cleared"), FVector2D(movement->Velocity).IsNearlyZero());
 		TestEqual(TEXT("Existing vertical fall velocity preserved"), movement->Velocity.Z, -90.0);
-		TestFalse(TEXT("Perfect dodge state ended"), f.Defense->IsPerfectDodgeActive());
+		TestFalse(TEXT("Perfect dodge state ended"), f.Defense->IsPerfectDodgeExecutionActive());
 		TestNull(TEXT("No counter opportunity survives death"), f.Defense->GetCounterRushTarget());
 	}
 	return true;
@@ -1233,11 +1240,11 @@ bool FBodyGlowOwnershipTest::RunTest(const FString& Parameters)
 			if (!TestNotNull(TEXT("Weapon class for transfer"), weaponClass)) return false;
 			Field<ACWeaponActor*>(f.References.WeaponComponent, TEXT("WeaponActor")) = f.World->SpawnActor<ACWeaponActor>(weaponClass);
 			feedback->StartWeaponGlow(false, generation, 1.f, .08f, .18f, 8.f);
-			feedback->BeginWeaponGlowTransfer(f.LastPacket.ResultSerial);
+			feedback->BeginWeaponGlowTransfer(f.LastPacket.ResultSerial, 19);
 			reaction->Complete();
 			TestTrue(TEXT("Counter handoff releases body owner"), feedback->BodyEnvelopeState.bReleased);
 			TestFalse(TEXT("Counter handoff preserves weapon independently"), feedback->WeaponEnvelopeState.bReleased);
-			feedback->FinishWeaponGlowTransfer();
+			feedback->FinishWeaponGlowTransfer(19);
 		}
 		else if (scenario == 4)
 		{

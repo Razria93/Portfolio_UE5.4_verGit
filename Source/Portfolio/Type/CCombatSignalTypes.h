@@ -1,10 +1,9 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "CCombatSignalTypes.generated.h"
 
 class AActor;
-
-#include "CCombatSignalTypes.generated.h"
 
 // Enum
 

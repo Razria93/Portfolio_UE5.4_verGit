@@ -1,5 +1,6 @@
 #include "Action/CAction_CounterRush.h"
 
+#include "Character/Player/CPlayer.h"
 #include "Component/CDefenseComponent.h"
 #include "Component/CActionComponent.h"
 #include "Components/CapsuleComponent.h"
@@ -52,8 +53,28 @@ bool UCAction_CounterRush::AllowIntervention(const FExecutionInterventionQuery& 
 	return Super::AllowIntervention(InQuery);
 }
 
+// Decision Apply
+
+TUniqueFunction<void()> UCAction_CounterRush::MakeApplyCleanup(uint32 InActionRequestSerial) const
+{
+	const TWeakObjectPtr<UCDefenseComponent> defense = DefenseComp_Injected;
+	const TWeakObjectPtr<UCReactionFeedbackComponent> feedback = ReactionFeedbackComp_Injected;
+	return [defense, feedback, InActionRequestSerial]()
+	{
+		if (defense.IsValid()) defense->EndCounterRushTransition(InActionRequestSerial);
+		if (feedback.IsValid()) feedback->FinishWeaponGlowTransfer(InActionRequestSerial);
+	};
+}
+
+// Lifecycle
+
 bool UCAction_CounterRush::Start(const FActionData& InData, uint32 InActionRequestSerial)
 {
+	if (IsValid(DefenseComp_Injected) && !DefenseComp_Injected->GetReservedCounterRushTarget(InActionRequestSerial)
+		&& DefenseComp_Injected->GetPerfectDodgeGeneration() == 0)
+	{
+		if (!DefenseComp_Injected->BeginCounterRushTransition(InActionRequestSerial)) return false;
+	}
 	AActor* target = IsValid(DefenseComp_Injected) ? DefenseComp_Injected->GetReservedCounterRushTarget(InActionRequestSerial) : nullptr;
 	if (!IsValid(target) || !IsValid(OwnerCharacter_Injected) || !IsValid(ActionComp_Injected) || bIsActive) return false;
 	ActiveRushTuning = ActionComp_Injected->GetCounterRushTuning();
@@ -70,16 +91,16 @@ bool UCAction_CounterRush::Start(const FActionData& InData, uint32 InActionReque
 	return Super::Start(InData, InActionRequestSerial);
 }
 
-void UCAction_CounterRush::CommitStarted()
+bool UCAction_CounterRush::CommitStarted(uint64 InGeneration)
 {
 	if (!bIsActive || !IsValid(DefenseComp_Injected)
 		|| OpportunitySerial == 0 || OpportunitySerial != DefenseComp_Injected->GetCounterRushSerial())
 	{
 		Stop(EActionStopReason::Interrupted);
-		return;
+		return false;
 	}
 	UCharacterMovementComponent* movement = OwnerCharacter_Injected->GetCharacterMovement();
-	if (!IsValid(movement)) { Stop(EActionStopReason::Interrupted); return; }
+	if (!IsValid(movement)) { Stop(EActionStopReason::Interrupted); return false; }
 	const float distance = RushPlan.TravelDistance;
 	if (distance > KINDA_SMALL_NUMBER)
 	{
@@ -97,15 +118,38 @@ void UCAction_CounterRush::CommitStarted()
 		{
 			RushSource.Reset();
 			Stop(EActionStopReason::Interrupted);
-			return;
+			return false;
 		}
 	}
+	const TWeakObjectPtr<ACharacter> owner = OwnerCharacter_Injected;
+	const TWeakObjectPtr<UCReactionFeedbackComponent> feedback = ReactionFeedbackComp_Injected;
+	const TSharedPtr<FRootMotionSource_ConstantForce> source = RushSource;
+	const uint64 opportunitySerial = OpportunitySerial;
+	if (!IsValid(ActionComp_Injected) || !ActionComp_Injected->RegisterActiveExecutionCleanup(this, InGeneration,
+		[owner, feedback, source, opportunitySerial](const TCHAR* InReason)
+		{
+			if (feedback.IsValid())
+			{
+				feedback->EndRushPresentation(opportunitySerial);
+				feedback->ReleaseCounterWeapon(opportunitySerial);
+			}
+			if (!source.IsValid() || !owner.IsValid()) return;
+			UCharacterMovementComponent* movement = owner->GetCharacterMovement();
+			if (!IsValid(movement) || movement->GetRootMotionSourceByID(source->LocalID) != source) return;
+			if (UCMovementComponent* component = owner->FindComponentByClass<UCMovementComponent>())
+				component->StopOwnedRootMotionSource(source);
+		}))
+	{
+		Stop(EActionStopReason::Interrupted);
+		return false;
+	}
+
 	if (!IsValid(ActionComp_Injected) || !IsValid(DefenseComp_Injected)
 		|| !DefenseComp_Injected->ConsumeCounterRush(OpportunitySerial, ActionRequestSerial_Cached,
 			ActionComp_Injected->GetActiveActionGeneration(), GetActiveMontageInstanceId()))
 	{
 		Stop(EActionStopReason::Interrupted);
-		return;
+		return false;
 	}
 	if (IsValid(MovementComp_Injected))
 	{
@@ -123,6 +167,7 @@ void UCAction_CounterRush::CommitStarted()
 		if (IsValid(ReactionFeedbackComp_Injected))
 			ReactionFeedbackComp_Injected->BeginRushPresentation(OpportunitySerial);
 	if (!bRushMovementActive) RushDebug.End(OwnerCharacter_Injected, TEXT("NoTravelNeeded"));
+	return true;
 }
 
 bool UCAction_CounterRush::CanChainCounterAttack() const
@@ -178,6 +223,24 @@ void UCAction_CounterRush::ApplyWeaponGlowNotify(bool bInStart, int32 InMontageI
 	else ReactionFeedbackComp_Injected->EndWeaponGlow(true, generation, InFadeOut);
 }
 
+void UCAction_CounterRush::Interrupt(const FExecutionInterventionDirective& InDirective)
+{
+	if (InDirective.IsValidRequest() && InDirective.ActivePart.GetExecutor() == this
+		&& InDirective.ActivePart.IsActionParticipant()
+		&& InDirective.ActivePart.GetActionContext().ActionRequestSerial == ActionRequestSerial_Cached
+		&& InDirective.IncomingPart.IsActionParticipant())
+	{
+		const FActionExecutionContext& incoming = InDirective.IncomingPart.GetActionContext();
+		if (incoming.ActionDataKey.ActionType == EActionType::CounterAttack)
+		{
+			if (ACPlayer* player = Cast<ACPlayer>(OwnerCharacter_Injected))
+				player->ReserveCounterAttack(incoming.ActionRequestSerial);
+		}
+	}
+
+	Super::Interrupt(InDirective);
+}
+
 void UCAction_CounterRush::CleanupRuntimeEffects()
 {
 	if (IsValid(OwnerCharacter_Injected))
@@ -189,26 +252,7 @@ void UCAction_CounterRush::CleanupRuntimeEffects()
 		}
 	if (bRushMovementActive) RushDebug.End(OwnerCharacter_Injected, TEXT("ActionCleanup"));
 	bRushMovementActive = false;
-	if (RushSource.IsValid() && IsValid(OwnerCharacter_Injected))
-	{
-		UCharacterMovementComponent* movement = OwnerCharacter_Injected->GetCharacterMovement();
-		if (IsValid(movement) && movement->GetRootMotionSourceByID(RushSource->LocalID) == RushSource)
-		{
-			const auto other = [this](const TSharedPtr<FRootMotionSource>& InSource) { return InSource.IsValid() && InSource != RushSource; };
-			const auto& sources = movement->CurrentRootMotion;
-			const bool hasOther = sources.RootMotionSources.ContainsByPredicate(other) || sources.PendingAddRootMotionSources.ContainsByPredicate(other);
-			const FVector velocity = RushSource->RootMotionParams.GetRootMotionTransform().GetTranslation();
-			if (!hasOther && !OwnerCharacter_Injected->IsPlayingRootMotion()
-				&& RushSource->Status.HasFlag(ERootMotionSourceStatusFlags::Prepared)
-				&& FVector2D(movement->Velocity).Equals(FVector2D(velocity), KINDA_SMALL_NUMBER))
-			{
-				movement->Velocity.X = 0.f;
-				movement->Velocity.Y = 0.f;
-			}
-			RushSource->FinishVelocityParams.Mode = ERootMotionFinishVelocityMode::MaintainLastRootMotionVelocity;
-			movement->RemoveRootMotionSourceByID(RushSource->LocalID);
-		}
-	}
+	if (IsValid(MovementComp_Injected)) MovementComp_Injected->StopOwnedRootMotionSource(RushSource);
 	RushSource.Reset();
 	Super::CleanupRuntimeEffects();
 }

@@ -1,6 +1,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "Templates/Function.h"
 #include "UObject/NoExportTypes.h"
 #include "Type/CCharacterComponentReferenceTypes.h"
 #include "Type/CActionTypes.h"
@@ -26,6 +27,9 @@ protected:
 protected:
 	uint32 Serial_CurrentPlay = 0;
 	int32 ActiveMontageInstanceId = INDEX_NONE;
+
+	UPROPERTY(Transient)
+	TWeakObjectPtr<class UAnimInstance> ActiveMontageAnimInstance_Cached;
 	uint32 CachedSerial_ActivePlay = 0;
 
 protected:
@@ -77,6 +81,9 @@ public:
 	const FActionData& GetActiveData() const { return ActiveData_Cached; }
 	int32 GetActiveMontageInstanceId() const { return ActiveMontageInstanceId; }
 
+private:
+	bool IsCurrentExecution(uint64 InGeneration) const;
+
 public:
 	// Resolve
 	virtual FExecutionDecisionResult ResolveExecutionDecision(const FExecutionDecisionQuery& InQuery) const;
@@ -92,10 +99,17 @@ protected:
 	bool TryResolveIndependentOrExclusiveRelationship(const FExecutionDecisionQuery& InQuery, EExecutionRelationship& OutRelationship) const;
 
 public:
+	// Decision Apply
+	virtual TUniqueFunction<void()> MakeApplyCleanup(uint32 InActionRequestSerial) const;
+
+public:
 	// Lifecycle
 	virtual bool Start(const FActionData& InData, uint32 InActionRequestSerial = 0);
-	// Called once after montage/execution ownership is committed. May stop this execution.
-	virtual void CommitStarted() {}
+
+protected:
+	virtual bool CommitStarted(uint64 InGeneration);
+
+public:
 	virtual void Interrupt(const FExecutionInterventionDirective& InDirective);
 	virtual void Stop(EActionStopReason InStopReason);
 	virtual void Complete();

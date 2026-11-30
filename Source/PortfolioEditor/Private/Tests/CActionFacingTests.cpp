@@ -140,6 +140,32 @@ namespace ActionFacingTest
 	}
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FActionCleanupReentryTest, "Portfolio.Combat.ExecutionCleanup.ActionReentry",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FActionCleanupReentryTest::RunTest(const FString&)
+{
+	ActionFacingTest::FFixture f;
+	TestTrue(TEXT("First action starts"), f.Action->ApplyActionDecision(f.Result(100)));
+	const uint64 generation = f.Action->GetActiveActionGeneration();
+	int32 cleanupCalls = 0;
+	TestTrue(TEXT("Cleanup registers once"), f.Action->RegisterActiveExecutionCleanup(f.Probe, generation,
+		[&f, generation, &cleanupCalls](const TCHAR* InReason)
+		{
+			++cleanupCalls;
+			f.Action->HandleApplyActionFinished(f.Probe, generation, EActionFinishReason::Interrupted);
+			f.Action->ApplyActionDecision(f.Result(101));
+		}));
+	TestFalse(TEXT("Reentrant replacement remains active"), f.Action->CancelActiveActionForSystem());
+	TestEqual(TEXT("Old cleanup runs once"), cleanupCalls, 1);
+	TestEqual(TEXT("Replacement request survives"), f.Action->GetActiveActionRequestSerial(), uint32(101));
+	const uint64 replacement = f.Action->GetActiveActionGeneration();
+	f.Action->HandleApplyActionFinished(f.Probe, generation, EActionFinishReason::Completed);
+	TestEqual(TEXT("Old completion cannot finish replacement"), f.Action->GetActiveActionGeneration(), replacement);
+	TestTrue(TEXT("Replacement still owns the executor"), f.Action->IsCurrentActionExecution(f.Probe, replacement));
+	f.Action->CancelActiveActionForSystem();
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FComboCollisionTransitionTest, "Portfolio.Combat.ComboCollision.Transition",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 bool FComboCollisionTransitionTest::RunTest(const FString&)
@@ -421,6 +447,19 @@ bool FActionFacingGatesTest::RunTest(const FString& Parameters)
 	TestFalse(TEXT("Coincident target"), f.Movement->TryFaceTarget(f.Player->GetActorLocation(), 450.f, 90.f));
 	f.Player->GetCharacterMovement()->SetMovementMode(MOVE_Falling);
 	TestFalse(TEXT("Airborne rotation excluded"), f.Movement->TryFaceTarget(FVector(200.f, 200.f, 0.f), 450.f, 90.f));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FPlayerRequestSerialTest, "Portfolio.Combat.ActionFacing.NumberedPlayerRequests",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FPlayerRequestSerialTest::RunTest(const FString&)
+{
+	ActionFacingTest::FFixture f;
+	f.References.ActionOrchestratorComponent->InitializeReferences(f.References);
+	const FActionRequestResult first = f.Player->HandleCombatAction(ECombatActionIntent::ComboAttack);
+	const FActionRequestResult second = f.Player->HandleCombatAction(ECombatActionIntent::Dodge);
+	TestTrue(TEXT("Even rejected player inputs have distinct nonzero request numbers"),
+		first.ActionRequestSerial != 0 && second.ActionRequestSerial != 0 && first.ActionRequestSerial != second.ActionRequestSerial);
 	return true;
 }
 
