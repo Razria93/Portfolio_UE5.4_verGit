@@ -112,7 +112,7 @@ public:
 
 public:
 	// Dodge Execution Ownership
-	void BeginDodgeExecution(uint64 InGeneration, UAnimMontage* InMontage);
+	void BeginDodgeExecution(uint64 InGeneration, UAnimMontage* InMontage, int32 InMontageInstanceId);
 	void EndDodgeExecution(uint64 InGeneration);
 	void ClearDodgeState();
 	EDamageDefenseOutcome ResolveDodgeContact();

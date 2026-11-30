@@ -39,6 +39,7 @@
 #include "Camera/CameraComponent.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Engine/SkeletalMesh.h"
+#include "SkinnedAssetCompiler.h"
 #include "Engine/World.h"
 #include "GameFramework/PlayerController.h"
 #include "GameFramework/CharacterMovementComponent.h"
@@ -227,7 +228,13 @@ bool FDodgePlaybackOwnershipTest::RunTest(const FString& Parameters)
 	TestFalse(TEXT("Idle has no immunity"), f.Defense->CanDodge());
 	TestTrue(TEXT("Actual montage starts"), f.Actions->ApplyActionDecision(f.MakeStart()));
 	const uint64 firstGeneration = f.Actions->GetActiveActionGeneration();
+	const int32 firstInstanceId = f.Dodge->GetActiveMontageInstanceId();
 	TestTrue(TEXT("Playback opens window"), f.Defense->CanDodge());
+	f.Defense->EndDodgeExecution(firstGeneration);
+	f.Defense->BeginDodgeExecution(firstGeneration, f.Montage, INDEX_NONE);
+	TestFalse(TEXT("Invalid montage instance cannot register dodge"), f.Defense->CanDodge());
+	f.Defense->BeginDodgeExecution(firstGeneration, f.Montage, f.Dodge->GetActiveMontageInstanceId());
+	TestTrue(TEXT("Only the executor-owned montage can register dodge"), f.Defense->CanDodge());
 	UAnimInstance* anim = f.Player->GetMesh()->GetAnimInstance();
 	anim->Montage_SetPosition(f.Montage, 0.5f);
 	TestFalse(TEXT("Actual montage end boundary closes window"), f.Defense->CanDodge());
@@ -236,6 +243,17 @@ bool FDodgePlaybackOwnershipTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("Second execution starts"), f.Actions->ApplyActionDecision(f.MakeStart()));
 	f.Defense->EndDodgeExecution(firstGeneration);
 	TestTrue(TEXT("Old cleanup cannot clear successor"), f.Defense->CanDodge());
+
+	const uint64 secondGeneration = f.Actions->GetActiveActionGeneration();
+	const int32 secondInstanceId = f.Dodge->GetActiveMontageInstanceId();
+	TestTrue(TEXT("Replay creates a distinct valid montage instance"),
+		firstInstanceId != INDEX_NONE && secondInstanceId != INDEX_NONE && firstInstanceId != secondInstanceId);
+	f.Defense->EndDodgeExecution(secondGeneration);
+	f.Defense->BeginDodgeExecution(secondGeneration, f.Montage, firstInstanceId);
+	TestFalse(TEXT("Previous playback ID cannot register the current dodge"), f.Defense->CanDodge());
+	f.Defense->BeginDodgeExecution(secondGeneration, f.Montage, secondInstanceId);
+	TestTrue(TEXT("Current playback ID registers the replay"), f.Defense->CanDodge());
+
 	anim->Montage_Stop(0.f, f.Montage);
 	TestFalse(TEXT("Stopped animation cannot retain immunity"), f.Defense->CanDodge());
 	f.Actions->CancelActiveActionForSystem();
@@ -574,6 +592,26 @@ bool FDodgeAuthoredPlaybackTest::RunTest(const FString& Parameters)
 {
 	using namespace CombatDodgeTest;
 	FFixture f;
+
+	// Prepare the authored assets before the real-time counter opportunity starts.
+	USkeletalMesh* stellar = LoadObject<USkeletalMesh>(nullptr, TEXT("/Game/01_Character/Asset/StellarGirlCeleste/Mesh/SK_Celeste_01"));
+	UClass* playerClass = LoadClass<ACPlayer>(nullptr, TEXT("/Game/01_Character/01_Player/BP_CPlayer_Stellar.BP_CPlayer_Stellar_C"));
+	ACPlayer* playerDefaults = playerClass ? Cast<ACPlayer>(playerClass->GetDefaultObject()) : nullptr;
+	UCActionComponent* authoredActions = playerDefaults ? playerDefaults->FindComponentByClass<UCActionComponent>() : nullptr;
+	if (!TestNotNull(TEXT("Authored action configuration"), authoredActions)) return false;
+	UAnimMontage* rushMontage = nullptr;
+	for (const FActionData& entry : Field<TArray<FActionData>>(authoredActions, TEXT("ActionDatas")))
+	{
+		if (entry.ActionDataKey.ActionType == EActionType::CounterRush
+			&& entry.ActionExecutorKey && entry.ActionExecutorKey->IsChildOf(UCAction_CounterRush::StaticClass()))
+		{
+			rushMontage = entry.Montage;
+			break;
+		}
+	}
+	if (!TestNotNull(TEXT("Stellar fixture mesh"), stellar) || !TestNotNull(TEXT("Authored rush montage"), rushMontage)) return false;
+	FSkinnedAssetCompilingManager::Get().FinishCompilation({ stellar });
+
 	f.References.ReactionFeedbackComponent->InitializeReferences(f.References);
 	UAnimMontage* normal = LoadObject<UAnimMontage>(nullptr, TEXT("/Game/04_Montage/Dodge/Default/M_Dodge"));
 	f.Montage = normal;
@@ -617,22 +655,6 @@ bool FDodgeAuthoredPlaybackTest::RunTest(const FString& Parameters)
 	TestFalse(TEXT("Authored complete reaction notify exits success"), f.References.ReactionComponent->IsActive());
 	TestFalse(TEXT("Authored completion clears perfect immunity"), f.Defense->IsPerfectDodgeActive());
 	TestNotNull(TEXT("Authored completion grants opportunity"), f.Defense->GetCounterRushTarget());
-	USkeletalMesh* stellar = LoadObject<USkeletalMesh>(nullptr, TEXT("/Game/01_Character/Asset/StellarGirlCeleste/Mesh/SK_Celeste_01"));
-	UClass* playerClass = LoadClass<ACPlayer>(nullptr, TEXT("/Game/01_Character/01_Player/BP_CPlayer_Stellar.BP_CPlayer_Stellar_C"));
-	ACPlayer* playerDefaults = playerClass ? Cast<ACPlayer>(playerClass->GetDefaultObject()) : nullptr;
-	UCActionComponent* authoredActions = playerDefaults ? playerDefaults->FindComponentByClass<UCActionComponent>() : nullptr;
-	if (!TestNotNull(TEXT("Authored action configuration"), authoredActions)) return false;
-	UAnimMontage* rushMontage = nullptr;
-	for (const FActionData& entry : Field<TArray<FActionData>>(authoredActions, TEXT("ActionDatas")))
-	{
-		if (entry.ActionDataKey.ActionType == EActionType::CounterRush
-			&& entry.ActionExecutorKey && entry.ActionExecutorKey->IsChildOf(UCAction_CounterRush::StaticClass()))
-		{
-			rushMontage = entry.Montage;
-			break;
-		}
-	}
-	if (!TestNotNull(TEXT("Stellar fixture mesh"), stellar) || !TestNotNull(TEXT("Authored rush montage"), rushMontage)) return false;
 	f.Player->GetMesh()->SetSkeletalMesh(stellar);
 	f.Player->GetMesh()->InitAnim(true);
 	UCAction_CounterRush* rush = NewObject<UCAction_CounterRush>(f.Actions);

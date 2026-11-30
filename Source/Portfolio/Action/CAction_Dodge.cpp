@@ -2,35 +2,22 @@
 
 #include "ProjectGlobal.h"
 
-#include "GameFramework/Character.h"
+#include "Component/CActionComponent.h"
+#include "Component/CDefenseComponent.h"
 #include "Component/CHealthComponent.h"
+
+#include "GameFramework/Character.h"
 #include "Animation/AnimInstance.h"
 #include "Animation/AnimMontage.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "GameFramework/CharacterMovementComponent.h"
 
-void UCAction_Dodge::StopMontage(float InBlendOutTime)
+// Component Reference
+
+void UCAction_Dodge::InitializeReferences(const FCharacterComponentReferences& InReferences)
 {
-	const auto* health = IsValid(OwnerCharacter_Injected) ? OwnerCharacter_Injected->FindComponentByClass<UCHealthComponent>() : nullptr;
-	if (!IsValid(health) || !health->IsDead())
-	{
-		Super::StopMontage(InBlendOutTime);
-		return;
-	}
-
-	// A death stop must not extract more dodge root motion during blend-out.
-	USkeletalMeshComponent* mesh = OwnerCharacter_Injected->GetMesh();
-	UAnimInstance* anim = mesh ? mesh->GetAnimInstance() : nullptr;
-	if (FAnimMontageInstance* instance = anim ? anim->GetMontageInstanceForID(ActiveMontageInstanceId) : nullptr)
-		instance->Stop(FAlphaBlend(0.f), true);
-	if (mesh) mesh->ConsumeRootMotion();
-
-	if (UCharacterMovementComponent* movement = OwnerCharacter_Injected->GetCharacterMovement())
-	{
-		movement->RootMotionParams.Clear();
-		movement->Velocity.X = 0.f;
-		movement->Velocity.Y = 0.f;
-	}
+	Super::InitializeReferences(InReferences);
+	DefenseComp_Injected = InReferences.DefenseComponent;
 }
 
 // Decision
@@ -110,4 +97,39 @@ bool UCAction_Dodge::AllowIntervention(const FExecutionInterventionQuery& InQuer
 		&& InQuery.IncomingPart.ReactionContext.ReactionDataKey.ReactionType == EReactionType::PerfectDodge)
 		return true;
 	return Super::AllowIntervention(InQuery);
+}
+
+// Lifecycle
+
+void UCAction_Dodge::CommitStarted()
+{
+	if (!IsValid(ActionComp_Injected) || !IsValid(DefenseComp_Injected)) return;
+	if (ActionComp_Injected->GetActiveActionExecutor() != this) return;
+
+	DefenseComp_Injected->BeginDodgeExecution(ActionComp_Injected->GetActiveActionGeneration(),
+		ActiveMontage_Cached, GetActiveMontageInstanceId());
+}
+
+void UCAction_Dodge::StopMontage(float InBlendOutTime)
+{
+	const auto* health = IsValid(OwnerCharacter_Injected) ? OwnerCharacter_Injected->FindComponentByClass<UCHealthComponent>() : nullptr;
+	if (!IsValid(health) || !health->IsDead())
+	{
+		Super::StopMontage(InBlendOutTime);
+		return;
+	}
+
+	// A death stop must not extract more dodge root motion during blend-out.
+	USkeletalMeshComponent* mesh = OwnerCharacter_Injected->GetMesh();
+	UAnimInstance* anim = mesh ? mesh->GetAnimInstance() : nullptr;
+	if (FAnimMontageInstance* instance = anim ? anim->GetMontageInstanceForID(ActiveMontageInstanceId) : nullptr)
+		instance->Stop(FAlphaBlend(0.f), true);
+	if (mesh) mesh->ConsumeRootMotion();
+
+	if (UCharacterMovementComponent* movement = OwnerCharacter_Injected->GetCharacterMovement())
+	{
+		movement->RootMotionParams.Clear();
+		movement->Velocity.X = 0.f;
+		movement->Velocity.Y = 0.f;
+	}
 }
