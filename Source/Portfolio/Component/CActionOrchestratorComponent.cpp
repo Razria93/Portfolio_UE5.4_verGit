@@ -396,22 +396,36 @@ bool UCActionOrchestratorComponent::ResolveCombatActionCandidate(const FCombatAc
 	{
 	case ECombatActionIntent::ComboAttack:
 	{
-		FActionDataKey rushKey;
-		rushKey.ActionType = EActionType::CounterRush;
-		rushKey.ActionIndex = CActionIndexConstants::FirstActionIndex;
-		FActionExecutionContext rushContext;
-		if (InIncomingRequest.IntentEvent == EActionIntentEvent::Started
-			&& IsValid(DefenseComp_Injected) && DefenseComp_Injected->GetCounterRushTarget()
-			&& ActionComp_Injected->FindPreparedActionContext(rushKey, rushContext))
-		{
-			incomingCandidate.ActionDataKey.ActionType = EActionType::CounterRush;
-			incomingCandidate.ActionDataKey.ActionIndex = CActionIndexConstants::FirstActionIndex;
-			break;
-		}
 		incomingCandidate.ActionDataKey.ActionType = EActionType::ComboAttack;
 		incomingCandidate.ActionDataKey.ActionIndex = ActionComp_Injected->IsActiveActionType(EActionType::ComboAttack)
 			? ActionComp_Injected->GetActiveActionIndex() + CActionIndexConstants::NextSequentialActionOffset
 			: CActionIndexConstants::FirstActionIndex;
+		break;
+	}
+
+	case ECombatActionIntent::CounterAttack:
+	{
+		if (InIncomingRequest.IntentEvent != EActionIntentEvent::Started)
+		{
+			OutRejectReason = EActionRequestRejectReason::InvalidRequest;
+			return false;
+		}
+
+		incomingCandidate.ActionDataKey.ActionType = EActionType::CounterAttack;
+		incomingCandidate.ActionDataKey.ActionIndex = CActionIndexConstants::FirstActionIndex;
+		break;
+	}
+
+	case ECombatActionIntent::CounterRush:
+	{
+		if (InIncomingRequest.IntentEvent != EActionIntentEvent::Started)
+		{
+			OutRejectReason = EActionRequestRejectReason::InvalidRequest;
+			return false;
+		}
+
+		incomingCandidate.ActionDataKey.ActionType = EActionType::CounterRush;
+		incomingCandidate.ActionDataKey.ActionIndex = CActionIndexConstants::FirstActionIndex;
 		break;
 	}
 

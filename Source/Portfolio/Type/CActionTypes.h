@@ -24,6 +24,7 @@ enum class EActionType : uint8
 	All,
 
 	CounterRush = 10,
+	CounterAttack = 14,
 	Max = 9,
 };
 

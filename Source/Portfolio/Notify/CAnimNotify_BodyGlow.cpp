@@ -1,8 +1,9 @@
 #include "Notify/CAnimNotify_BodyGlow.h"
 #include "Notify/CCombatNotifyOwnership.h"
 #include "Component/CReactionComponent.h"
-#include "Component/CReactionFeedbackComponent.h"
-#include "Reaction/CReaction.h"
+#include "Reaction/CReaction_PerfectDodge.h"
+
+#include "Animation/ActiveMontageInstanceScope.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "GameFramework/Character.h"
 
@@ -18,13 +19,11 @@ void UCAnimNotify_BodyGlow::Notify(USkeletalMeshComponent* MeshComp, UAnimSequen
 	auto* owner = MeshComp ? Cast<ACharacter>(MeshComp->GetOwner()) : nullptr;
 	if (!owner || owner->GetMesh() != MeshComp) return;
 	const auto* reaction = owner->FindComponentByClass<UCReactionComponent>();
-	auto* feedback = owner->FindComponentByClass<UCReactionFeedbackComponent>();
-	if (!reaction || !feedback || !reaction->IsActiveReactionType(EReactionType::PerfectDodge)
+	if (!reaction || !reaction->IsActiveReactionType(EReactionType::PerfectDodge)
 		|| !CCombatNotifyOwnership::AllowsReaction(reaction, EventReference)) return;
-	const auto* executor = reaction->GetActiveReactionExecutor();
-	if (!IsValid(executor)) return;
-	const uint64 generation = reaction->GetActiveReactionGeneration();
-	const int32 instance = executor->GetActiveMontageInstanceId();
-	if (bStart) feedback->StartBodyGlow(generation, instance, PeakWeight, FadeIn, FadeOut, SafetyTimeout);
-	else feedback->EndBodyGlow(generation, instance, FadeOut);
+	auto* executor = Cast<UCReaction_PerfectDodge>(reaction->GetActiveReactionExecutor());
+	const auto* context = EventReference.GetContextData<UE::Anim::FAnimNotifyMontageInstanceContext>();
+	if (!IsValid(executor) || !context) return;
+
+	executor->ApplyBodyGlowNotify(bStart, context->MontageInstanceID, PeakWeight, FadeIn, FadeOut, SafetyTimeout);
 }

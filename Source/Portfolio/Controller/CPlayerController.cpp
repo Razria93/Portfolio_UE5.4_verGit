@@ -3,6 +3,8 @@
 #include "ProjectGlobal.h"
 
 #include "Character/Player/CPlayer.h"
+#include "Component/CActionOrchestratorComponent.h"
+#include "Component/CDefenseComponent.h"
 #include "Component/CMovementComponent.h"
 #include "Component/CPlayerFeedbackComponent.h"
 #include "Component/CTargetHUDPresenterComponent.h"
@@ -206,6 +208,7 @@ void ACPlayerController::SetupInputComponent()
 	InputComponent->BindAction("Guard", EInputEvent::IE_Pressed, this, &ACPlayerController::PressGuard);
 	InputComponent->BindAction("Guard", EInputEvent::IE_Released, this, &ACPlayerController::ReleaseGuard);
 	InputComponent->BindAction("Dodge", EInputEvent::IE_Pressed, this, &ACPlayerController::PressDodge);
+	InputComponent->BindAction("Counter", EInputEvent::IE_Pressed, this, &ACPlayerController::PressCounter);
 	InputComponent->BindAction("Execution", EInputEvent::IE_Pressed, this, &ACPlayerController::PressExecution);
 
 	InputComponent->BindAction("TargetLock", EInputEvent::IE_Pressed, this, &ACPlayerController::PressTargetLock);
@@ -350,6 +353,34 @@ void ACPlayerController::PressDodge()
 	if (!IsValid(player)) return;
 
 	player->HandleCombatAction(ECombatActionIntent::Dodge);
+}
+
+void ACPlayerController::PressCounter()
+{
+	ACPlayer* player = ResolveControlledPlayer(this);
+	if (!IsValid(player)) return;
+
+	const UCActionOrchestratorComponent* orchestrator = player->GetActionOrchestratorComp();
+	if (!IsValid(orchestrator)) return;
+
+	const UCDefenseComponent* defense = player->GetDefenseComp();
+	const uint64 rushSerial = IsValid(defense) ? defense->GetCounterRushSerial() : 0;
+	const uint64 attackSerial = player->GetReadyCounterAttackSerial();
+	EActionRequestRejectReason reason = EActionRequestRejectReason::None;
+
+	const bool bCounterAttackAvailable = attackSerial != 0
+		&& orchestrator->QueryCombatActionAvailability(ECombatActionIntent::CounterAttack, reason);
+	if (rushSerial != 0 && (!bCounterAttackAvailable || rushSerial > attackSerial)
+		&& orchestrator->QueryCombatActionAvailability(ECombatActionIntent::CounterRush, reason))
+	{
+		player->HandleCombatAction(ECombatActionIntent::CounterRush);
+		return;
+	}
+
+	if (bCounterAttackAvailable)
+	{
+		player->HandleCombatAction(ECombatActionIntent::CounterAttack);
+	}
 }
 
 void ACPlayerController::PressExecution()

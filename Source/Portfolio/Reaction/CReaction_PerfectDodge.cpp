@@ -106,3 +106,50 @@ void UCReaction_PerfectDodge::StopMontage(float InBlendOutTime)
 		movement->Velocity.Y = 0.f;
 	}
 }
+
+// Notify
+
+void UCReaction_PerfectDodge::SetCounterOpportunityWindow(bool bInOpen, int32 InMontageInstanceId)
+{
+	if (!IsValid(DefenseComp_Injected) || !OwnsNotifyInstance(InMontageInstanceId)) return;
+
+	DefenseComp_Injected->SetCounterOpportunityWindow(bInOpen, ReactionComp_Injected->GetActiveReactionGeneration(), InMontageInstanceId);
+}
+
+void UCReaction_PerfectDodge::ApplySlowNotify(int32 InMontageInstanceId, const FCombatPresentationEnvelope& InEnvelope, float InDilation, bool bInAffectPlayer, bool bInAffectAttacker)
+{
+	if (!IsValid(ReactionFeedbackComp_Injected) || !OwnsNotifyInstance(InMontageInstanceId)) return;
+
+	ReactionFeedbackComp_Injected->StartPerfectDodgeSlow(InEnvelope, InDilation, bInAffectPlayer, bInAffectAttacker);
+}
+
+void UCReaction_PerfectDodge::ApplyVignetteNotify(int32 InMontageInstanceId, const FCombatPresentationEnvelope& InEnvelope, float InIntensity)
+{
+	if (!IsValid(ReactionFeedbackComp_Injected) || !OwnsNotifyInstance(InMontageInstanceId)) return;
+
+	ReactionFeedbackComp_Injected->StartPerfectDodgeVignette(InEnvelope, InIntensity);
+}
+
+void UCReaction_PerfectDodge::ApplyBodyGlowNotify(bool bInStart, int32 InMontageInstanceId, float InPeakWeight, float InFadeIn, float InFadeOut, float InSafetyTimeout)
+{
+	if (!IsValid(ReactionFeedbackComp_Injected) || !OwnsNotifyInstance(InMontageInstanceId)) return;
+
+	const uint64 generation = ReactionComp_Injected->GetActiveReactionGeneration();
+	if (bInStart) ReactionFeedbackComp_Injected->StartBodyGlow(generation, InMontageInstanceId, InPeakWeight, InFadeIn, InFadeOut, InSafetyTimeout);
+	else ReactionFeedbackComp_Injected->EndBodyGlow(generation, InMontageInstanceId, InFadeOut);
+}
+
+void UCReaction_PerfectDodge::ApplyWeaponGlowNotify(bool bInStart, int32 InMontageInstanceId, float InPeakWeight, float InFadeIn, float InFadeOut, float InSafetyTimeout)
+{
+	if (!IsValid(ReactionFeedbackComp_Injected) || !OwnsNotifyInstance(InMontageInstanceId)) return;
+
+	const uint64 generation = ReactionComp_Injected->GetActiveReactionGeneration();
+	if (bInStart) ReactionFeedbackComp_Injected->StartWeaponGlow(false, generation, InPeakWeight, InFadeIn, InFadeOut, InSafetyTimeout);
+	else ReactionFeedbackComp_Injected->EndWeaponGlow(false, generation, InFadeOut);
+}
+
+bool UCReaction_PerfectDodge::OwnsNotifyInstance(int32 InMontageInstanceId) const
+{
+	return InMontageInstanceId != INDEX_NONE && InMontageInstanceId == GetActiveMontageInstanceId()
+		&& IsActive() && IsValid(ReactionComp_Injected) && ReactionComp_Injected->GetActiveReactionExecutor() == this;
+}

@@ -248,7 +248,7 @@ void UCDefenseComponent::EndPerfectDodgeExecution(uint64 InGeneration, bool bCom
 	PerfectAttacker.Reset();
 }
 
-AActor* UCDefenseComponent::GetCounterRushTarget() const
+AActor* UCDefenseComponent::GetOpenCounterOpportunityTarget() const
 {
 	AActor* target = CounterTarget.Get();
 	if (CounterSerial == 0 || !IsValid(target) || target->IsActorBeingDestroyed()
@@ -256,9 +256,6 @@ AActor* UCDefenseComponent::GetCounterRushTarget() const
 		|| !IsValid(HealthComp_Injected) || !HealthComp_Injected->IsAlive()) return nullptr;
 	const UCHealthComponent* targetHealth = target->FindComponentByClass<UCHealthComponent>();
 	if (!IsValid(targetHealth) || !targetHealth->IsAlive()) return nullptr;
-	if (!FMath::IsFinite(DodgeTuning.CounterMaxDistance) || DodgeTuning.CounterMaxDistance <= 0.f
-		|| FVector::DistSquared(target->GetActorLocation(), OwnerCharacter_Injected->GetActorLocation())
-			> FMath::Square(DodgeTuning.CounterMaxDistance)) return nullptr;
 	if (bCounterTransition && ReservedCounterSerial != 0 && ReservedCounterSerial == CounterSerial)
 		return target;
 	if (PerfectGeneration != 0)
@@ -271,6 +268,17 @@ AActor* UCDefenseComponent::GetCounterRushTarget() const
 			|| instance->GetPosition() < DodgeTuning.CounterConnectStart) return nullptr;
 	}
 	else if (DodgeTuning.bUseMontageCounterWindow || CounterExpiresAt <= FPlatformTime::Seconds()) return nullptr;
+	return target;
+}
+
+AActor* UCDefenseComponent::GetCounterRushTarget() const
+{
+	AActor* target = GetOpenCounterOpportunityTarget();
+	if (!IsValid(target)) return nullptr;
+	if (!FMath::IsFinite(DodgeTuning.CounterMaxDistance) || DodgeTuning.CounterMaxDistance <= 0.f
+		|| FVector::DistSquared(target->GetActorLocation(), OwnerCharacter_Injected->GetActorLocation())
+			> FMath::Square(DodgeTuning.CounterMaxDistance)) return nullptr;
+
 	return target;
 }
 
@@ -288,20 +296,32 @@ bool UCDefenseComponent::IsCounterRushPresentationPending(uint64 InSerial) const
 	return PerfectGeneration != 0 ? IsPerfectDodgeActive() : CounterExpiresAt > FPlatformTime::Seconds();
 }
 
-bool UCDefenseComponent::BeginCounterRushTransition()
+bool UCDefenseComponent::BeginCounterRushTransition(uint32 InActionRequestSerial)
 {
-	if (bCounterTransition || !GetCounterRushTarget()) return false;
+	if (InActionRequestSerial == 0 || bCounterTransition || !GetCounterRushTarget()) return false;
+
 	bCounterTransition = true;
 	ReservedCounterSerial = CounterSerial;
+	ReservedCounterRequestSerial = InActionRequestSerial;
 	ReservedPerfectGeneration = PerfectGeneration;
 	return true;
 }
 
-void UCDefenseComponent::EndCounterRushTransition()
+AActor* UCDefenseComponent::GetReservedCounterRushTarget(uint32 InActionRequestSerial) const
 {
+	if (InActionRequestSerial == 0 || !bCounterTransition || ReservedCounterRequestSerial != InActionRequestSerial) return nullptr;
+
+	return GetCounterRushTarget();
+}
+
+void UCDefenseComponent::EndCounterRushTransition(uint32 InActionRequestSerial)
+{
+	if (InActionRequestSerial == 0 || ReservedCounterRequestSerial != InActionRequestSerial) return;
+
 	const bool bStoppedReservedReaction = ReservedPerfectGeneration != 0 && PerfectGeneration == 0;
 	bCounterTransition = false;
 	ReservedCounterSerial = 0;
+	ReservedCounterRequestSerial = 0;
 	ReservedPerfectGeneration = 0;
 	// A failed handoff after stopping the reaction must not leave a reusable ticket.
 	// A failed attempt originating in legacy completion grace retains its original expiry.
@@ -317,9 +337,17 @@ bool UCDefenseComponent::SetCounterOpportunityWindow(bool bOpen, uint64 InGenera
 	return true;
 }
 
-bool UCDefenseComponent::ConsumeCounterRush(uint64 InSerial)
+bool UCDefenseComponent::ConsumeCounterRush(uint64 InSerial, uint32 InActionRequestSerial, uint64 InActionGeneration, int32 InMontageInstanceId)
 {
-	if (InSerial == 0 || InSerial != GetCounterRushSerial()) return false;
+	if (InSerial == 0 || InSerial != ReservedCounterSerial || !GetReservedCounterRushTarget(InActionRequestSerial)) return false;
+	if (InActionGeneration == 0 || InMontageInstanceId == INDEX_NONE || !IsValid(ActionComp_Injected)) return false;
+	if (!ActionComp_Injected->IsActiveActionType(EActionType::CounterRush)
+		|| ActionComp_Injected->GetActiveActionRequestSerial() != InActionRequestSerial
+		|| ActionComp_Injected->GetActiveActionGeneration() != InActionGeneration) return false;
+
+	const UCAction* executor = ActionComp_Injected->GetActiveActionExecutor();
+	if (!IsValid(executor) || !executor->IsActive() || executor->GetActiveMontageInstanceId() != InMontageInstanceId) return false;
+
 	ClearCounterRush();
 	return true;
 }
@@ -334,6 +362,7 @@ void UCDefenseComponent::ClearCounterRush()
 	CounterExpiresAt = 0.;
 	bCounterTransition = false;
 	ReservedCounterSerial = 0;
+	ReservedCounterRequestSerial = 0;
 	ReservedPerfectGeneration = 0;
 	bCounterOpportunityOpen = false;
 }

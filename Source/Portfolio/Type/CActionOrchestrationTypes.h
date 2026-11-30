@@ -70,8 +70,10 @@ enum class ECombatActionIntent : uint8
 	ComboAttack,
 	Guard,
 	Dodge,
+	CounterRush,
+	CounterAttack = 9,
 
-	Max,
+	Max = 5,
 };
 
 UENUM(BlueprintType)

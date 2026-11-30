@@ -2,7 +2,10 @@
 #include "Notify/CCombatNotifyOwnership.h"
 #include "Component/CActionComponent.h"
 #include "Component/CReactionComponent.h"
-#include "Component/CReactionFeedbackComponent.h"
+#include "Action/CAction_CounterRush.h"
+#include "Reaction/CReaction_PerfectDodge.h"
+
+#include "Animation/ActiveMontageInstanceScope.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "GameFramework/Character.h"
 
@@ -18,21 +21,27 @@ void UCAnimNotify_WeaponGlow::Notify(USkeletalMeshComponent* MeshComp, UAnimSequ
 	Super::Notify(MeshComp, Animation, EventReference);
 	auto* owner = MeshComp ? Cast<ACharacter>(MeshComp->GetOwner()) : nullptr;
 	if (!owner || owner->GetMesh() != MeshComp) return;
-	auto* feedback = owner->FindComponentByClass<UCReactionFeedbackComponent>();
-	if (!feedback) return;
-	uint64 generation = 0;
+	const auto* context = EventReference.GetContextData<UE::Anim::FAnimNotifyMontageInstanceContext>();
+	if (!context) return;
+
+	const bool bStart = Cue == EWeaponGlowCue::Start;
 	if (bCounterRush)
 	{
 		const auto* action = owner->FindComponentByClass<UCActionComponent>();
 		if (!action || !action->IsActiveActionType(EActionType::CounterRush) || !CCombatNotifyOwnership::AllowsAction(action, EventReference)) return;
-		generation = action->GetActiveActionGeneration();
+
+		if (auto* executor = Cast<UCAction_CounterRush>(action->GetActiveActionExecutor()))
+		{
+			executor->ApplyWeaponGlowNotify(bStart, context->MontageInstanceID, PeakWeight, FadeIn, FadeOut, SafetyTimeout);
+		}
+		return;
 	}
-	else
+
+	const auto* reaction = owner->FindComponentByClass<UCReactionComponent>();
+	if (!reaction || !reaction->IsActiveReactionType(EReactionType::PerfectDodge) || !CCombatNotifyOwnership::AllowsReaction(reaction, EventReference)) return;
+
+	if (auto* executor = Cast<UCReaction_PerfectDodge>(reaction->GetActiveReactionExecutor()))
 	{
-		const auto* reaction = owner->FindComponentByClass<UCReactionComponent>();
-		if (!reaction || !reaction->IsActiveReactionType(EReactionType::PerfectDodge) || !CCombatNotifyOwnership::AllowsReaction(reaction, EventReference)) return;
-		generation = reaction->GetActiveReactionGeneration();
+		executor->ApplyWeaponGlowNotify(bStart, context->MontageInstanceID, PeakWeight, FadeIn, FadeOut, SafetyTimeout);
 	}
-	if (Cue == EWeaponGlowCue::Start) feedback->StartWeaponGlow(bCounterRush, generation, PeakWeight, FadeIn, FadeOut, SafetyTimeout);
-	else feedback->EndWeaponGlow(bCounterRush, generation, FadeOut);
 }

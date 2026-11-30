@@ -1,9 +1,11 @@
 #if WITH_DEV_AUTOMATION_TESTS
 #include "Misc/AutomationTest.h"
+#include "Misc/PackageName.h"
 #include "Tests/CActionFacingProbe.h"
 #include "Tests/CMontageNotifyProbe.h"
 #include "Action/CAction_Dodge.h"
 #include "Action/CAction_CounterRush.h"
+#include "Action/CAction_CounterAttack.h"
 #include "Reaction/CReaction_PerfectDodge.h"
 #include "Notify/CAnimNotify_PerfectDodgePresentation.h"
 #include "Notify/CAnimNotify_WeaponGlow.h"
@@ -424,6 +426,7 @@ bool FPerfectDodgeLifecycleTest::RunTest(const FString& Parameters)
 	rush->InitializeReferences(f.References);
 	FActionExecutionResult rushResult = f.MakeStart();
 	rushResult.ResolvedContext.ActionDataKey.ActionType = EActionType::CounterRush;
+	rushResult.ResolvedContext.ActionRequestSerial = 17;
 	rushResult.ResolvedContext.ActionExecutor = rush;
 	rushResult.ResolvedContext.ActionData.ActionDataKey = rushResult.ResolvedContext.ActionDataKey;
 	rushResult.ResolvedContext.ActionData.ActionExecutorKey = rush->GetClass();
@@ -503,6 +506,7 @@ bool FWeaponGlowOwnershipTest::RunTest(const FString& Parameters)
 	rush->InitializeReferences(f.References);
 	FActionExecutionResult result = f.MakeStart();
 	result.ResolvedContext.ActionDataKey.ActionType = EActionType::CounterRush;
+	result.ResolvedContext.ActionRequestSerial = 17;
 	result.ResolvedContext.ActionExecutor = rush;
 	result.ResolvedContext.ActionData.ActionDataKey = result.ResolvedContext.ActionDataKey;
 	result.ResolvedContext.ActionData.ActionExecutorKey = rush->GetClass();
@@ -659,19 +663,61 @@ bool FDodgeAuthoredPlaybackTest::RunTest(const FString& Parameters)
 	TestNotNull(TEXT("Authored completion grants opportunity"), f.Defense->GetCounterRushTarget());
 	f.Player->GetMesh()->SetSkeletalMesh(stellar);
 	f.Player->GetMesh()->InitAnim(true);
+	auto* orchestrator = f.References.ActionOrchestratorComponent;
+	orchestrator->InitializeReferences(f.References);
+	Field<EWeaponType>(f.References.WeaponComponent, TEXT("CurrentWeaponType")) = EWeaponType::Sword;
 	UCAction_CounterRush* rush = NewObject<UCAction_CounterRush>(f.Actions);
 	rush->InitializeReferences(f.References);
-	FActionExecutionResult rushResult = f.MakeStart();
-	rushResult.ResolvedContext.ActionDataKey.ActionType = EActionType::CounterRush;
-	rushResult.ResolvedContext.ActionExecutor = rush;
-	rushResult.ResolvedContext.ActionData.ActionDataKey = rushResult.ResolvedContext.ActionDataKey;
-	rushResult.ResolvedContext.ActionData.ActionExecutorKey = rush->GetClass();
-	rushResult.ResolvedContext.ActionData.Montage = rushMontage;
-	TestTrue(TEXT("Authored Stellar rush starts"), f.Actions->ApplyActionDecision(rushResult));
-	anim = CastChecked<UCMontageProbeAnimInstance>(f.Player->GetMesh()->GetAnimInstance());
-	for (int32 tick = 0; tick < 60; ++tick) anim->AdvanceWeightedProbe(1.f / 30.f);
-	TestFalse(TEXT("Authored rush complete notify exits action"), f.Actions->IsActive());
-	TestEqual(TEXT("Authored rush consumes opportunity"), f.Defense->GetCounterRushSerial(), uint64(0));
+	FActionData rushData;
+	rushData.ActionDataKey.ActionType = EActionType::CounterRush;
+	rushData.ActionDataKey.ActionIndex = 0;
+	rushData.ActionExecutorKey = rush->GetClass();
+	rushData.Montage = rushMontage;
+	Field<TMap<FActionDataKey, FActionData>>(f.Actions, TEXT("ActionDataMap")).Add(rushData.ActionDataKey, rushData);
+	Field<TMap<UClass*, UCAction*>>(f.Actions, TEXT("ActionExecutorMap")).Add(rush->GetClass(), rush);
+
+	EActionRequestRejectReason reason;
+	TestFalse(TEXT("Attack input does not select the reserved rush"), orchestrator->QueryCombatActionAvailability(ECombatActionIntent::ComboAttack, reason));
+	TestTrue(TEXT("HUD query reports the dedicated rush available"), orchestrator->QueryCombatActionAvailability(ECombatActionIntent::CounterRush, reason));
+	f.Attacker->SetActorLocation(f.Player->GetActorLocation() + FVector(25., 0., 0.));
+	const FActionRequestResult rushResult = f.Player->HandleCombatAction(ECombatActionIntent::CounterRush);
+	TestTrue(FString::Printf(TEXT("Dedicated input starts authored Stellar rush (rejection: %s)"), *UEnum::GetValueAsString(rushResult.RejectReason)), rushResult.IsAccepted());
+	TestTrue(TEXT("Input owns a numbered request"), rushResult.ActionRequestSerial != 0);
+	TestFalse(TEXT("HUD query removes the spent opportunity"), orchestrator->QueryCombatActionAvailability(ECombatActionIntent::CounterRush, reason));
+	if (!rushResult.IsAccepted()) return false;
+
+	auto* followup = NewObject<UCAction_CounterAttack>(f.Actions);
+	followup->InitializeReferences(f.References);
+	FActionData followupData = rushData;
+	followupData.ActionDataKey.ActionType = EActionType::CounterAttack;
+	followupData.ActionExecutorKey = UCAction_CounterAttack::StaticClass();
+	const TCHAR* authoredPath = TEXT("/Game/04_Montage/Counter/M_CounterAttack_Combo_Stellar_Celeste04");
+	if (FPackageName::DoesPackageExist(authoredPath))
+	{
+		followupData.Montage = LoadObject<UAnimMontage>(nullptr, authoredPath);
+		if (!TestNotNull(TEXT("Installed followup montage"), followupData.Montage)) return false;
+		AddInfo(TEXT("Exercised the installed Stellar followup montage."));
+	}
+	else
+	{
+		followupData.Montage = DuplicateObject<UAnimMontage>(rushMontage, GetTransientPackage());
+		followupData.Montage->Notifies.Reset();
+		followupData.Montage->RefreshCacheData();
+	}
+	Field<TMap<FActionDataKey, FActionData>>(f.Actions, TEXT("ActionDataMap")).Add(followupData.ActionDataKey, followupData);
+	Field<TMap<UClass*, UCAction*>>(f.Actions, TEXT("ActionExecutorMap")).Add(followup->GetClass(), followup);
+	Field<int32>(f.Player, TEXT("CounterAttackBurstCost")) = 600;
+	Field<int32>(f.Player, TEXT("CurrentBurstGauge")) = 599;
+	TestEqual(TEXT("Second R is unavailable before first strike closes"), f.Player->GetReadyCounterAttackSerial(), uint64(0));
+	f.Actions->HandleActionCollisionWindowEnd();
+	TestTrue(TEXT("First R exposes its own followup"), f.Player->GetReadyCounterAttackSerial() != 0);
+	TestFalse(TEXT("Second R rejects insufficient BU"), f.Player->HandleCombatAction(ECombatActionIntent::CounterAttack).IsAccepted());
+	TestEqual(TEXT("Rejected second R does not spend BU"), f.Player->GetCurrentBurstGauge(), 599);
+	Field<int32>(f.Player, TEXT("CurrentBurstGauge")) = 600;
+	TestTrue(TEXT("Second R starts with sufficient BU"), f.Player->HandleCombatAction(ECombatActionIntent::CounterAttack).IsAccepted());
+	TestEqual(TEXT("Second R spends exactly 600 BU"), f.Player->GetCurrentBurstGauge(), 0);
+	TestFalse(TEXT("Spent followup cannot be replayed"), f.Player->HandleCombatAction(ECombatActionIntent::CounterAttack).IsAccepted());
+	TestEqual(TEXT("First R consumes the perfect dodge opportunity"), f.Defense->GetCounterRushSerial(), uint64(0));
 	return true;
 }
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FPerfectVignetteEnvelopeTest, "Portfolio.Combat.Presentation.VignetteLifetime",
@@ -923,6 +969,7 @@ bool FCounterRushPlayerDeathTest::RunTest(const FString& Parameters)
 		rush->InitializeReferences(f.References);
 		auto request = f.MakeStart();
 		request.ResolvedContext.ActionDataKey.ActionType = EActionType::CounterRush;
+		request.ResolvedContext.ActionRequestSerial = 17;
 		request.ResolvedContext.ActionExecutor = rush;
 		request.ResolvedContext.ActionData.ActionDataKey = request.ResolvedContext.ActionDataKey;
 		request.ResolvedContext.ActionData.ActionExecutorKey = rush->GetClass();
@@ -999,6 +1046,7 @@ bool FCounterRushMovementTest::RunTest(const FString& Parameters)
 		rush->InitializeReferences(f.References);
 		auto request = f.MakeStart();
 		request.ResolvedContext.ActionDataKey.ActionType = EActionType::CounterRush;
+		request.ResolvedContext.ActionRequestSerial = 17;
 		request.ResolvedContext.ActionExecutor = rush;
 		request.ResolvedContext.ActionData.ActionDataKey = request.ResolvedContext.ActionDataKey;
 		request.ResolvedContext.ActionData.ActionExecutorKey = rush->GetClass();
@@ -1026,7 +1074,7 @@ bool FCounterOpportunityOwnershipTest::RunTest(const FString& Parameters)
 {
 	using namespace CombatDodgeTest;
 	for (const bool authored : { false, true })
-	for (const bool consume : { false, true })
+	for (const bool bCheckUnownedConsumer : { false, true })
 	{
 		FFixture f;
 		auto& tuning = Field<FDefenseDodgeTuning>(f.Defense, TEXT("DodgeTuning"));
@@ -1066,16 +1114,21 @@ bool FCounterOpportunityOwnershipTest::RunTest(const FString& Parameters)
 		}
 		const uint64 serial = f.Defense->GetCounterRushSerial();
 		TestTrue(TEXT("Opportunity exists"), serial != 0);
-		TestTrue(TEXT("Reserve before interruption"), f.Defense->BeginCounterRushTransition());
-		TestFalse(TEXT("Nested reservation rejected"), f.Defense->BeginCounterRushTransition());
+		const uint32 requestSerial = 17;
+		TestFalse(TEXT("Unnumbered reservation rejected"), f.Defense->BeginCounterRushTransition(0));
+		TestTrue(TEXT("Reserve before interruption"), f.Defense->BeginCounterRushTransition(requestSerial));
+		TestFalse(TEXT("Nested reservation rejected"), f.Defense->BeginCounterRushTransition(requestSerial + 1));
 		reaction->Stop(EReactionStopReason::Interrupted);
 		TestEqual(TEXT("Zero grace preserves authorized handoff"), f.Defense->GetCounterRushSerial(), serial);
-		if (consume)
+		TestNotNull(TEXT("Matching request sees reserved target"), f.Defense->GetReservedCounterRushTarget(requestSerial));
+		TestNull(TEXT("Other request cannot see reserved target"), f.Defense->GetReservedCounterRushTarget(requestSerial + 1));
+		f.Defense->EndCounterRushTransition(requestSerial + 1);
+		TestNotNull(TEXT("Other request cannot clear reservation"), f.Defense->GetReservedCounterRushTarget(requestSerial));
+		if (bCheckUnownedConsumer)
 		{
-			TestTrue(TEXT("Reserved opportunity consumed"), f.Defense->ConsumeCounterRush(serial));
-			TestFalse(TEXT("Cannot consume twice"), f.Defense->ConsumeCounterRush(serial));
+			TestFalse(TEXT("No active rush cannot consume"), f.Defense->ConsumeCounterRush(serial, requestSerial, generation, instance));
 		}
-		f.Defense->EndCounterRushTransition();
+		f.Defense->EndCounterRushTransition(requestSerial);
 		TestNull(TEXT("Nothing leaks after transaction"), f.Defense->GetCounterRushTarget());
 		TestFalse(TEXT("Expired owner cannot reopen"), f.Defense->SetCounterOpportunityWindow(true, generation, instance));
 	}
