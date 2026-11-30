@@ -20,6 +20,9 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Presentation")
 	TArray<TObjectPtr<class UNiagaraSystem>> NiagaraSystems;
 
+	UPROPERTY(EditAnywhere, Category = "Presentation")
+	bool bLetParticlesFinishOnWindowEnd = false;
+
 	// Opt-in: existing trails continue following the weapon mesh origin.
 	UPROPERTY(EditAnywhere, Category = "Attachment")
 	bool bAttachToSocket = false;
@@ -42,6 +45,10 @@ public:
 	// World-space width in cm, not automatically multiplied by mesh scale.
 	UPROPERTY(EditAnywhere, Category = "Ribbon", meta = (EditCondition = "bOverrideRibbonWidth", ClampMin = "0.01"))
 	float RibbonWidth = 35.f;
+
+	// Supplies world positions from TrailStart and TrailEnd to Niagara's blade endpoints.
+	UPROPERTY(EditAnywhere, Category = "Ribbon")
+	bool bDriveBladeEndpoints = false;
 };
 
 UCLASS(BlueprintType)

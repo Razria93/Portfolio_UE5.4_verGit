@@ -353,7 +353,8 @@ void UCMovementComponent::SetActionFacingLocked(bool InbLocked)
 
 // Facing
 
-bool UCMovementComponent::TryFaceTarget(const FVector& InTargetLocation, const float InMaxDistance, const float InMaxAngle, const TCHAR** OutReason)
+bool UCMovementComponent::TryFaceTarget(const FVector& InTargetLocation, const float InMaxDistance, const float InMaxAngle,
+	const TCHAR** OutReason, const float InTrackingDeltaSeconds)
 {
 	const auto reject = [OutReason](const TCHAR* Reason) { if (OutReason) *OutReason = Reason; return false; };
 	if (!IsValid(OwnerCharacter_Injected) || OwnerCharacter_Injected->IsActorBeingDestroyed()) return reject(TEXT("OwnerUnavailable"));
@@ -371,9 +372,14 @@ bool UCMovementComponent::TryFaceTarget(const FVector& InTargetLocation, const f
 	if (!direction.Normalize()) return reject(TEXT("ZeroDirection"));
 
 	const FRotator current = OwnerCharacter_Injected->GetActorRotation();
-	const float yaw = direction.Rotation().Yaw;
+	float yaw = direction.Rotation().Yaw;
 
 	if (FMath::Abs(FMath::FindDeltaAngleDegrees(current.Yaw, yaw)) > InMaxAngle) return reject(TEXT("OutOfAngle"));
+	if (InTrackingDeltaSeconds > 0.f)
+	{
+		const float yawStep = CharacterMovementComp_Injected->GetDeltaRotation(InTrackingDeltaSeconds).Yaw;
+		yaw = FMath::FixedTurn(current.Yaw, yaw, yawStep);
+	}
 
 	const bool applied = OwnerCharacter_Injected->SetActorRotation(FRotator(current.Pitch, yaw, current.Roll));
 	if (OutReason) *OutReason = applied ? TEXT("None") : TEXT("RotationRejected");

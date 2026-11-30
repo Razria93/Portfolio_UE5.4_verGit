@@ -151,7 +151,8 @@ public:
 
 public:
 	// Facing
-	bool TryFaceTarget(const FVector& InTargetLocation, float InMaxDistance, float InMaxAngle, const TCHAR** OutReason = nullptr);
+	bool TryFaceTarget(const FVector& InTargetLocation, float InMaxDistance, float InMaxAngle,
+		const TCHAR** OutReason = nullptr, float InTrackingDeltaSeconds = 0.f);
 
 private:
 	// Component Reference Validation

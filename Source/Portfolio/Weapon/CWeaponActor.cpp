@@ -491,7 +491,7 @@ bool ACWeaponActor::HandleTrailFeedback(const FActionFeedbackRequest& InActionFe
 	const bool bEnable = InActionFeedbackRequest.ActionFeedbackTiming == EActionFeedbackTiming::TriggerWindowBegin;
 	for (UWeaponTrailComponent* trailComponent : *trailComponents)
 	{
-		SetTrailComponentActive(trailComponent, bEnable);
+		SetTrailComponentActive(trailComponent, bEnable, definition->bLetParticlesFinishOnWindowEnd);
 	}
 
 	return true;
@@ -810,7 +810,8 @@ const TArray<TObjectPtr<UWeaponTrailComponent>>* ACWeaponActor::FindTrailCompone
 	return TrailComponents_Cached.Find(InTriggerKey);
 }
 
-void ACWeaponActor::SetTrailComponentActive(UWeaponTrailComponent* InTrailComponent, bool bEnable)
+void ACWeaponActor::SetTrailComponentActive(UWeaponTrailComponent* InTrailComponent, bool bEnable,
+	bool bLetParticlesFinish)
 {
 	if (!IsValid(InTrailComponent)) return;
 
@@ -828,5 +829,8 @@ void ACWeaponActor::SetTrailComponentActive(UWeaponTrailComponent* InTrailCompon
 	}
 
 	InTrailComponent->Deactivate();
-	InTrailComponent->SetVisibility(false);
+	if (!bLetParticlesFinish)
+	{
+		InTrailComponent->SetVisibility(false);
+	}
 }

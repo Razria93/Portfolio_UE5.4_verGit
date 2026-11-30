@@ -443,6 +443,19 @@ bool UCActionOrchestratorComponent::ResolveCombatActionCandidate(const FCombatAc
 		break;
 	}
 
+	case ECombatActionIntent::Slash:
+	{
+		if (InIncomingRequest.IntentEvent != EActionIntentEvent::Started)
+		{
+			OutRejectReason = EActionRequestRejectReason::InvalidRequest;
+			return false;
+		}
+
+		incomingCandidate.ActionDataKey.ActionType = EActionType::Slash;
+		incomingCandidate.ActionDataKey.ActionIndex = CActionIndexConstants::FirstActionIndex;
+		break;
+	}
+
 	case ECombatActionIntent::Triplet:
 	{
 		if (InIncomingRequest.IntentEvent != EActionIntentEvent::Started)

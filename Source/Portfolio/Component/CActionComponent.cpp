@@ -1,4 +1,7 @@
 #include "Component/CActionComponent.h"
+#include "Notify/CCombatNotifyOwnership.h"
+#include "Animation/AnimMontage.h"
+#include "Animation/AnimInstance.h"
 #include "Component/CReactionFeedbackComponent.h"
 
 #include "ProjectGlobal.h"
@@ -562,6 +565,23 @@ void UCActionComponent::HandleActionFeedbackWindowEnd(FName InTriggerKey)
 	activeExecutor->HandleNotifyFeedback(EActionFeedbackTiming::TriggerWindowEnd, InTriggerKey);
 }
 
+void UCActionComponent::HandleActionFacingTracking(const FAnimNotifyEventReference& InEventReference, float InFrameDeltaTime, float InMaxTrackingAngle)
+{
+	if (!IsActive() || ActiveActionGeneration == 0) return;
+	if (!FMath::IsFinite(InFrameDeltaTime) || InFrameDeltaTime <= 0.f) return;
+
+	const FAnimNotifyEvent* event = InEventReference.GetNotify();
+	const FAnimMontageInstance* instance = ResolveOwnedActionMontageInstance(InEventReference);
+	if (!event || !instance) return;
+
+	const float position = instance->GetPosition();
+	if (!FMath::IsFinite(position) || position < event->GetTriggerTime() || position >= event->GetEndTriggerTime()) return;
+
+	AActor* target = ResolveActionFacingTarget();
+	const float maxAngle = InMaxTrackingAngle > 0.f ? InMaxTrackingAngle : ActiveActionData.StartFacingMaxAngle;
+	ApplyActionFacing(ActiveActionGeneration, target, TEXT("TrackingWindow"), maxAngle, InFrameDeltaTime);
+}
+
 void UCActionComponent::HandleActionCollisionWindowBegin(FName InCollisionName)
 {
 	if (!IsValid(WeaponComp_Injected))
@@ -1116,34 +1136,66 @@ void UCActionComponent::ApplyPendingStartFacing()
 
 	ClearPendingStartFacing(true);
 	if (generation == 0) return;
-	const auto skip = [this, generation, target](const TCHAR* Reason)
+	if (!IsActive() || generation != ActiveActionGeneration)
 	{
-		FActionFacingDebug::Record(this, generation, target, TEXT("Skipped"), Reason);
-	};
+		FActionFacingDebug::Record(this, generation, target, TEXT("Skipped"), TEXT("ExecutionChanged"));
+		return;
+	}
 
-	if (!IsActive() || generation != ActiveActionGeneration) { skip(TEXT("ExecutionChanged")); return; }
+	ApplyActionFacing(generation, target, TEXT("Start"), ActiveActionData.StartFacingMaxAngle);
+}
+
+const FAnimMontageInstance* UCActionComponent::ResolveOwnedActionMontageInstance(
+	const FAnimNotifyEventReference& InEventReference, bool bInAllowBlendOut) const
+{
+	const UCAction* executor = GetActiveActionExecutor();
+	if (!IsValid(executor) || !executor->IsActive()) return nullptr;
+
+	const int32 instanceId = executor->GetActiveMontageInstanceId();
+	if (!CCombatNotifyOwnership::MatchesMontageInstance(InEventReference, instanceId)) return nullptr;
+
+	const USkeletalMeshComponent* mesh = IsValid(OwnerCharacter_Injected) ? OwnerCharacter_Injected->GetMesh() : nullptr;
+	UAnimInstance* anim = IsValid(mesh) ? mesh->GetAnimInstance() : nullptr;
+	const FAnimMontageInstance* instance = IsValid(anim) ? anim->GetMontageInstanceForID(instanceId) : nullptr;
+	return instance && instance->IsPlaying() && (bInAllowBlendOut || !instance->IsStopped()) ? instance : nullptr;
+}
+
+AActor* UCActionComponent::ResolveActionFacingTarget() const
+{
+	if (const auto* counter = Cast<UCAction_CounterAttack>(GetActiveActionExecutor()))
+		return counter->GetFacingTarget();
+	return IsValid(CombatTargetComp_Injected) ? CombatTargetComp_Injected->GetCombatTargetActor() : nullptr;
+}
+
+void UCActionComponent::ApplyActionFacing(uint64 InGeneration, AActor* InTarget, const TCHAR* InTrigger, float InMaxAngle, float InTrackingDeltaSeconds)
+{
+	const auto skip = [this, InGeneration, InTarget, InTrigger, InMaxAngle](const TCHAR* Reason)
+	{
+		FActionFacingDebug::Record(this, InGeneration, InTarget, TEXT("Skipped"), Reason, nullptr, nullptr, InTrigger, InMaxAngle);
+	};
 	if (!IsValid(ActiveActionExecutor) || !ActiveActionExecutor->IsActive()) { skip(TEXT("ExecutorInactive")); return; }
 
 	if (!IsValid(HealthComp_Injected) || !HealthComp_Injected->IsAlive()) { skip(TEXT("HealthUnavailable")); return; }
 	if (!IsValid(StateComp_Injected) || StateComp_Injected->GetCurrentExecutionState() != EExecutionState::Action) { skip(TEXT("NotInActionState")); return; }
 	if (!IsValid(MovementComp_Injected)) { skip(TEXT("MovementUnavailable")); return; }
 
-	if (!IsValid(target) || target->IsActorBeingDestroyed() || target == OwnerCharacter_Injected) { skip(TEXT("TargetUnavailable")); return; }
-	const auto* counter = Cast<UCAction_CounterAttack>(GetActiveActionExecutor());
-	if (IsValid(counter) ? counter->GetFacingTarget() != target : (!IsValid(CombatTargetComp_Injected) || CombatTargetComp_Injected->GetCombatTargetActor() != target)) { skip(TEXT("TargetChanged")); return; }
+	if (!IsValid(InTarget) || InTarget->IsActorBeingDestroyed() || InTarget == OwnerCharacter_Injected) { skip(TEXT("TargetUnavailable")); return; }
+	if (ResolveActionFacingTarget() != InTarget) { skip(TEXT("TargetChanged")); return; }
 	// AI target identity can survive as memory after sight loss. Never read that
 	// actor's live location for an attack correction without current sight.
 	if (const ACAIController* aiController = Cast<ACAIController>(OwnerCharacter_Injected->GetController());
-		aiController && !aiController->HasCurrentSightOf(target)) { skip(TEXT("TargetNotCurrentlySensed")); return; }
+		aiController && !aiController->HasCurrentSightOf(InTarget)) { skip(TEXT("TargetNotCurrentlySensed")); return; }
 
-	const UCHealthComponent* targetHealth = target->FindComponentByClass<UCHealthComponent>();
+	const UCHealthComponent* targetHealth = InTarget->FindComponentByClass<UCHealthComponent>();
 	if (IsValid(targetHealth) && !targetHealth->IsAlive()) { skip(TEXT("TargetDead")); return; }
 
 	const FVector origin = GetOwner()->GetActorLocation();
 	const float beforeYaw = GetOwner()->GetActorRotation().Yaw;
 	const TCHAR* reason = TEXT("None");
-	const bool applied = MovementComp_Injected->TryFaceTarget(target->GetActorLocation(), ActiveActionData.StartFacingMaxDistance, ActiveActionData.StartFacingMaxAngle, &reason);
-	FActionFacingDebug::Record(this, generation, target, applied ? TEXT("Applied") : TEXT("Skipped"), reason, &origin, &beforeYaw);
+	const bool applied = MovementComp_Injected->TryFaceTarget(InTarget->GetActorLocation(),
+		ActiveActionData.StartFacingMaxDistance, InMaxAngle, &reason, InTrackingDeltaSeconds);
+	FActionFacingDebug::Record(this, InGeneration, InTarget, applied ? TEXT("Applied") : TEXT("Skipped"), reason,
+		&origin, &beforeYaw, InTrigger, InMaxAngle);
 }
 
 void UCActionComponent::ClearPendingStartFacing(bool bConsumed)

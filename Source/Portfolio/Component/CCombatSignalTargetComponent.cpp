@@ -233,6 +233,12 @@ float UCCombatSignalTargetComponent::HandleDefaultDamageEvent(float DamageAmount
 		return 0.f;
 	}
 
+	if (combatSignalTargetContext.DefenseOutcome == EDamageDefenseOutcome::None
+		&& combatSignalTargetContext.bShouldCommitDamage && IsValid(HitFeedbackComp_Injected))
+	{
+		HitFeedbackComp_Injected->CaptureOutgoingContactOverrides(combatSignalTargetPayload);
+	}
+
 	// Apply: commit accepted results to target-side state.
 	CommitCombatSignalTarget(combatSignalTargetContext);
 	ResolveDamageReactionOutcome(combatSignalTargetContext);
@@ -885,7 +891,7 @@ void UCCombatSignalTargetComponent::DispatchAcceptedCombatResult(const FCombatSi
 	}
 	OnCombatSignalTargetReactionResolved.Broadcast(InCombatSignalTargetPacket, reactionResult);
 
-	if (IsValid(HitFeedbackComp_Injected) && InCombatSignalTargetPacket.Result.bShouldCommitDamage)
+	if (IsValid(HitFeedbackComp_Injected))
 	{
 		HitFeedbackComp_Injected->PlayHitFeedback(InCombatSignalTargetPacket);
 	}
