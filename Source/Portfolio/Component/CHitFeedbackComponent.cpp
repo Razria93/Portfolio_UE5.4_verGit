@@ -4,6 +4,8 @@
 
 #include "ProjectGlobal.h"
 
+#include "Action/CGroundDashPresentation.h"
+
 #include "Core/Debug/FCombatFeedbackDebug.h"
 #include "Core/Profiling/CCombatFeedbackProfiling.h"
 #include "System/Combat/CWorldSubsystem_CombatFeedback.h"
@@ -65,7 +67,15 @@ void UCHitFeedbackComponent::PlayHitFeedback(const FCombatSignalTargetPacket& In
 		return;
 	}
 
-	PlayHitVFX(InCombatSignalTargetPacket);
+	const FCombatSignalTargetPayload& payload = InCombatSignalTargetPacket.Payload;
+	const bool bRushContact = IsValid(payload.SourceActor) && payload.DamageSpecKey.ActionType == EActionType::GroundDash
+		&& InCombatSignalTargetPacket.Result.DefenseOutcome == EDamageDefenseOutcome::None
+		&& InCombatSignalTargetPacket.Result.HasAppliedDamage();
+	ACGroundDashPresentation* rush = bRushContact ? ACGroundDashPresentation::Find(*payload.SourceActor) : nullptr;
+	if (!rush || !rush->TryPlayImpact(InCombatSignalTargetPacket))
+	{
+		PlayHitVFX(InCombatSignalTargetPacket);
+	}
 	PlayHitSFX(InCombatSignalTargetPacket);
 	PlayCameraShake(InCombatSignalTargetPacket);
 }

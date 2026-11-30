@@ -69,4 +69,10 @@ public:
 
 	static void RecordMovementGaitAppliedForAudit(const AActor* InOwnerActor, const UObject* InComponent, EMovementGait InGait, float InSpeed);
 	static void RecordMovementGaitRejectedForAudit(const AActor* InOwnerActor, const UObject* InComponent, EMovementGait InGait, const TCHAR* InReason);
+
+	// Ground Dash Audit
+	static void RecordGroundDashRejectedForAudit(const AActor* InOwner, uint32 InSerial, const TCHAR* InReason, double InRemaining);
+	static void RecordGroundDashStartedForAudit(const AActor* InOwner, uint32 InSerial, const AActor* InTarget, const FVector2D& InAxis,
+		const FVector& InDirection, float InDistance, float InDuration, float InCooldown);
+	static void RecordGroundDashEndedForAudit(const AActor* InOwner, uint32 InSerial, const TCHAR* InReason, const FVector& InOrigin);
 };

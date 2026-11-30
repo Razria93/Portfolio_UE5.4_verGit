@@ -642,7 +642,7 @@ bool ACPlayer::CanUseCounterAttackTarget(const AActor* InTarget) const
 		&& FVector::DistSquared2D(GetActorLocation(), InTarget->GetActorLocation()) <= FMath::Square(CounterAttackMaxDistance);
 }
 
-FActionRequestResult ACPlayer::HandleCombatAction(ECombatActionIntent InCombatActionIntent, EActionIntentEvent InIntentEvent)
+FActionRequestResult ACPlayer::HandleCombatAction(ECombatActionIntent InCombatActionIntent, EActionIntentEvent InIntentEvent, const FVector2D& InGroundDashAxis)
 {
 	if (!IsValid(ActionOrchestratorComponent)) return FActionRequestResult();
 
@@ -650,6 +650,7 @@ FActionRequestResult ACPlayer::HandleCombatAction(ECombatActionIntent InCombatAc
 	request.IntentSource = EActionIntentSource::PlayerInput;
 	request.IntentType = InCombatActionIntent;
 	request.IntentEvent = InIntentEvent;
+	request.GroundDashAxis = InGroundDashAxis;
 	request.ActionRequestSerial = AllocateCombatActionRequestSerial();
 
 	return ActionOrchestratorComponent->RequestCombatAction(request);

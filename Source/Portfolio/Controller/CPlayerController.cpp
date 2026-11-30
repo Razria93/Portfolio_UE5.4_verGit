@@ -157,6 +157,7 @@ void ACPlayerController::OnUnPossess()
 
 	CachedMovementRotationMode = EMovementRotationMode::None;
 	bWalkInputHeld = false;
+	bGroundDashInputPending = false;
 	bSprintInputHeld = false;
 
 	Super::OnUnPossess();
@@ -209,6 +210,7 @@ void ACPlayerController::SetupInputComponent()
 	InputComponent->BindAction("Guard", EInputEvent::IE_Released, this, &ACPlayerController::ReleaseGuard);
 	InputComponent->BindAction("Dodge", EInputEvent::IE_Pressed, this, &ACPlayerController::PressDodge);
 	InputComponent->BindAction("Counter", EInputEvent::IE_Pressed, this, &ACPlayerController::PressCounter);
+	InputComponent->BindAction("GroundDash", EInputEvent::IE_Pressed, this, &ACPlayerController::PressGroundDash);
 	InputComponent->BindAction("Execution", EInputEvent::IE_Pressed, this, &ACPlayerController::PressExecution);
 
 	InputComponent->BindAction("TargetLock", EInputEvent::IE_Pressed, this, &ACPlayerController::PressTargetLock);
@@ -248,12 +250,23 @@ void ACPlayerController::InputMoveRight(float InAxisValue)
 
 void ACPlayerController::FlushMoveInput()
 {
-	if (CachedMoveAxis2D.IsNearlyZero()) return;
+	const bool bGroundDashRequested = bGroundDashInputPending;
+	bGroundDashInputPending = false;
+	if (!bGroundDashRequested && CachedMoveAxis2D.IsNearlyZero()) return;
 
 	ACPlayer* player = ResolveControlledPlayer(this);
 	if (!IsValid(player)) return;
 
-	FActionRequestResult result = player->HandleMove(CachedMoveAxis2D);
+	if (bGroundDashRequested)
+	{
+		player->HandleCombatAction(ECombatActionIntent::GroundDash, EActionIntentEvent::Started, CachedMoveAxis2D);
+		if (GetPawn() != player) return;
+	}
+
+	if (!CachedMoveAxis2D.IsNearlyZero())
+	{
+		player->HandleMove(CachedMoveAxis2D);
+	}
 }
 
 // ===== Locomotion Input Dispatch =====
@@ -381,6 +394,12 @@ void ACPlayerController::PressCounter()
 	{
 		player->HandleCombatAction(ECombatActionIntent::CounterAttack);
 	}
+}
+
+void ACPlayerController::PressGroundDash()
+{
+	// Dispatch after this frame's axis bindings have been processed.
+	bGroundDashInputPending = true;
 }
 
 void ACPlayerController::PressExecution()

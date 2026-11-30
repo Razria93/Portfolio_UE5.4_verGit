@@ -3,6 +3,8 @@
 
 #include "ProjectGlobal.h"
 
+#include "Action/CGroundDashPresentation.h"
+
 #include "Core/Debug/FCombatFeedbackDebug.h"
 #include "Core/Profiling/CCombatFeedbackProfiling.h"
 #include "Type/CReactionFeedbackTypes.h"
@@ -13,6 +15,7 @@
 #include "NiagaraComponent.h"
 #include "Sound/SoundBase.h"
 #include "Camera/CameraComponent.h"
+#include "Materials/MaterialInterface.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Component/CHealthComponent.h"
 #include "Component/CDefenseComponent.h"
@@ -53,6 +56,8 @@ void UCReactionFeedbackComponent::InitializeReferences(const FCharacterComponent
 	OwnerCharacter_Injected = InReferences.OwnerCharacter;
 
 	ValidateRequiredComponentReferences();
+
+	if (RushFocusMaterial) RushFocusMaterial->EnsureIsComplete();
 }
 
 bool UCReactionFeedbackComponent::ValidateRequiredComponentReferences() const
@@ -379,6 +384,8 @@ void UCReactionFeedbackComponent::BeginRushPresentation(uint64 InSerial)
 	RestoreRushPresentation();
 	if (!InSerial || !IsValid(OwnerCharacter_Injected)) return;
 	RushPresentationSerial = InSerial;
+	if (OwnerCharacter_Injected->IsLocallyControlled() && IsValid(RushFocusMaterial))
+		RushFocusCamera = OwnerCharacter_Injected->FindComponentByClass<UCameraComponent>();
 	RushLastRealTime = FPlatformTime::Seconds();
 	if (OwnerCharacter_Injected->IsLocallyControlled() && FMath::IsFinite(RushFOVOffset) && RushFOVOffset > 0.f
 		&& FMath::IsFinite(RushFOVBlendIn) && RushFOVBlendIn > 0.f
@@ -401,6 +408,7 @@ void UCReactionFeedbackComponent::EndRushPresentation(uint64 InSerial)
 	RushMotionWeight = 0.f;
 	bRushPresentationReleased = true;
 	RushReleasedAt = FPlatformTime::Seconds();
+	ACGroundDashPresentation::ReleaseFocus(RushFocusCamera.Get(), RushFocusInstance);
 	if (IsValid(RushVFXComponent))
 	{
 		RushVFXComponent->Deactivate();
@@ -447,6 +455,11 @@ void UCReactionFeedbackComponent::TickRushPresentation(double InNow)
 	const float blend = FMath::IsFinite(configuredBlend) ? configuredBlend : .12f;
 	RushFOVWeight = FMath::FInterpConstantTo(RushFOVWeight, RushMotionWeight, elapsed, 1.f / FMath::Max(.001f, blend));
 	const float smooth = RushFOVWeight * RushFOVWeight * (3.f - 2.f * RushFOVWeight);
+	if (RushFocusCamera.IsValid() || RushFocusInstance)
+	{
+		ACGroundDashPresentation::UpdatePreparedFocus(RushFocusCamera.Get(), RushFocusMaterial,
+			RushFocusInstance, moving ? FMath::Clamp(RushFocusStrength, 0.f, 1.f) * smooth : 0.f);
+	}
 	const float offset = FMath::IsFinite(RushFOVOffset) ? FMath::Clamp(RushFOVOffset, 0.f, 20.f) : 0.f;
 	RushLastFOV = FMath::Clamp(RushBaseFOV + offset * smooth, 5.f, 170.f);
 	if (RushCamera.IsValid()) RushCamera->SetFieldOfView(RushLastFOV);
@@ -463,6 +476,8 @@ void UCReactionFeedbackComponent::RestoreRushPresentation()
 		RushCamera->SetFieldOfView(RushBaseFOV);
 	RushCamera.Reset();
 	RushPresentationSerial = 0;
+	ACGroundDashPresentation::ReleaseFocus(RushFocusCamera.Get(), RushFocusInstance);
+	RushFocusCamera.Reset();
 	RushMotionWeight = RushFOVWeight = 0.f;
 	bRushPresentationReleased = false;
 }

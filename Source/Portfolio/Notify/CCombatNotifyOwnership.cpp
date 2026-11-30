@@ -15,7 +15,8 @@ bool CCombatNotifyOwnership::AllowsAction(const UCActionComponent* InComponent, 
 {
 	if (!IsValid(InComponent)) return false;
 	const EActionType type = InComponent->GetActiveActionType();
-	if (type != EActionType::Dodge && type != EActionType::CounterRush && type != EActionType::CounterAttack) return true;
+	if (type != EActionType::Dodge && type != EActionType::CounterRush && type != EActionType::CounterAttack
+		&& !(type == EActionType::GroundDash && InComponent->DoesGroundDashTargetCombatTarget())) return true;
 	const UCAction* executor = InComponent->GetActiveActionExecutor();
 	return IsValid(executor) && executor->IsActive()
 		&& MatchesMontageInstance(InReference, executor->GetActiveMontageInstanceId());

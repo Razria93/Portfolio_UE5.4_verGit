@@ -35,6 +35,7 @@ private:
 
 	// Cached input
 	FVector2D CachedMoveAxis2D = FVector2D::ZeroVector;
+	bool bGroundDashInputPending = false;
 	bool bWalkInputHeld = false;
 	bool bSprintInputHeld = false;
 	EMovementRotationMode CachedMovementRotationMode = EMovementRotationMode::None;
@@ -97,6 +98,7 @@ protected:
 	void ReleaseGuard();
 	void PressDodge();
 	void PressCounter();
+	void PressGroundDash();
 	void PressExecution();
 
 protected:
