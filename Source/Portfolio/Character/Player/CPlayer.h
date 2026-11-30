@@ -260,7 +260,8 @@ public:
 	bool TryCommitCounterAttack(uint64 InOpportunitySerial, uint32 InActionRequestSerial);
 	void EndCounterAttackTransition(uint32 InActionRequestSerial);
 
-	FActionRequestResult HandleCombatAction(ECombatActionIntent InCombatActionIntent, EActionIntentEvent InIntentEvent = EActionIntentEvent::Started);
+	FActionRequestResult HandleCombatAction(ECombatActionIntent InCombatActionIntent, EActionIntentEvent InIntentEvent = EActionIntentEvent::Started,
+		const FVector2D& InGroundDashAxis = FVector2D::ZeroVector);
 	bool HandleCombatExecution();
 
 private:

@@ -33,8 +33,24 @@ private:
 	UPROPERTY(EditAnywhere, Category = "Action|CounterRush")
 	FCounterRushTuning CounterRushTuning;
 
+	UPROPERTY(EditAnywhere, Category = "Action|GroundDash", meta = (ClampMin = "1.0", Units = "cm"))
+	float GroundDashDistance = 270.f;
+
+	UPROPERTY(EditAnywhere, Category = "Action|GroundDash", meta = (ClampMin = "0.01", Units = "s"))
+	float GroundDashDuration = .22f;
+
+	UPROPERTY(EditAnywhere, Category = "Action|GroundDash", meta = (ClampMin = "0.0", Units = "s"))
+	float GroundDashCooldown = 2.f;
+
+	UPROPERTY(EditAnywhere, Category = "Action|GroundDash")
+	bool bGroundDashTargetsCombatTarget = false;
+
 public:
 	const FCounterRushTuning& GetCounterRushTuning() const { return CounterRushTuning; }
+	float GetGroundDashDistance() const { return GroundDashDistance; }
+	float GetGroundDashDuration() const { return GroundDashDuration; }
+	float GetGroundDashCooldown() const { return GroundDashCooldown; }
+	bool DoesGroundDashTargetCombatTarget() const { return bGroundDashTargetsCombatTarget; }
 
 private:
 	// Runtime Map
@@ -54,6 +70,9 @@ private:
 
 	UPROPERTY(Transient)
 	uint32 ActiveActionRequestSerial = 0;
+
+	UPROPERTY(Transient)
+	FVector2D ActiveGroundDashAxis = FVector2D::ZeroVector;
 
 	UPROPERTY(Transient)
 	FActionData ActiveActionData = FActionData();
@@ -148,6 +167,7 @@ public:
 	EActionType GetActiveActionType() const;
 	int32 GetActiveActionIndex() const;
 	uint32 GetActiveActionRequestSerial() const;
+	const FVector2D& GetActiveGroundDashAxis() const { return ActiveGroundDashAxis; }
 	uint64 GetActiveActionGeneration() const { return ActiveActionGeneration; }
 	uint32 GetActiveWeaponActionPoseScopeHandle() const;
 	bool GetActiveActionData(FActionData& OutData) const;

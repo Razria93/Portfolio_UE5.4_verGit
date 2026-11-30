@@ -71,6 +71,7 @@ enum class ECombatActionIntent : uint8
 	Guard,
 	Dodge,
 	CounterRush,
+	GroundDash = 6,
 	CounterAttack = 9,
 
 	Max = 5,
@@ -182,6 +183,9 @@ public:
 	UPROPERTY(Transient)
 	uint32 ActionRequestSerial = 0;
 
+	UPROPERTY(Transient)
+	FVector2D GroundDashAxis = FVector2D::ZeroVector;
+
 public:
 	bool IsValidMinimal() const
 	{
@@ -273,6 +277,9 @@ public:
 
 	UPROPERTY(Transient)
 	int32 AIComboOpeningIndex = INDEX_NONE;
+
+	UPROPERTY(Transient)
+	FVector2D GroundDashAxis = FVector2D::ZeroVector;
 
 public:
 	FString ToDebugString() const

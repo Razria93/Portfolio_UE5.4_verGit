@@ -79,6 +79,9 @@ public:
 	UPROPERTY(Transient)
 	class UCAction* ActionExecutor = nullptr;
 
+	UPROPERTY(Transient)
+	FVector2D GroundDashAxis = FVector2D::ZeroVector;
+
 public:
 	bool IsValidMinimal() const;
 };

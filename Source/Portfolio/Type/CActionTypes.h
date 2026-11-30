@@ -24,6 +24,7 @@ enum class EActionType : uint8
 	All,
 
 	CounterRush = 10,
+	GroundDash = 11,
 	Slash = 12,
 	Triplet = 13,
 	CounterAttack = 14,

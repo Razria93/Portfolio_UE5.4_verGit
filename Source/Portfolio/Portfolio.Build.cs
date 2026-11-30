@@ -27,6 +27,7 @@ public class Portfolio : ModuleRules
             "NavigationSystem",
             "Slate",
             "SlateCore",
+            "ProceduralMeshComponent",
         });
 
         // Uncomment if you are using Slate UI

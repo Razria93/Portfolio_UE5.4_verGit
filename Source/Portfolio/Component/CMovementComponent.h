@@ -45,6 +45,9 @@ private:
 	UPROPERTY(Transient)
 	EMovementRotationMode CurrentMovementRotationMode = EMovementRotationMode::OrientToMovement;
 
+	UPROPERTY(Transient)
+	bool bActionFacingLocked = false;
+
 private:
 	// Gameplay Movement Gate
 	UPROPERTY(Transient)
@@ -100,7 +103,10 @@ protected:
 public:
 	// Query: Locomotion State
 	FORCEINLINE EMovementGait GetCurrentMovementGait() const { return CurrentMovementGait; }
-	FORCEINLINE EMovementRotationMode GetCurrentMovementRotationMode() const { return CurrentMovementRotationMode; }
+	FORCEINLINE EMovementRotationMode GetCurrentMovementRotationMode() const
+	{
+		return bActionFacingLocked ? EMovementRotationMode::FixedFacing : CurrentMovementRotationMode;
+	}
 
 	FORCEINLINE bool IsFalling() const { return bIsFalling; }
 	FORCEINLINE float GetCurrentSpeed() const { return CurrentSpeed; }
@@ -129,6 +135,7 @@ public:
 public:
 	// Movement Input Handling
 	void HandleMoveInput(const FVector2D& InAxis2D);
+	FVector ResolveWorldMoveInput(const FVector2D& InAxis2D) const;
 	void HandleWalkInput();
 	void HandleRunInput();
 	void HandleSprintInput();
@@ -140,6 +147,7 @@ public:
 	void ApplyMovementGaitOverride(EMovementGait InGait);
 	void ClearMovementGaitOverride();
 	void SetMovementRotationMode(EMovementRotationMode InRotationMode);
+	void SetActionFacingLocked(bool InbLocked);
 
 public:
 	// Facing

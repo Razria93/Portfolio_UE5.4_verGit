@@ -195,6 +195,7 @@ void UCActionComponent::ResetActiveActionRuntimeState()
 	ActiveActionType = EActionType::None;
 	ActiveActionIndex = INDEX_NONE;
 	ActiveActionRequestSerial = 0;
+	ActiveGroundDashAxis = FVector2D::ZeroVector;
 	ActiveActionData = FActionData();
 	ActiveActionExecutor = nullptr;
 }
@@ -753,6 +754,7 @@ FCharacterComponentReferences UCActionComponent::BuildActionExecutorReferences()
 	references.DefenseComponent = DefenseComp_Injected;
 	references.ExecutionCollaborationComponent = ExecutionCollaborationComp_Injected;
 	references.MovementComponent = MovementComp_Injected;
+	references.CombatTargetComponent = CombatTargetComp_Injected;
 
 	return references;
 }
@@ -1069,6 +1071,7 @@ uint64 UCActionComponent::SetActiveActionContext(const FActionExecutionContext& 
 	ActiveActionExecutor = InContext.ActionExecutor;
 
 	ActiveActionRequestSerial = InContext.ActionRequestSerial;
+	ActiveGroundDashAxis = InContext.GroundDashAxis;
 
 	if (OnActionTypeChanged.IsBound())
 	{
@@ -1096,6 +1099,7 @@ void UCActionComponent::ClearActiveActionContext()
 	ActiveActionExecutor = nullptr;
 
 	ActiveActionRequestSerial = 0;
+	ActiveGroundDashAxis = FVector2D::ZeroVector;
 
 	if (OnActionTypeChanged.IsBound())
 	{

@@ -443,6 +443,20 @@ bool UCActionOrchestratorComponent::ResolveCombatActionCandidate(const FCombatAc
 		break;
 	}
 
+	case ECombatActionIntent::GroundDash:
+	{
+		if (InIncomingRequest.IntentEvent != EActionIntentEvent::Started || InIncomingRequest.GroundDashAxis.ContainsNaN())
+		{
+			OutRejectReason = EActionRequestRejectReason::InvalidRequest;
+			return false;
+		}
+
+		incomingCandidate.ActionDataKey.ActionType = EActionType::GroundDash;
+		incomingCandidate.ActionDataKey.ActionIndex = CActionIndexConstants::FirstActionIndex;
+		incomingCandidate.GroundDashAxis = InIncomingRequest.GroundDashAxis;
+		break;
+	}
+
 	case ECombatActionIntent::Dodge:
 	{
 		incomingCandidate.ActionDataKey.ActionType = EActionType::Dodge;
@@ -606,6 +620,7 @@ bool UCActionOrchestratorComponent::ResolveActionContext(const FActionCandidate&
 	OutIncomingContext.ActionRequestSerial = InIncomingCandidate.ActionRequestSerial;
 	OutIncomingContext.ActionData = incomingActionData;
 	OutIncomingContext.ActionExecutor = incomingActionExecutor;
+	OutIncomingContext.GroundDashAxis = InIncomingCandidate.GroundDashAxis;
 
 	return true;
 }

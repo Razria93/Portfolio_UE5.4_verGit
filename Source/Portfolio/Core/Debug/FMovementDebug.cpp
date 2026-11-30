@@ -52,6 +52,12 @@ namespace
 		0,
 		TEXT("Print movement gate, gait, and RuntimeLOD diagnostic hook logs. 0: disabled, 1: enabled."),
 		ECVF_Default);
+
+	TAutoConsoleVariable<int32> CVarGroundDashAudit(
+		TEXT("Portfolio.Debug.GroundDashAudit"),
+		0,
+		TEXT("Print ground dash direction, cooldown, and displacement. 0: disabled, 1: enabled."),
+		ECVF_Default);
 #endif
 
 	// ===== World Debug Layout =====
@@ -336,4 +342,35 @@ void FMovementDebug::RecordMovementGaitRejectedForAudit(const AActor* InOwnerAct
 		*GetNameSafe(InOwnerActor),
 		*GetNameSafe(InComponent),
 		*UEnum::GetValueAsString(InGait)));
+}
+
+// Ground Dash Audit
+
+void FMovementDebug::RecordGroundDashRejectedForAudit(const AActor* InOwner, uint32 InSerial, const TCHAR* InReason, double InRemaining)
+{
+#if !UE_BUILD_SHIPPING
+	if (InSerial == 0 || CVarGroundDashAudit.GetValueOnGameThread() == 0) return;
+	FLog::Log(FString::Printf(TEXT("[GroundDash|Rejected] Owner=%s | Serial=%u | Reason=%s | Remaining=%.3f"),
+		*GetNameSafe(InOwner), InSerial, InReason, InRemaining));
+#endif
+}
+
+void FMovementDebug::RecordGroundDashStartedForAudit(const AActor* InOwner, uint32 InSerial, const AActor* InTarget, const FVector2D& InAxis,
+	const FVector& InDirection, float InDistance, float InDuration, float InCooldown)
+{
+#if !UE_BUILD_SHIPPING
+	if (CVarGroundDashAudit.GetValueOnGameThread() == 0) return;
+	FLog::Log(FString::Printf(TEXT("[GroundDash|Start] Owner=%s | Serial=%u | Target=%s | Axis=(%.3f, %.3f) | Direction=%s | Planned=%.1f | Duration=%.3f | Cooldown=%.3f"),
+		*GetNameSafe(InOwner), InSerial, *GetNameSafe(InTarget), InAxis.X, InAxis.Y, *InDirection.ToCompactString(), InDistance, InDuration, InCooldown));
+#endif
+}
+
+void FMovementDebug::RecordGroundDashEndedForAudit(const AActor* InOwner, uint32 InSerial, const TCHAR* InReason, const FVector& InOrigin)
+{
+#if !UE_BUILD_SHIPPING
+	if (CVarGroundDashAudit.GetValueOnGameThread() == 0 || !IsValid(InOwner)) return;
+	const FVector delta = InOwner->GetActorLocation() - InOrigin;
+	FLog::Log(FString::Printf(TEXT("[GroundDash|End] Owner=%s | Serial=%u | Reason=%s | ActualXY=%.1f | Delta=%s"),
+		*GetNameSafe(InOwner), InSerial, InReason, delta.Size2D(), *delta.ToCompactString()));
+#endif
 }

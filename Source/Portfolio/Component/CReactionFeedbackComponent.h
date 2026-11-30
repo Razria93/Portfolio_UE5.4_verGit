@@ -84,6 +84,10 @@ private:
 	UPROPERTY(EditAnywhere, Category = "ReactionFeedback|CounterRush", meta = (ClampMin = "0.001", Units = "s"))
 	float RushFOVBlendOut = .12f;
 	UPROPERTY(EditAnywhere, Category = "ReactionFeedback|CounterRush")
+	TObjectPtr<class UMaterialInterface> RushFocusMaterial;
+	UPROPERTY(EditAnywhere, Category = "ReactionFeedback|CounterRush", meta = (ClampMin = "0", ClampMax = "1"))
+	float RushFocusStrength = .28f;
+	UPROPERTY(EditAnywhere, Category = "ReactionFeedback|CounterRush")
 	class UNiagaraSystem* RushMovementVFX = nullptr;
 	UPROPERTY(EditAnywhere, Category = "ReactionFeedback|CounterRush")
 	FVector RushVFXOffset = FVector::ZeroVector;
@@ -98,6 +102,9 @@ private:
 	bool bRushVFXEmitting = false;
 	double RushReleasedAt = 0.;
 	TWeakObjectPtr<class UCameraComponent> RushCamera;
+	UPROPERTY(VisibleInstanceOnly, Transient, Category = "ReactionFeedback|CounterRush")
+	TObjectPtr<class UMaterialInstanceDynamic> RushFocusInstance;
+	TWeakObjectPtr<class UCameraComponent> RushFocusCamera;
 	uint64 RushPresentationSerial = 0;
 	float RushBaseFOV = 0.f;
 	float RushLastFOV = 0.f;
