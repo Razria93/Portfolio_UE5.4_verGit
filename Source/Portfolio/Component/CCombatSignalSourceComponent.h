@@ -9,6 +9,8 @@
 #include "Type/CCombatSignalSourceTypes.h"
 #include "CCombatSignalSourceComponent.generated.h"
 
+DECLARE_MULTICAST_DELEGATE_ThreeParams(FCombatSourceDamageCommitted, const FDamageSpecKey&, uint64, uint64);
+
 UCLASS(ClassGroup = (Custom), meta = (BlueprintSpawnableComponent))
 class PORTFOLIO_API UCCombatSignalSourceComponent : public UActorComponent
 {
@@ -28,6 +30,9 @@ private:
 private:
 	UPROPERTY(Transient)
 	class ACharacter* OwnerCharacter_Injected = nullptr;
+
+public:
+	FCombatSourceDamageCommitted OnDamageCommitted;
 
 public:
 	// Component Reference

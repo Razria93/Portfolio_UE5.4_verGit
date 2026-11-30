@@ -3,6 +3,7 @@
 #include "Misc/PackageName.h"
 #include "Tests/CActionFacingProbe.h"
 #include "Tests/CMontageNotifyProbe.h"
+#include "Action/CAction_BetaAttack.h"
 #include "Action/CAction_Dodge.h"
 #include "Action/CAction_CounterRush.h"
 #include "Action/CAction_CounterAttack.h"
@@ -161,6 +162,42 @@ namespace CombatDodgeTest
 			return damage;
 		}
 	};
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBetaEnergyCommitTest, "Portfolio.Combat.Resources.BetaEnergyCommit",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FBetaEnergyCommitTest::RunTest(const FString&)
+{
+	using namespace CombatDodgeTest;
+	FFixture f;
+	if (!TestNotNull(TEXT("Compatible fixture montage"), f.Montage)) return false;
+
+	UCAction_BetaAttack* attack = NewObject<UCAction_BetaAttack>(f.Actions);
+	attack->InitializeReferences(f.References);
+	Field<EWeaponType>(f.References.WeaponComponent, TEXT("CurrentWeaponType")) = EWeaponType::Sword;
+	Field<int32>(f.Player, TEXT("MaxBetaEnergy")) = 1200;
+	Field<int32>(f.Player, TEXT("TripletBetaEnergyCost")) = 400;
+	Field<int32>(f.Player, TEXT("CurrentBetaEnergy")) = 399;
+
+	FActionExecutionResult request = f.MakeStart();
+	auto& context = request.ResolvedContext;
+	context.ActionDataKey.ActionType = EActionType::Triplet;
+	context.ActionData.ActionDataKey = context.ActionDataKey;
+	context.ActionData.ActionExecutorKey = attack->GetClass();
+	context.ActionExecutor = attack;
+	context.ActionRequestSerial = 1;
+
+	TestFalse(TEXT("Insufficient BE rejects start"), f.Actions->ApplyActionDecision(request));
+	TestFalse(TEXT("Rejected action leaves no active execution"), f.Actions->IsActive());
+	TestEqual(TEXT("Failed start preserves BE"), f.Player->GetCurrentBetaEnergy(), 399);
+
+	Field<int32>(f.Player, TEXT("CurrentBetaEnergy")) = 400;
+	context.ActionRequestSerial = 2;
+	TestTrue(TEXT("Funded action starts"), f.Actions->ApplyActionDecision(request));
+	TestEqual(TEXT("Start spends one configured cost"), f.Player->GetCurrentBetaEnergy(), 0);
+	f.Actions->CancelActiveActionForSystem();
+	TestEqual(TEXT("Ending the execution spends no additional BE"), f.Player->GetCurrentBetaEnergy(), 0);
+	return true;
 }
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDodgeWindowBoundsTest, "Portfolio.Combat.Dodge.WindowBounds",

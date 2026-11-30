@@ -107,6 +107,7 @@ public:
 	FORCEINLINE bool HasGuardOverlay() const { return bIsGuardingPose || bCanGuard || bCanParry; }
 	FORCEINLINE bool HasGuardRuntimeState() const { return !bCanStartGuard || bWantsGuarding || HasGuardOverlay(); }
 	FORCEINLINE float GetGuardDamageTakenMultiplier() const { return GuardTuning.GuardDamageTakenMultiplier; }
+	float GetGuardShieldDamageTakenMultiplier() const { return GuardTuning.GuardShieldDamageTakenMultiplier; }
 
 	// Guard Event Entry
 	void HandleGuardInputPressed();

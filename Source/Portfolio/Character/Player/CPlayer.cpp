@@ -129,7 +129,12 @@ void ACPlayer::BeginPlay()
 {
 	Super::BeginPlay();
 
-	if (MaxBurstGauge > 0 && IsValid(CombatSignalTargetComponent))
+	if (MaxBetaEnergy > 0 && IsValid(CombatSignalSourceComponent))
+	{
+		CombatSignalSourceComponent->OnDamageCommitted.AddUObject(this, &ACPlayer::HandleOutgoingDamageCommitted);
+	}
+
+	if ((MaxBurstGauge > 0 || BetaEnergyPerPerfectParry > 0) && IsValid(CombatSignalTargetComponent))
 		CombatSignalTargetComponent->OnCombatSignalTargetAccepted.AddUObject(this, &ACPlayer::HandleIncomingCombatResult);
 	if (MaxBurstGauge >= CounterAttackBurstCost && CounterAttackBurstCost > 0 && IsValid(ReactionComponent))
 		ReactionComponent->OnReactionExecutionLifecycleEvent.AddUObject(this, &ACPlayer::HandleCounterAttackReactionLifecycle);
@@ -143,6 +148,7 @@ void ACPlayer::BeginPlay()
 
 void ACPlayer::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
+	if (IsValid(CombatSignalSourceComponent)) CombatSignalSourceComponent->OnDamageCommitted.RemoveAll(this);
 	if (IsValid(CombatSignalTargetComponent)) CombatSignalTargetComponent->OnCombatSignalTargetAccepted.RemoveAll(this);
 	if (IsValid(ReactionComponent)) ReactionComponent->OnReactionExecutionLifecycleEvent.RemoveAll(this);
 	ClearCounterAttackReservation();
@@ -243,11 +249,45 @@ void ACPlayer::ApplyCharacterSetup()
 	}
 }
 
+// Beta Energy
+
+void ACPlayer::HandleOutgoingDamageCommitted(const FDamageSpecKey& InDamageSpecKey, uint64 InResultSerial, uint64 InActionGeneration)
+{
+	if (InDamageSpecKey.ActionType != EActionType::ComboAttack) return;
+
+	int32 amount = BetaEnergyPerBasicHit;
+	if (BetaEnergyPerComboFinisher > 0)
+	{
+		if (InActionGeneration == 0 || InActionGeneration <= LastBetaEnergyComboGeneration) return;
+
+		LastBetaEnergyComboGeneration = InActionGeneration;
+		if (InDamageSpecKey.ActionIndex == 3) amount = BetaEnergyPerComboFinisher;
+	}
+
+	GrantBetaEnergy(amount, InResultSerial, TEXT("Gain"));
+}
+
+void ACPlayer::GrantBetaEnergy(int32 InAmount, uint64 InResultSerial, const TCHAR* InEvent)
+{
+	if (InAmount <= 0 || CurrentBetaEnergy >= MaxBetaEnergy || !IsValid(HealthComponent) || !HealthComponent->IsAlive()) return;
+
+	const int32 previous = CurrentBetaEnergy;
+	CurrentBetaEnergy += FMath::Min(InAmount, MaxBetaEnergy - CurrentBetaEnergy);
+	FCombatSignalDebug::RecordBetaEnergyForAudit(this, InEvent, previous, CurrentBetaEnergy, InResultSerial);
+	OnBetaEnergyValuesChanged.Broadcast();
+}
+
 // Burst Gauge
 
 void ACPlayer::HandleIncomingCombatResult(const FCombatSignalTargetPacket& InPacket)
 {
 	if (!InPacket.Result.bAccepted || InPacket.Context.TargetActor != this || InPacket.ResultSerial == 0) return;
+
+	if (InPacket.Result.DefenseOutcome == EDamageDefenseOutcome::Parry)
+	{
+		GrantBetaEnergy(BetaEnergyPerPerfectParry, InPacket.ResultSerial, TEXT("ParryGain"));
+		return;
+	}
 
 	if (InPacket.Result.DefenseOutcome != EDamageDefenseOutcome::PerfectDodge
 		|| MaxBurstGauge <= 0 || BurstGaugePerPerfectDodge <= 0
@@ -499,6 +539,36 @@ FActionRequestResult ACPlayer::HandleEquipmentAction(EEquipmentActionIntent InEq
 	request.IntentEvent = EActionIntentEvent::Started;
 
 	return ActionOrchestratorComponent->RequestEquipmentAction(request);
+}
+
+int32 ACPlayer::GetBetaEnergyCost(EActionType InActionType) const
+{
+	switch (InActionType)
+	{
+	case EActionType::Slash: return SlashBetaEnergyCost;
+	case EActionType::Triplet: return TripletBetaEnergyCost;
+	case EActionType::Shockwave: return ShockwaveBetaEnergyCost;
+	case EActionType::ShieldBreaker: return ShieldBreakerBetaEnergyCost;
+	default: return 0;
+	}
+}
+
+bool ACPlayer::CanSpendBetaEnergy(EActionType InActionType) const
+{
+	const int32 cost = GetBetaEnergyCost(InActionType);
+	return cost > 0 && CurrentBetaEnergy >= cost
+		&& IsValid(HealthComponent) && HealthComponent->IsAlive();
+}
+
+bool ACPlayer::TrySpendBetaEnergy(EActionType InActionType, uint32 InActionRequestSerial)
+{
+	if (!CanSpendBetaEnergy(InActionType)) return false;
+
+	const int32 previous = CurrentBetaEnergy;
+	CurrentBetaEnergy -= GetBetaEnergyCost(InActionType);
+	FCombatSignalDebug::RecordBetaEnergyForAudit(this, TEXT("Spend"), previous, CurrentBetaEnergy, InActionRequestSerial, InActionType);
+	OnBetaEnergyValuesChanged.Broadcast();
+	return true;
 }
 
 // Counter Attack Opportunity

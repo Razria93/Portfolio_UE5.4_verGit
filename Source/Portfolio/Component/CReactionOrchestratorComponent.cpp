@@ -231,6 +231,7 @@ EReactionType UCReactionOrchestratorComponent::ResolveDamageReactionType(const E
 	switch (InOutcome)
 	{
 	case EDamageReactionOutcome::Hit: return EReactionType::Hit;
+	case EDamageReactionOutcome::Stagger: return EReactionType::Stagger;
 	case EDamageReactionOutcome::BlockHit: return EReactionType::BlockHit;
 	case EDamageReactionOutcome::Parry: return EReactionType::Parry;
 	case EDamageReactionOutcome::PerfectDodge: return EReactionType::PerfectDodge;

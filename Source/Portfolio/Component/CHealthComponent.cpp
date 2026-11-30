@@ -1,6 +1,7 @@
 #include "Component/CHealthComponent.h"
 #include "ProjectGlobal.h"
 
+#include "Engine/World.h"
 #include "GameFramework/Character.h"
 #include "Misc/ScopeExit.h"
 
@@ -8,6 +9,8 @@
 
 UCHealthComponent::UCHealthComponent()
 {
+	PrimaryComponentTick.bCanEverTick = true;
+	PrimaryComponentTick.bStartWithTickEnabled = false;
 }
 
 // Component Reference
@@ -37,14 +40,46 @@ bool UCHealthComponent::ValidateRequiredComponentReferences() const
 	return bValid;
 }
 
+void UCHealthComponent::TickComponent(float InDeltaTime, ELevelTick InTickType, FActorComponentTickFunction* InTickFunction)
+{
+	Super::TickComponent(InDeltaTime, InTickType, InTickFunction);
+
+	const UWorld* world = GetWorld();
+	if (!IsValid(world) || !IsAlive() || CurrentShield >= MaxShield || ShieldRecoveryPerSecond <= 0.f)
+	{
+		SetComponentTickEnabled(false);
+		return;
+	}
+
+	const double now = world->GetTimeSeconds();
+	if (now <= LastShieldRecoveryTime) return;
+
+	const float previousShield = CurrentShield;
+	CurrentShield = FMath::Min(MaxShield, CurrentShield + static_cast<float>(now - LastShieldRecoveryTime) * ShieldRecoveryPerSecond);
+	LastShieldRecoveryTime = now;
+	if (CurrentShield >= MaxShield) SetComponentTickEnabled(false);
+	if (CurrentShield != previousShield) OnHealthValuesChanged.Broadcast();
+}
+
 // State Transition
 
 void UCHealthComponent::InitializeHealth(float InInitMaxHP, float InInitCurrentHP, EMaxHPUpdatePolicy InUpdatePolicy)
 {
 	const float oldCurrent = CurrentHP;
 	const float oldMax = MaxHP;
+	const float oldShield = CurrentShield;
+	const float oldMaxShield = MaxShield;
 
-	ON_SCOPE_EXIT { if (oldCurrent != CurrentHP || oldMax != MaxHP) OnHealthValuesChanged.Broadcast(); };
+	ON_SCOPE_EXIT
+	{
+		if (oldCurrent != CurrentHP || oldMax != MaxHP || oldShield != CurrentShield || oldMaxShield != MaxShield)
+			OnHealthValuesChanged.Broadcast();
+	};
+
+	MaxShield = FMath::IsFinite(InitMaxShield) ? FMath::Max(0.f, InitMaxShield) : 0.f;
+	CurrentShield = MaxShield;
+	LastShieldRecoveryTime = 0.;
+	SetComponentTickEnabled(false);
 
 	if (InInitMaxHP <= 0.f)
 	{
@@ -125,28 +160,19 @@ bool UCHealthComponent::TryUpdateMaxHP(float InNewMaxHP, EMaxHPUpdatePolicy InUp
 
 float UCHealthComponent::TakeDamage(float InTakeDamageAmount)
 {
-	const float oldCurrent = CurrentHP;
+	return CommitCombatDamage(InTakeDamageAmount, false).CommittedDamage;
+}
 
-	ON_SCOPE_EXIT { if (oldCurrent != CurrentHP) OnHealthValuesChanged.Broadcast(); };
+FHealthDamageCommit UCHealthComponent::CommitCombatDamage(float InDamage, bool bInUseShield)
+{
+	const float damage = FMath::IsFinite(InDamage) ? FMath::Max(0.f, InDamage) : 0.f;
+	const float absorbed = bInUseShield ? FMath::Min(CurrentShield, damage) : 0.f;
+	return CommitDamage(damage - absorbed, absorbed, bInUseShield);
+}
 
-	if (!IsAlive()) return 0.f;
-	if (MaxHP <= 0.f) return 0.f;
-	if (InTakeDamageAmount <= 0.f) return 0.f;
-
-	float clampedDamage = FMath::Max(0.f, InTakeDamageAmount);
-
-	float oldHP = CurrentHP;
-	float newHP = FMath::Clamp(CurrentHP - clampedDamage, 0.f, MaxHP);
-	float takenDamage = oldHP - newHP;
-
-	if (takenDamage <= 0.f) return 0.f;
-
-	PreviousHP = oldHP;
-	CurrentHP = newHP;
-
-	UpdateDeadState();
-
-	return takenDamage;
+FHealthDamageCommit UCHealthComponent::CommitSeparatedCombatDamage(float InHPDamage, float InShieldDamage)
+{
+	return CommitDamage(InHPDamage, InShieldDamage, false);
 }
 
 float UCHealthComponent::TakeHeal(float InTakeHealAmount)
@@ -193,6 +219,64 @@ bool UCHealthComponent::CanKill() const
 	return IsAlive();
 }
 
+float UCHealthComponent::GetShieldHPDamageMultiplier() const
+{
+	if (!UsesSegmentedShield() || MaxShield <= 0.f || CurrentShield <= 0.f
+		|| !FMath::IsFinite(HPDamageReductionPerShieldSegment)) return 1.f;
+
+	const int32 segments = FMath::Clamp(FMath::CeilToInt(CurrentShield / MaxShield * ShieldSegmentCount), 1, ShieldSegmentCount);
+	return 1.f - FMath::Clamp(segments * HPDamageReductionPerShieldSegment, 0.f, 1.f);
+}
+
+FHealthDamageCommit UCHealthComponent::CommitDamage(float InHPDamage, float InShieldDamage, bool bInApplyShieldBreakBonus)
+{
+	FHealthDamageCommit result;
+	result.HealthAfter = CurrentHP;
+	result.DeadStateAfter = DeadState;
+	result.Shield.Before = CurrentShield;
+	result.Shield.After = CurrentShield;
+
+	if (!IsAlive() || MaxHP <= 0.f) return result;
+
+	if (FMath::IsFinite(InShieldDamage))
+	{
+		result.Shield.Absorbed = FMath::Clamp(InShieldDamage, 0.f, CurrentShield);
+		result.Shield.After = CurrentShield - result.Shield.Absorbed;
+	}
+	const float hpDamage = FMath::IsFinite(InHPDamage) ? FMath::Clamp(InHPDamage, 0.f, CurrentHP) : 0.f;
+	if (bInApplyShieldBreakBonus && result.Shield.IsBroken() && FMath::IsFinite(ShieldBreakBonusDamage))
+	{
+		result.Shield.AppliedBonus = FMath::Clamp(ShieldBreakBonusDamage, 0.f, CurrentHP - hpDamage);
+	}
+
+	result.HealthAfter = FMath::Clamp(CurrentHP - (hpDamage + result.Shield.AppliedBonus), 0.f, MaxHP);
+	result.CommittedDamage = CurrentHP - result.HealthAfter;
+	if (result.CommittedDamage <= 0.f && result.Shield.Absorbed <= 0.f) return result;
+
+	result.DeadStateAfter = result.HealthAfter > 0.f ? EDeadState::Alive : EDeadState::Dead;
+	CurrentShield = result.Shield.After;
+	if (result.CommittedDamage > 0.f)
+	{
+		PreviousHP = CurrentHP;
+		CurrentHP = result.HealthAfter;
+	}
+	ScheduleShieldRecovery();
+	UpdateDeadState();
+	OnHealthValuesChanged.Broadcast();
+	return result;
+}
+
+void UCHealthComponent::ScheduleShieldRecovery()
+{
+	const UWorld* world = GetWorld();
+	if (!IsValid(world) || !UsesSegmentedShield() || CurrentHP <= 0.f || CurrentShield >= MaxShield
+		|| !FMath::IsFinite(ShieldRecoveryDelay) || !FMath::IsFinite(ShieldRecoveryPerSecond)
+		|| ShieldRecoveryPerSecond <= 0.f) return;
+
+	LastShieldRecoveryTime = world->GetTimeSeconds() + FMath::Max(0.f, ShieldRecoveryDelay);
+	SetComponentTickEnabled(true);
+}
+
 void UCHealthComponent::UpdateDeadState()
 {
 	bool bDeadFlag = (CurrentHP <= 0.f);
@@ -209,6 +293,7 @@ void UCHealthComponent::ChangeDeadState(EDeadState InNewDeadState)
 
 	const EDeadState prevDeadState = DeadState;
 	DeadState = InNewDeadState;
+	if (DeadState == EDeadState::Dead) SetComponentTickEnabled(false);
 
 	if (OnDeadStateChanged.IsBound())
 	{

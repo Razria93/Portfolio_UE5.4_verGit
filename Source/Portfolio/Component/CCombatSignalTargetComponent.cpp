@@ -251,7 +251,12 @@ float UCCombatSignalTargetComponent::HandleDefaultDamageEvent(float DamageAmount
 
 	// Notify: publish target outcome to reaction, feedback, and source-side result receivers.
 	if (InDefaultDamageEvent.DeliveryReceipt)
-		InDefaultDamageEvent.DeliveryReceipt->bAccepted = committedResult.bAccepted;
+	{
+		FDamageDeliveryReceipt& receipt = *InDefaultDamageEvent.DeliveryReceipt;
+		receipt.bAccepted = committedResult.bAccepted;
+		receipt.bAppliedDamage = committedResult.HasAppliedDamage();
+		receipt.ResultSerial = combatSignalTargetPacket.ResultSerial;
+	}
 
 	OnCombatSignalTargetAccepted.Broadcast(combatSignalTargetPacket);
 	DispatchAcceptedCombatResult(combatSignalTargetPacket);
@@ -492,6 +497,8 @@ FCombatSignalTargetPayload UCCombatSignalTargetComponent::BuildPayload(float Dam
 	combatSignalTargetPayload.DamageCauser = InDamageCauser;
 
 	combatSignalTargetPayload.HitImpactContext = InDefaultDamageEvent.HitImpactContext;
+	combatSignalTargetPayload.SourceActionGeneration = InDefaultDamageEvent.SourceActionGeneration;
+	combatSignalTargetPayload.HitIndex = InDefaultDamageEvent.HitIndex;
 	combatSignalTargetPayload.DamageSpecKey = InDefaultDamageEvent.DamageSpecKey;
 	combatSignalTargetPayload.DamageSpec = InDefaultDamageEvent.DamageSpec;
 	combatSignalTargetPayload.DamageRequestAmount = InDefaultDamageEvent.DamageRequestAmount;
@@ -623,9 +630,20 @@ bool UCCombatSignalTargetComponent::CanReceiveCombatSignal(FCombatSignalTargetCo
 
 void UCCombatSignalTargetComponent::ComputeTargetDamage(FCombatSignalTargetContext& InOutCombatSignalTargetContext) const
 {
-	InOutCombatSignalTargetContext.MitigatedDamage = ComputeMitigatedDamage(InOutCombatSignalTargetContext);
+	auto& context = InOutCombatSignalTargetContext;
+	context.MitigatedDamage = ComputeMitigatedDamage(context);
+	const bool bSegmentedShield = IsValid(HealthComp_Injected) && HealthComp_Injected->UsesSegmentedShield()
+		&& context.ExternalInputPolicy == EExternalCombatInputPolicy::Normal;
+	if (context.bShouldCommitDamage && bSegmentedShield)
+	{
+		const float shieldDamage = context.DamageSpec.ShieldDamage;
+		const float guardMultiplier = context.DefenseOutcome == EDamageDefenseOutcome::Guard
+			? DefenseComp_Injected->GetGuardShieldDamageTakenMultiplier() : 1.f;
+		if (FMath::IsFinite(shieldDamage) && FMath::IsFinite(guardMultiplier))
+			context.FinalShieldDamage = FMath::Max(0.f, shieldDamage) * FMath::Max(0.f, guardMultiplier);
+	}
 
-	if (InOutCombatSignalTargetContext.bShouldCommitDamage && InOutCombatSignalTargetContext.MitigatedDamage <= KINDA_SMALL_NUMBER)
+	if (context.bShouldCommitDamage && context.MitigatedDamage <= KINDA_SMALL_NUMBER && context.FinalShieldDamage <= KINDA_SMALL_NUMBER)
 	{
 		InOutCombatSignalTargetContext.bAccepted = false;
 		InOutCombatSignalTargetContext.RejectReason = ECombatSignalTargetRejectReason::ZeroDamage;
@@ -636,7 +654,8 @@ void UCCombatSignalTargetComponent::ComputeTargetDamage(FCombatSignalTargetConte
 	InOutCombatSignalTargetContext.bAccepted = true;
 	InOutCombatSignalTargetContext.RejectReason = ECombatSignalTargetRejectReason::None;
 
-	InOutCombatSignalTargetContext.FinalTakenDamage = ComputeFinalTakenDamage(InOutCombatSignalTargetContext);
+	context.FinalTakenDamage = ComputeFinalTakenDamage(context);
+	if (bSegmentedShield) context.FinalTakenDamage *= HealthComp_Injected->GetShieldHPDamageMultiplier();
 }
 
 float UCCombatSignalTargetComponent::ComputeMitigatedDamage(FCombatSignalTargetContext& InOutCombatSignalTargetContext) const
@@ -709,13 +728,21 @@ void UCCombatSignalTargetComponent::ResolveDamageReactionOutcome(FCombatSignalTa
 		return;
 	}
 
+	if (InOutCombatSignalTargetContext.Shield.IsBroken()
+		&& (!IsValid(BalanceComp_Injected) || BalanceComp_Injected->GetBalanceLifecycleState() == EBalanceLifecycleState::Accumulating))
+	{
+		InOutCombatSignalTargetContext.ReactionOutcome = EDamageReactionOutcome::Stagger;
+		return;
+	}
+
 	if (InOutCombatSignalTargetContext.DefenseOutcome == EDamageDefenseOutcome::Guard)
 	{
 		InOutCombatSignalTargetContext.ReactionOutcome = EDamageReactionOutcome::BlockHit;
 		return;
 	}
 
-	if (InOutCombatSignalTargetContext.CommittedDamage <= KINDA_SMALL_NUMBER
+	if ((InOutCombatSignalTargetContext.CommittedDamage <= KINDA_SMALL_NUMBER
+			&& InOutCombatSignalTargetContext.Shield.Absorbed <= 0.f)
 		|| InOutCombatSignalTargetContext.DeadState_After != EDeadState::Alive)
 	{
 		return;
@@ -740,7 +767,9 @@ void UCCombatSignalTargetComponent::ResolveDamageKnockback(const FCombatSignalTa
 		FCombatKnockbackDebug::Record(GetOwner(), TEXT("Damage"), TEXT("Excluded"), Reason, diagnosticContext, 0, InOutContext.SourceActor);
 	};
 
-	if (!InOutContext.bAccepted || InOutContext.ReactionOutcome != EDamageReactionOutcome::Hit) { excluded(TEXT("NotAcceptedHit")); return; }
+	const bool bCanApplyKnockback = InOutContext.ReactionOutcome == EDamageReactionOutcome::Hit
+		|| (InOutContext.ReactionOutcome == EDamageReactionOutcome::BlockHit && InPayload.DamageSpec.Knockback.bApplyOnBlockHit);
+	if (!InOutContext.bAccepted || !bCanApplyKnockback) { excluded(TEXT("NotAcceptedHit")); return; }
 	if (InOutContext.ExternalInputPolicy != EExternalCombatInputPolicy::Normal) { excluded(TEXT("ExternalInputPolicy")); return; }
 	if (!InPayload.DamageSpec.Knockback.IsValid()) { excluded(TEXT("InvalidSpec")); return; }
 	if (!IsValid(OwnerCharacter_Injected) || !IsValid(InOutContext.SourceActor)) { excluded(TEXT("ActorUnavailable")); return; }
@@ -776,6 +805,7 @@ FCombatSignalTargetResult UCCombatSignalTargetComponent::BuildResult(const FComb
 	combatSignalTargetResult.MitigatedDamage = InCombatSignalTargetContext.MitigatedDamage;
 	combatSignalTargetResult.FinalTakenDamage = InCombatSignalTargetContext.FinalTakenDamage;
 	combatSignalTargetResult.CommittedDamage = InCombatSignalTargetContext.CommittedDamage;
+	combatSignalTargetResult.Shield = InCombatSignalTargetContext.Shield;
 
 	combatSignalTargetResult.DeadState_Before = InCombatSignalTargetContext.DeadState_Before;
 	combatSignalTargetResult.DeadState_After = InCombatSignalTargetContext.DeadState_After;
@@ -794,12 +824,16 @@ void UCCombatSignalTargetComponent::CommitCombatSignalTarget(FCombatSignalTarget
 		DefenseComp_Injected->ConsumePerfectDodgeContact();
 	}
 
-	InOutCombatSignalTargetContext.CommittedDamage = InOutCombatSignalTargetContext.bShouldCommitDamage ? CommitDamageToHealth(InOutCombatSignalTargetContext) : 0.f;
+	const float damage = InOutCombatSignalTargetContext.bShouldCommitDamage ? InOutCombatSignalTargetContext.FinalTakenDamage : 0.f;
+	const bool bUseShield = InOutCombatSignalTargetContext.ExternalInputPolicy == EExternalCombatInputPolicy::Normal;
+	const FHealthDamageCommit commit = bUseShield && HealthComp_Injected->UsesSegmentedShield()
+		? HealthComp_Injected->CommitSeparatedCombatDamage(damage, InOutCombatSignalTargetContext.FinalShieldDamage)
+		: HealthComp_Injected->CommitCombatDamage(damage, bUseShield);
 
-	// TODO(CombatPolicy): Add shield / mana / stamina resource commit order.
-
-	InOutCombatSignalTargetContext.DeadState_After = HealthComp_Injected->GetDeadState();
-	InOutCombatSignalTargetContext.HealthPointAfter = HealthComp_Injected->GetCurrentHP();
+	InOutCombatSignalTargetContext.CommittedDamage = commit.CommittedDamage;
+	InOutCombatSignalTargetContext.Shield = commit.Shield;
+	InOutCombatSignalTargetContext.HealthPointAfter = commit.HealthAfter;
+	InOutCombatSignalTargetContext.DeadState_After = commit.DeadStateAfter;
 }
 
 // Combat Damage Pipeline - Packet

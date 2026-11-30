@@ -24,9 +24,22 @@ enum class EActionType : uint8
 	All,
 
 	CounterRush = 10,
+	Slash = 12,
+	Triplet = 13,
 	CounterAttack = 14,
+	Shockwave = 15,
+	ShieldBreaker = 16,
 	Max = 9,
 };
+
+namespace CActionTypes
+{
+	inline bool IsBetaSkill(EActionType InType)
+	{
+		return InType == EActionType::Triplet || InType == EActionType::Slash
+			|| InType == EActionType::Shockwave || InType == EActionType::ShieldBreaker;
+	}
+}
 
 UENUM(BlueprintType)
 enum class EGuardActionPhase : uint8

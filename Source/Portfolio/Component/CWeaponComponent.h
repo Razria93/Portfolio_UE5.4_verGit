@@ -158,7 +158,7 @@ public:
 
 public:
 	// Collision
-	void OpenCollisionWindow(FName InCollisionName);
+	void OpenCollisionWindow(FName InCollisionName, uint64 InActionGeneration = 0, int32 InHitIndex = 0);
 	void CloseCollisionWindow();
 
 public:

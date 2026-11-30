@@ -627,7 +627,7 @@ void UCActionComponent::HandleActionCollisionWindowBegin(FName InCollisionName)
 
 	FCombatCollisionProfilingCounters::RecordActionCollisionWindowBegin();
 
-	WeaponComp_Injected->OpenCollisionWindow(InCollisionName);
+	WeaponComp_Injected->OpenCollisionWindow(InCollisionName, ActiveActionGeneration);
 }
 
 void UCActionComponent::HandleActionCollisionWindowEnd()

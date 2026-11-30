@@ -35,6 +35,7 @@ enum class EDamageReactionOutcome : uint8
 	CollapseHit,
 	Dead,
 	PerfectDodge = 7,
+	Stagger = 8,
 
 	Max = 6,
 };
@@ -101,6 +102,17 @@ public:
 	UPROPERTY(EditAnywhere)
 	float BaseDamage = 0.f;
 
+	// First entry corresponds to the authored hit index 1.
+	UPROPERTY(EditAnywhere)
+	TArray<float> DamageByHitIndex;
+
+	UPROPERTY(EditAnywhere, Category = "Shield", meta = (ClampMin = "0.0"))
+	float ShieldDamage = 0.f;
+
+	// First entry corresponds to the authored hit index 1.
+	UPROPERTY(EditAnywhere, Category = "Shield")
+	TArray<float> ShieldDamageByHitIndex;
+
 	UPROPERTY(EditAnywhere)
 	FCombatKnockbackSpec Knockback;
 
@@ -138,6 +150,8 @@ public:
 struct FDamageDeliveryReceipt
 {
 	bool bAccepted = false;
+	bool bAppliedDamage = false;
+	uint64 ResultSerial = 0;
 };
 
 // Packet
@@ -156,6 +170,12 @@ public:
 
 	UPROPERTY(Transient)
 	FHitImpactContext HitImpactContext = FHitImpactContext();
+
+	UPROPERTY(Transient)
+	uint64 SourceActionGeneration = 0;
+
+	UPROPERTY(Transient)
+	int32 HitIndex = 0;
 
 	UPROPERTY(Transient)
 	FDamageSpecKey DamageSpecKey = FDamageSpecKey();

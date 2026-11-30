@@ -15,7 +15,7 @@
 #if !UE_BUILD_SHIPPING
 namespace
 {
-	TAutoConsoleVariable<int32> Enabled(TEXT("Portfolio.DebugOverlay.Investigate.Enabled"), 0, TEXT("Last observed position, selected search destinations and actual Investigate movement. Collected while the custom HUD is visible; never changes AI."));
+	TAutoConsoleVariable<int32> CVarInvestigateOverlayEnabled(TEXT("Portfolio.DebugOverlay.Investigate.Enabled"), 0, TEXT("Last observed position, selected search destinations and actual Investigate movement. Collected while the custom HUD is visible; never changes AI."));
 	TAutoConsoleVariable<float> TextScale(TEXT("Portfolio.DebugOverlay.Investigate.TextScale"), 1.3f, TEXT("Search world label scale, clamped 0.5-3."));
 	struct FSearchRecord
 	{
@@ -49,7 +49,7 @@ void FInvestigateDebug::Draw(UWorld* World, const ACEnemy* Enemy)
 #if !UE_BUILD_SHIPPING
 	for (auto It = Records.CreateIterator(); It; ++It) if (!It.Key().IsValid()) It.RemoveCurrent();
 	if (!World) return;
-	if (Enabled.GetValueOnGameThread() == 0 || !IsValid(Enemy)) { Clear(World); return; }
+	if (CVarInvestigateOverlayEnabled.GetValueOnGameThread() == 0 || !IsValid(Enemy)) { Clear(World); return; }
 	const AAIController* Controller = Cast<AAIController>(Enemy->GetController());
 	const UBlackboardComponent* BB = Controller ? Controller->GetBlackboardComponent() : nullptr;
 	if (!BB) { Clear(World); return; }
