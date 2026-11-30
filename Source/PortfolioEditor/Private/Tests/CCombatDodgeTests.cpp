@@ -1,5 +1,6 @@
 #if WITH_DEV_AUTOMATION_TESTS
 #include "Misc/AutomationTest.h"
+#include "Misc/PackageName.h"
 #include "Tests/CActionFacingProbe.h"
 #include "Tests/CMontageNotifyProbe.h"
 #include "Action/CAction_Dodge.h"
@@ -697,9 +698,19 @@ bool FDodgeAuthoredPlaybackTest::RunTest(const FString& Parameters)
 	FActionData followupData = rushData;
 	followupData.ActionDataKey.ActionType = EActionType::CounterAttack;
 	followupData.ActionExecutorKey = UCAction_CounterAttack::StaticClass();
-	followupData.Montage = DuplicateObject<UAnimMontage>(rushMontage, GetTransientPackage());
-	followupData.Montage->Notifies.Reset();
-	followupData.Montage->RefreshCacheData();
+	const TCHAR* authoredPath = TEXT("/Game/04_Montage/Counter/M_CounterAttack_Combo_Stellar_Celeste04");
+	if (FPackageName::DoesPackageExist(authoredPath))
+	{
+		followupData.Montage = LoadObject<UAnimMontage>(nullptr, authoredPath);
+		if (!TestNotNull(TEXT("Installed followup montage"), followupData.Montage)) return false;
+		AddInfo(TEXT("Exercised the installed Stellar followup montage."));
+	}
+	else
+	{
+		followupData.Montage = DuplicateObject<UAnimMontage>(rushMontage, GetTransientPackage());
+		followupData.Montage->Notifies.Reset();
+		followupData.Montage->RefreshCacheData();
+	}
 	Field<TMap<FActionDataKey, FActionData>>(f.Actions, TEXT("ActionDataMap")).Add(followupData.ActionDataKey, followupData);
 	Field<TMap<UClass*, UCAction*>>(f.Actions, TEXT("ActionExecutorMap")).Add(followup->GetClass(), followup);
 	Field<int32>(f.Player, TEXT("CounterAttackBurstCost")) = 600;
