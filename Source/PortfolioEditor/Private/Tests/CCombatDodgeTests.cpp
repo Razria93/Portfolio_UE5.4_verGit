@@ -200,6 +200,103 @@ bool FBetaEnergyCommitTest::RunTest(const FString&)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRepeatedParryTest, "Portfolio.Combat.Guard.RepeatedParry",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FRepeatedParryTest::RunTest(const FString&)
+{
+	using namespace CombatDodgeTest;
+	FEditorScriptExecutionGuard scriptExecutionGuard;
+	FFixture f;
+	if (!TestNotNull(TEXT("Fixture montage"), f.Montage)) return false;
+
+	UClass* stellar = LoadClass<ACPlayer>(nullptr,
+		TEXT("/Game/01_Character/01_Player/BP_CPlayer_Stellar.BP_CPlayer_Stellar_C"));
+	if (!TestNotNull(TEXT("Main Stellar class"), stellar)) return false;
+	const ACPlayer* playerDefaults = stellar->GetDefaultObject<ACPlayer>();
+	auto* authoredActions = playerDefaults->FindComponentByClass<UCActionComponent>();
+	auto* authoredReactions = playerDefaults->FindComponentByClass<UCReactionComponent>();
+	if (!TestNotNull(TEXT("Authored action component"), authoredActions)
+		|| !TestNotNull(TEXT("Authored reaction component"), authoredReactions)) return false;
+
+	Field<int32>(f.Player, TEXT("MaxBetaEnergy")) = 1200;
+	Field<int32>(f.Player, TEXT("BetaEnergyPerPerfectParry")) = 100;
+	f.Player->DispatchBeginPlay();
+	f.Attacker->SetActorLocation(f.Player->GetActorLocation() + FVector(125.f, 0.f, 0.f));
+	Field<EWeaponType>(f.References.WeaponComponent, TEXT("CurrentWeaponType")) = EWeaponType::Sword;
+	f.References.ActionOrchestratorComponent->InitializeReferences(f.References);
+	f.References.ObservableOverlayComponent->InitializeReferences(f.References);
+
+	auto& actions = Field<TMap<FActionDataKey, FActionData>>(f.Actions, TEXT("ActionDataMap"));
+	for (FActionData data : Field<TArray<FActionData>>(authoredActions, TEXT("ActionDatas")))
+	{
+		if (data.ActionDataKey.ActionType != EActionType::Guard) continue;
+
+		data.Montage = f.Montage;
+		data.StartSectionName = NAME_None;
+		if (data.ActionDataKey.ActionIndex == static_cast<int32>(EGuardActionPhase::In))
+		{
+			FExecutionInterventionParticipantFilter parryFilter;
+			parryFilter.Domain = EExecutionDomain::Reaction;
+			parryFilter.ReactionType = EReactionType::Parry;
+			FExecutionInterventionWantRule rule;
+			rule.ParticipantFilters.Add(parryFilter);
+			data.WantInterventionRules.Add(rule);
+		}
+		actions.Add(data.ActionDataKey, data);
+	}
+
+	auto damage = f.Damage();
+	const auto* parryEntry = Field<TArray<FReactionData>>(authoredReactions, TEXT("ReactionDatas"))
+		.FindByPredicate([](const FReactionData& InData)
+		{
+			return InData.ReactionDataKey.ReactionType == EReactionType::Parry;
+		});
+	if (!TestNotNull(TEXT("Authored parry reaction"), parryEntry)) return false;
+
+	FReactionData parry = *parryEntry;
+	FExecutionInterventionParticipantFilter guardFilter;
+	guardFilter.Domain = EExecutionDomain::Action;
+	guardFilter.ActionType = EActionType::Guard;
+	guardFilter.Index = static_cast<int32>(EGuardActionPhase::In);
+	FExecutionInterventionAllowRule guardRule;
+	guardRule.ParticipantFilters.Add(guardFilter);
+	parry.AllowInterventionRules.Add(guardRule);
+	parry.ReactionDataKey.MatchMode = EReactionDataMatchMode::DamageSpec;
+	parry.ReactionDataKey.DamageSpecKey = damage.DamageSpecKey;
+	parry.Montage = DuplicateObject<UAnimMontage>(f.Montage, GetTransientPackage());
+	auto* reactionComponent = f.References.ReactionComponent;
+	Field<TMap<FReactionDataKey, FReactionData>>(reactionComponent, TEXT("ReactionDataMap"))
+		.Add(parry.ReactionDataKey, parry);
+
+	if (!TestTrue(TEXT("Guard In starts"), f.Player->HandleCombatAction(ECombatActionIntent::Guard).IsAccepted())) return false;
+	if (!TestTrue(TEXT("Guard In opens the parry window"), f.Defense->CanParry())) return false;
+	f.Target->RequestCombatDamageTarget(10.f, damage, f.Controller, f.Attacker);
+	if (!TestEqual(TEXT("First contact parries"), f.LastPacket.Result.DefenseOutcome, EDamageDefenseOutcome::Parry)) return false;
+	TestEqual(TEXT("First parry grants BE"), f.Player->GetCurrentBetaEnergy(), 100);
+	TestFalse(TEXT("The held key does not reopen the parry window"), f.Defense->CanParry());
+	const uint64 firstReaction = reactionComponent->GetActiveReactionGeneration();
+	if (!TestTrue(TEXT("First parry reaction is still active"), firstReaction != 0)) return false;
+
+	f.Player->HandleCombatAction(ECombatActionIntent::Guard, EActionIntentEvent::Completed);
+	if (!TestTrue(TEXT("A new Guard In interrupts parry recovery"),
+		f.Player->HandleCombatAction(ECombatActionIntent::Guard).IsAccepted())) return false;
+	TestTrue(TEXT("New Guard In reopens the parry window"), f.Defense->CanParry());
+	f.Target->RequestCombatDamageTarget(10.f, damage, f.Controller, f.Attacker);
+	TestEqual(TEXT("Second contact parries"), f.LastPacket.Result.DefenseOutcome, EDamageDefenseOutcome::Parry);
+	TestTrue(TEXT("Second parry owns a new reaction"), reactionComponent->GetActiveReactionGeneration() > firstReaction);
+	TestEqual(TEXT("Two separate parries grant BE twice"), f.Player->GetCurrentBetaEnergy(), 200);
+
+	f.Player->HandleCombatAction(ECombatActionIntent::Guard, EActionIntentEvent::Completed);
+	if (!TestTrue(TEXT("The second parry also allows Guard In"),
+		f.Player->HandleCombatAction(ECombatActionIntent::Guard).IsAccepted())) return false;
+	damage.DamageSpec.bCanParry = false;
+	damage.DamageSpec.bCanGuard = false;
+	f.Target->RequestCombatDamageTarget(10.f, damage, f.Controller, f.Attacker);
+	TestEqual(TEXT("Unparryable damage remains a hit"), f.LastPacket.Result.DefenseOutcome, EDamageDefenseOutcome::None);
+	TestEqual(TEXT("Unparryable contact grants no BE"), f.Player->GetCurrentBetaEnergy(), 200);
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDodgeWindowBoundsTest, "Portfolio.Combat.Dodge.WindowBounds",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 bool FDodgeWindowBoundsTest::RunTest(const FString& Parameters)

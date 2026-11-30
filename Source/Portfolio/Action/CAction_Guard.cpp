@@ -297,10 +297,10 @@ bool UCAction_Guard::WantIntervention(const FExecutionInterventionQuery& InQuery
 {
 	if (!InQuery.IsValidMinimal()) return false;
 	if (!InQuery.IncomingPart.IsActionParticipant()) return false;
-	if (!InQuery.ActivePart.IsActionParticipant()) return false;
 	if (!IsIncomingActionType(InQuery, EActionType::Guard)) return false;
 
 	if (Super::WantIntervention(InQuery)) return true;
+	if (!InQuery.ActivePart.IsActionParticipant()) return false;
 
 	const FActionExecutionContext& activeContext = InQuery.ActivePart.GetActionContext();
 	const FActionExecutionContext& incomingContext = InQuery.IncomingPart.GetActionContext();
@@ -340,20 +340,13 @@ bool UCAction_Guard::AllowIntervention(const FExecutionInterventionQuery& InQuer
 		}
 	}
 
-	if (InQuery.IncomingPart.IsReactionParticipant())
+	if (activeGuardPhase == EGuardActionPhase::In && InQuery.IncomingPart.IsReactionParticipant())
 	{
 		const FReactionExecutionContext& incomingReactionContext = InQuery.IncomingPart.GetReactionContext();
 		const EReactionType incomingReactionType = incomingReactionContext.ReactionDataKey.ReactionType;
-
-		if (activeGuardPhase == EGuardActionPhase::In && incomingReactionType == EReactionType::Parry)
-		{
-			return true;
-		}
-
-		if (activeGuardPhase == EGuardActionPhase::In && incomingReactionType == EReactionType::BlockHit)
-		{
-			return true;
-		}
+		return incomingReactionType == EReactionType::Hit
+			|| incomingReactionType == EReactionType::BlockHit
+			|| incomingReactionType == EReactionType::Parry;
 	}
 
 	return false;
