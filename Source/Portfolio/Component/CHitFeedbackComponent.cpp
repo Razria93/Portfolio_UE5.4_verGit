@@ -5,6 +5,7 @@
 #include "ProjectGlobal.h"
 
 #include "Action/CGroundDashPresentation.h"
+#include "Weapon/CShieldBreakerKick.h"
 #include "Weapon/CShockwaveProjectile.h"
 #include "Core/Debug/FCombatFeedbackDebug.h"
 #include "Core/Profiling/CCombatFeedbackProfiling.h"
@@ -129,9 +130,16 @@ void UCHitFeedbackComponent::PlayHitFeedback(const FCombatSignalTargetPacket& In
 	ACGroundDashPresentation* rush = IsValid(payload.SourceActor) && payload.DamageSpecKey.ActionType == EActionType::GroundDash
 		&& defense == EDamageDefenseOutcome::None && InCombatSignalTargetPacket.Result.HasAppliedDamage()
 		? ACGroundDashPresentation::Find(*payload.SourceActor) : nullptr;
+	const ACShieldBreakerKick* kick = Cast<ACShieldBreakerKick>(payload.DamageCauser);
+	const bool bHasKickContact = IsValid(kick) && payload.HitImpactContext.IsValidMinimal();
+	if (bHasKickContact && InCombatSignalTargetPacket.Result.Shield.IsBroken() && IsValid(kick->GetBreakEffect()))
+		PlayHitVFX(InCombatSignalTargetPacket, kick->GetBreakEffect(), 0., .8f);
+
 	if (!rush || !rush->TryPlayImpact(InCombatSignalTargetPacket))
 	{
-		if (defense == EDamageDefenseOutcome::None && IsValid(payload.HitVFXOverride))
+		if (bHasKickContact && defense == EDamageDefenseOutcome::None && IsValid(kick->GetImpactEffect()))
+			PlayHitVFX(InCombatSignalTargetPacket, kick->GetImpactEffect(), 0., .72f);
+		else if (defense == EDamageDefenseOutcome::None && IsValid(payload.HitVFXOverride))
 			PlayHitVFX(InCombatSignalTargetPacket, payload.HitVFXOverride, payload.HitVFXHeightOffset, payload.HitVFXScale);
 		else
 			PlayHitVFX(InCombatSignalTargetPacket, vfx);
