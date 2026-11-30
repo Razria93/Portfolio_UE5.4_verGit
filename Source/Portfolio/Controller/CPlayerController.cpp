@@ -212,6 +212,7 @@ void ACPlayerController::SetupInputComponent()
 	InputComponent->BindAction("Counter", EInputEvent::IE_Pressed, this, &ACPlayerController::PressCounter);
 	InputComponent->BindAction("GroundDash", EInputEvent::IE_Pressed, this, &ACPlayerController::PressGroundDash);
 	InputComponent->BindAction("Triplet", EInputEvent::IE_Pressed, this, &ACPlayerController::PressTriplet);
+	InputComponent->BindAction("Shockwave", EInputEvent::IE_Pressed, this, &ACPlayerController::PressShockwave);
 	InputComponent->BindAction("Slash", EInputEvent::IE_Pressed, this, &ACPlayerController::PressSlash);
 	InputComponent->BindAction("Execution", EInputEvent::IE_Pressed, this, &ACPlayerController::PressExecution);
 
@@ -418,6 +419,14 @@ void ACPlayerController::PressTriplet()
 	if (!IsValid(player)) return;
 
 	player->HandleCombatAction(ECombatActionIntent::Triplet);
+}
+
+void ACPlayerController::PressShockwave()
+{
+	ACPlayer* player = ResolveControlledPlayer(this);
+	if (!IsValid(player)) return;
+
+	player->HandleCombatAction(ECombatActionIntent::Shockwave);
 }
 
 void ACPlayerController::PressExecution()

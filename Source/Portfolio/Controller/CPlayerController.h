@@ -101,6 +101,7 @@ protected:
 	void PressGroundDash();
 	void PressSlash();
 	void PressTriplet();
+	void PressShockwave();
 	void PressExecution();
 
 protected:

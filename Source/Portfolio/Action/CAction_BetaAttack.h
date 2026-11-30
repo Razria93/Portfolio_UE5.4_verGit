@@ -4,10 +4,15 @@
 #include "Action/CAction.h"
 #include "CAction_BetaAttack.generated.h"
 
+struct FShockwaveLaunchSettings;
+
 UCLASS()
 class PORTFOLIO_API UCAction_BetaAttack : public UCAction
 {
 	GENERATED_BODY()
+
+private:
+	uint8 ReleasedShockwaveMask = 0;
 
 public:
 	// Decision
@@ -16,6 +21,10 @@ public:
 protected:
 	// Lifecycle
 	bool CommitStarted(uint64 InGeneration) override;
+
+public:
+	// Shockwave Release
+	void LaunchShockwave(int32 InReleaseIndex, const FShockwaveLaunchSettings& InSettings);
 
 public:
 	// Intervention

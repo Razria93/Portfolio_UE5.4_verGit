@@ -74,6 +74,7 @@ enum class ECombatActionIntent : uint8
 	GroundDash = 6,
 	Triplet = 7,
 	Slash = 8,
+	Shockwave = 10,
 	CounterAttack = 9,
 
 	Max = 5,

@@ -453,6 +453,22 @@ void FCombatSignalDebug::RecordCombatResultDispatchForAudit(const FCombatSignalT
 		InResultPacket.CommittedDamage));
 }
 
+void FCombatSignalDebug::RecordShockwaveForAudit(const AActor* InProjectile, const TCHAR* InEvent, uint64 InGeneration, const FHitResult* InHit)
+{
+	if (!ShouldAuditCombatSignal() || !InProjectile) return;
+	const FVector location = InProjectile->GetActorLocation();
+	FLog::Log(FString::Printf(TEXT("[Combat|Shockwave|%s] Projectile=%s | Generation=%llu | Location=%s | Other=%s | Component=%s"),
+		InEvent, *GetNameSafe(InProjectile), InGeneration, *location.ToCompactString(),
+		*GetNameSafe(InHit ? InHit->GetActor() : nullptr), *GetNameSafe(InHit ? InHit->GetComponent() : nullptr)));
+}
+
+void FCombatSignalDebug::RecordShockwaveLaunchBlockedForAudit(const AActor* InOwner, uint64 InGeneration, int32 InReleaseIndex, const FHitResult& InHit)
+{
+	if (!ShouldAuditCombatSignal()) return;
+	FLog::Log(FString::Printf(TEXT("[Combat|Shockwave|LaunchBlocked] Owner=%s | Generation=%llu | ReleaseIndex=%d | Other=%s | Component=%s"),
+		*GetNameSafe(InOwner), InGeneration, InReleaseIndex, *GetNameSafe(InHit.GetActor()), *GetNameSafe(InHit.GetComponent())));
+}
+
 void FCombatSignalDebug::RecordBetaEnergyForAudit(const AActor* InOwner, const TCHAR* InEvent, int32 InPrevious, int32 InCurrent, uint64 InSerial, EActionType InActionType)
 {
 #if !UE_BUILD_SHIPPING
