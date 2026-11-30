@@ -11,6 +11,7 @@
 #include "Component/CDefenseComponent.h"
 #include "Component/CBalanceComponent.h"
 #include "Component/CStateComponent.h"
+#include "Component/CReactionComponent.h"
 #include "Character/Enemy/CEnemy.h"
 
 #include "GameFramework/Character.h"
@@ -68,10 +69,25 @@ void UCAnimInstance::NativeUpdateAnimation(float DeltaSeconds)
 	Super::NativeUpdateAnimation(DeltaSeconds);
 
 	if (!IsValid(OwnerCharacter_Cached)) return;
+	RefreshStaggerHitFlinch(DeltaSeconds);
 	if (!TryConsumeAnimationRefreshGate(DeltaSeconds)) return;
 
 	RefreshMovementParameters();
 	RefreshStateParameters();
+}
+
+bool UCAnimInstance::TryPlayStaggerHitFlinch(float InDuration, const FRotator& InPeakRotation)
+{
+	FReactionExecutionContext context;
+	if (!FMath::IsFinite(InDuration) || InDuration <= 0.f || InPeakRotation.ContainsNaN()
+		|| !IsValid(ReactionComp_Cached) || !ReactionComp_Cached->GetActiveReactionContext(context)
+		|| context.ReactionDataKey.ReactionType != EReactionType::Stagger) return false;
+
+	StaggerHitFlinchGeneration = ReactionComp_Cached->GetActiveReactionGeneration();
+	StaggerHitFlinchElapsed = 0.f;
+	StaggerHitFlinchDuration = InDuration;
+	StaggerHitFlinchPeak = InPeakRotation;
+	return true;
 }
 
 // Reference Lifecycle
@@ -87,6 +103,7 @@ bool UCAnimInstance::CacheOwnerAndComponentReferences()
 	DefenseComp_Cached = OwnerCharacter_Cached->FindComponentByClass<UCDefenseComponent>();
 	StateComp_Cached = OwnerCharacter_Cached->FindComponentByClass<UCStateComponent>();
 	BalanceComp_Cached = OwnerCharacter_Cached->FindComponentByClass<UCBalanceComponent>();
+	ReactionComp_Cached = OwnerCharacter_Cached->FindComponentByClass<UCReactionComponent>();
 
 	return true;
 }
@@ -100,6 +117,7 @@ void UCAnimInstance::ClearCachedComponentReferences()
 	DefenseComp_Cached = nullptr;
 	StateComp_Cached = nullptr;
 	BalanceComp_Cached = nullptr;
+	ReactionComp_Cached = nullptr;
 }
 
 void UCAnimInstance::BindComponentEvents()
@@ -198,6 +216,11 @@ void UCAnimInstance::ResetAnimationParameters()
 	DeathPresentationMode = EDeathPresentationMode::Default;
 	CurrentExecutionState = EExecutionState::Max;
 	bIsGuardingPose = false;
+	StaggerHitFlinchGeneration = 0;
+	StaggerHitFlinchElapsed = 0.f;
+	StaggerHitFlinchDuration = 0.f;
+	StaggerHitFlinchPeak = FRotator::ZeroRotator;
+	StaggerHitFlinchRotation = FRotator::ZeroRotator;
 }
 
 void UCAnimInstance::ApplyIncapacitatedPresentationState(const EIncapacitatedPresentation InPresentation)
@@ -207,6 +230,26 @@ void UCAnimInstance::ApplyIncapacitatedPresentationState(const EIncapacitatedPre
 
 	// Compatibility input until all AnimGraph references migrate to the enum.
 	bIsExecutionDownPose = IncapacitatedPresentation == EIncapacitatedPresentation::ExecutionDown;
+}
+
+void UCAnimInstance::RefreshStaggerHitFlinch(float InDeltaSeconds)
+{
+	if (StaggerHitFlinchGeneration == 0) return;
+	StaggerHitFlinchElapsed += InDeltaSeconds;
+	if (!IsValid(ReactionComp_Cached) || !ReactionComp_Cached->IsActive()
+		|| ReactionComp_Cached->GetActiveReactionGeneration() != StaggerHitFlinchGeneration
+		|| StaggerHitFlinchElapsed >= StaggerHitFlinchDuration)
+	{
+		StaggerHitFlinchGeneration = 0;
+		StaggerHitFlinchRotation = FRotator::ZeroRotator;
+		return;
+	}
+
+	constexpr float peakPhase = .2f;
+	const float phase = StaggerHitFlinchElapsed / StaggerHitFlinchDuration;
+	const float alpha = phase < peakPhase ? phase / peakPhase
+		: FMath::Square((1.f - phase) / (1.f - peakPhase));
+	StaggerHitFlinchRotation = StaggerHitFlinchPeak * alpha;
 }
 
 // Runtime LOD Animation Refresh Gate

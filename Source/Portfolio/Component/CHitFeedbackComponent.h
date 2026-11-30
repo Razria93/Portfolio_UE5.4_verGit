@@ -85,6 +85,12 @@ private:
 	UPROPERTY(EditAnywhere, Category = "Feedback|CameraShake")
 	FHitCameraShakeFeedbackTuning CameraShakeTuning;
 
+	UPROPERTY(EditAnywhere, Category = "Feedback|Stagger", meta = (ClampMin = "0.0", Units = "s"))
+	float StaggerHitFlinchDuration = 0.f;
+
+	UPROPERTY(EditAnywhere, Category = "Feedback|Stagger")
+	FRotator StaggerHitFlinchPeak = FRotator::ZeroRotator;
+
 	UPROPERTY(EditAnywhere, Category = "Feedback|Outgoing Contact")
 	FOutgoingContactPresentation OutgoingHitPresentation;
 
@@ -123,6 +129,7 @@ private:
 		double InHeightOffset = 0., float InScale = 1.f);
 	void PlayHitSFX(const FCombatSignalTargetPacket& InCombatSignalTargetPacket, class USoundBase* InSFX);
 	void PlayCameraShake(const FCombatSignalTargetPacket& InCombatSignalTargetPacket);
+	void PlayStaggerHitFlinch(const FCombatSignalTargetPacket& InCombatSignalTargetPacket);
 
 private:
 	// Query

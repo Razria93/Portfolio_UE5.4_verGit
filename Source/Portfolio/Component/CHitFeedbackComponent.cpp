@@ -6,6 +6,7 @@
 
 #include "Action/CGroundDashPresentation.h"
 #include "Weapon/CShieldBreakerKick.h"
+#include "Character/CAnimInstance.h"
 #include "Weapon/CShockwaveProjectile.h"
 #include "Core/Debug/FCombatFeedbackDebug.h"
 #include "Core/Profiling/CCombatFeedbackProfiling.h"
@@ -146,6 +147,7 @@ void UCHitFeedbackComponent::PlayHitFeedback(const FCombatSignalTargetPacket& In
 	}
 	PlayHitSFX(InCombatSignalTargetPacket, sfx);
 	PlayCameraShake(InCombatSignalTargetPacket);
+	PlayStaggerHitFlinch(InCombatSignalTargetPacket);
 }
 
 // Playback
@@ -237,6 +239,20 @@ void UCHitFeedbackComponent::PlayCameraShake(const FCombatSignalTargetPacket& In
 	FCombatFeedbackDebug::RecordHitFeedbackPresentationRequestedForAudit(OwnerCharacter_Injected, this, InCombatSignalTargetPacket, TEXT("CameraShake"));
 
 	feedbackSubsystem->RequestCameraShake(cameraShakeRequest);
+}
+
+void UCHitFeedbackComponent::PlayStaggerHitFlinch(const FCombatSignalTargetPacket& InCombatSignalTargetPacket)
+{
+	const FCombatSignalTargetResult& result = InCombatSignalTargetPacket.Result;
+	if (StaggerHitFlinchDuration <= 0.f || result.ReactionOutcome != EDamageReactionOutcome::Hit
+		|| result.DefenseOutcome != EDamageDefenseOutcome::None || !result.HasAppliedDamage()) return;
+
+	USkeletalMeshComponent* mesh = IsValid(OwnerCharacter_Injected) ? OwnerCharacter_Injected->GetMesh() : nullptr;
+	UCAnimInstance* anim = IsValid(mesh) ? Cast<UCAnimInstance>(mesh->GetAnimInstance()) : nullptr;
+	if (!IsValid(anim) || !anim->TryPlayStaggerHitFlinch(StaggerHitFlinchDuration, StaggerHitFlinchPeak)) return;
+
+	FCombatFeedbackDebug::RecordHitFeedbackPresentationRequestedForAudit(OwnerCharacter_Injected, this,
+		InCombatSignalTargetPacket, TEXT("StaggerHitFlinch"));
 }
 
 // Query
