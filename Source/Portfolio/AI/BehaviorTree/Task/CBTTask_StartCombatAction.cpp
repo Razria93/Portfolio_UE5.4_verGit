@@ -30,16 +30,33 @@ EBTNodeResult::Type UCBTTask_StartCombatAction::ExecuteTask(UBehaviorTreeCompone
 	const bool bIsCombatAction = blackboardComp->GetValueAsBool(CAIKey::Engage::bIsCombatAction.KeyName);
 	if (bIsCombatAction) return EBTNodeResult::Failed;
 
-	if (bStopMovementOnStart)
+	const FEnemyEngageConfig& engageConfig = enemy->GetEngageConfig();
+	int32 approachOpeningIndex = INDEX_NONE;
+	if (CombatActionIntent == ECombatActionIntent::ComboAttack && engageConfig.ApproachAttack.ComboOpeningIndex >= 0)
+	{
+		const AActor* target = Cast<AActor>(blackboardComp->GetValueAsObject(CAIKey::CombatTarget::Actor.KeyName));
+		if (!IsValid(target)) return EBTNodeResult::Failed;
+
+		approachOpeningIndex = enemy->ResolveAIApproachAttackOpeningIndex(target);
+		const float meleeOuterRange = engageConfig.DistanceBand.OffsetRange + engageConfig.DistanceBand.EnterBuffer;
+		if (approachOpeningIndex == INDEX_NONE && FVector::Dist(enemy->GetActorLocation(), target->GetActorLocation()) > meleeOuterRange)
+		{
+			return EBTNodeResult::Failed;
+		}
+	}
+
+	if (bStopMovementOnStart || approachOpeningIndex != INDEX_NONE)
 	{
 		aiController->StopMovement();
 	}
 
-	const FActionRequestResult requestResult = enemy->HandleAICombatAction(CombatActionIntent);
+	const FActionRequestResult requestResult = approachOpeningIndex != INDEX_NONE
+		? enemy->HandleAICombatAction(CombatActionIntent, approachOpeningIndex)
+		: enemy->HandleAIEngageCombatAction(CombatActionIntent);
 	if (!requestResult.IsStartedResult()) return EBTNodeResult::Failed;
 
 	const float currentTime = OwnerComp.GetWorld()->GetTimeSeconds();
-	const float cooldown = enemy->GetEngageConfig().CombatActionCooldown;
+	const float cooldown = engageConfig.CombatActionCooldown;
 	const float nextCombatActionTime = currentTime + cooldown;
 	
 	blackboardComp->SetValueAsFloat(CAIKey::Engage::NextCombatActionTime.KeyName, nextCombatActionTime);

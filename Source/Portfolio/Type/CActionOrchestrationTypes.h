@@ -271,15 +271,19 @@ public:
 	UPROPERTY(Transient)
 	EActionIntentEvent IntentEvent = EActionIntentEvent::None;
 
+	UPROPERTY(Transient)
+	int32 AIComboOpeningIndex = INDEX_NONE;
+
 public:
 	FString ToDebugString() const
 	{
 		return FString::Printf(
-			TEXT("Source=%s | Serial=%u | Intent=%s | Event=%s"),
+			TEXT("Source=%s | Serial=%u | Intent=%s | Event=%s | AIComboOpeningIndex=%d"),
 			*UEnum::GetValueAsString(IntentSource),
 			ActionRequestSerial,
 			*UEnum::GetValueAsString(IntentType),
-			*UEnum::GetValueAsString(IntentEvent)
+			*UEnum::GetValueAsString(IntentEvent),
+			AIComboOpeningIndex
 		);
 	}
 };

@@ -396,8 +396,22 @@ bool UCActionOrchestratorComponent::ResolveCombatActionCandidate(const FCombatAc
 	{
 	case ECombatActionIntent::ComboAttack:
 	{
+		const bool bIsComboActive = ActionComp_Injected->IsActiveActionType(EActionType::ComboAttack);
 		incomingCandidate.ActionDataKey.ActionType = EActionType::ComboAttack;
-		incomingCandidate.ActionDataKey.ActionIndex = ActionComp_Injected->IsActiveActionType(EActionType::ComboAttack)
+		if (InIncomingRequest.AIComboOpeningIndex != INDEX_NONE)
+		{
+			if (InIncomingRequest.IntentSource != EActionIntentSource::AI || InIncomingRequest.IntentEvent != EActionIntentEvent::Started
+				|| InIncomingRequest.AIComboOpeningIndex < 0 || bIsComboActive)
+			{
+				OutRejectReason = EActionRequestRejectReason::InvalidRequest;
+				return false;
+			}
+
+			incomingCandidate.ActionDataKey.ActionIndex = InIncomingRequest.AIComboOpeningIndex;
+			break;
+		}
+
+		incomingCandidate.ActionDataKey.ActionIndex = bIsComboActive
 			? ActionComp_Injected->GetActiveActionIndex() + CActionIndexConstants::NextSequentialActionOffset
 			: CActionIndexConstants::FirstActionIndex;
 		break;

@@ -186,6 +186,10 @@ private:
 	FRuntimeLODActorTickState RuntimeLODActorTickState;
 
 private:
+	// AI Engage Runtime
+	int32 NextComboOpeningOffset = 0;
+
+private:
 	// Combat Action Authority Runtime
 	FEnemyCombatActionAuthorityRuntime CombatActionAuthorityRuntime;
 
@@ -301,7 +305,9 @@ public:
 	FActionRequestResult HandleAIEquipmentAction(EEquipmentActionIntent InEquipmentActionIntent);
 
 	// AI Combat Action Intent
-	FActionRequestResult HandleAICombatAction(ECombatActionIntent InCombatActionIntent);
+	int32 ResolveAIApproachAttackOpeningIndex(const AActor* InTarget, bool* OutNeedsFacing = nullptr) const;
+	FActionRequestResult HandleAIEngageCombatAction(ECombatActionIntent InCombatActionIntent);
+	FActionRequestResult HandleAICombatAction(ECombatActionIntent InCombatActionIntent, int32 InComboOpeningIndex = INDEX_NONE);
 
 private:
 	// Enemy Combat Action Authority Bridge

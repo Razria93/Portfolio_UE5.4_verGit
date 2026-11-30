@@ -463,6 +463,46 @@ bool FPlayerRequestSerialTest::RunTest(const FString&)
 	return true;
 }
 
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAIComboOpeningRequestTest, "Portfolio.AI.BossPatterns.ExplicitComboOpening",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FAIComboOpeningRequestTest::RunTest(const FString&)
+{
+	using namespace ActionFacingTest;
+	FFixture fixture;
+	UCActionOrchestratorComponent* orchestrator = fixture.References.ActionOrchestratorComponent;
+	orchestrator->InitializeReferences(fixture.References);
+	fixture.References.ObservableOverlayComponent->InitializeReferences(fixture.References);
+	Field<EWeaponType>(fixture.References.WeaponComponent, TEXT("CurrentWeaponType")) = EWeaponType::Sword;
+	for (const int32 index : { 0, 101, 103, 104 })
+	{
+		const FActionData data = fixture.Result(0, index).ResolvedContext.ActionData;
+		Field<TMap<FActionDataKey, FActionData>>(fixture.Action, TEXT("ActionDataMap")).Add(data.ActionDataKey, data);
+	}
+	Field<TMap<UClass*, UCAction*>>(fixture.Action, TEXT("ActionExecutorMap")).Add(fixture.Probe->GetClass(), fixture.Probe);
+
+	FCombatActionRequest request;
+	request.IntentSource = EActionIntentSource::PlayerInput;
+	request.IntentType = ECombatActionIntent::ComboAttack;
+	request.IntentEvent = EActionIntentEvent::Started;
+	request.AIComboOpeningIndex = 103;
+	TestFalse(TEXT("A player cannot request the AI opening"), orchestrator->RequestCombatAction(request).IsStartedResult());
+
+	request.IntentSource = EActionIntentSource::AI;
+	TestTrue(TEXT("AI starts the requested approach opening"), orchestrator->RequestCombatAction(request).IsStartedResult());
+	TestEqual(TEXT("Approach resolves to row 103"), fixture.Action->GetActiveActionIndex(), 103);
+	request.AIComboOpeningIndex = 104;
+	TestFalse(TEXT("Cannot replace the running combo with an explicit opening"), orchestrator->RequestCombatAction(request).IsStartedResult());
+	TestEqual(TEXT("Running combo is unchanged"), fixture.Action->GetActiveActionIndex(), 103);
+	fixture.Action->CancelActiveActionForSystem();
+
+	request.AIComboOpeningIndex = INDEX_NONE;
+	TestTrue(TEXT("Default openers still start the legacy first row"), orchestrator->RequestCombatAction(request).IsStartedResult());
+	TestEqual(TEXT("Legacy opening index"), fixture.Action->GetActiveActionIndex(), 0);
+	fixture.Action->CancelActiveActionForSystem();
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FActionFacingPlayerInputTest, "Portfolio.Combat.ActionFacing.PlayerInputZeroSerial",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 bool FActionFacingPlayerInputTest::RunTest(const FString& Parameters)
