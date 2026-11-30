@@ -1,5 +1,6 @@
 #if WITH_DEV_AUTOMATION_TESTS
 #include "Misc/AutomationTest.h"
+#include "UObject/UnrealType.h"
 #include "Component/CBalanceComponent.h"
 #include "Component/CExecutionCollaborationComponent.h"
 #include "Component/CHealthComponent.h"
@@ -8,6 +9,40 @@
 #include "TimerManager.h"
 #include "Type/CCombatResultTypes.h"
 #include "Type/CReactionOrchestrationTypes.h"
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FExecutionHealthBoundaryTest,
+	"Portfolio.Balance.ExecutionHealthBoundary",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FExecutionHealthBoundaryTest::RunTest(const FString&)
+{
+	UWorld* world = UWorld::CreateWorld(EWorldType::Game, false);
+	if (!TestNotNull(TEXT("Execution fixture world"), world)) return false;
+	ACharacter* owner = world->SpawnActor<ACharacter>();
+	UCHealthComponent* health = NewObject<UCHealthComponent>(owner);
+	UCExecutionCollaborationComponent* execution = NewObject<UCExecutionCollaborationComponent>(owner);
+	FCharacterComponentReferences references;
+	references.OwnerCharacter = owner;
+	references.HealthComponent = health;
+	execution->InitializeReferences(references);
+
+	FEnumProperty* condition = FindFProperty<FEnumProperty>(execution->GetClass(), TEXT("LethalCondition"));
+	if (!TestNotNull(TEXT("Execution lethal condition"), condition))
+	{
+		world->DestroyWorld(false);
+		return false;
+	}
+	condition->GetUnderlyingProperty()->SetIntPropertyValue(condition->ContainerPtrToValuePtr<void>(execution),
+		static_cast<uint64>(EExecutionLethalCondition::HealthRatio));
+
+	health->InitializeHealth(10000.f, 2501.f, EMaxHPUpdatePolicy::ClampCurrent);
+	TestFalse(TEXT("Boss HP 2501 uses standard execution"), execution->IsInLethalExecutionHealthRange());
+	health->TakeDamage(1.f);
+	TestEqual(TEXT("The boundary test reaches exactly 2500 HP"), health->GetCurrentHP(), 2500.f);
+	TestTrue(TEXT("Boss HP 2500 qualifies for lethal execution"), execution->IsInLethalExecutionHealthRange());
+	world->DestroyWorld(false);
+	return true;
+}
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBalanceLifecycleBoundaryTest,
 	"Portfolio.Balance.LifecycleBoundaries",
