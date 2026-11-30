@@ -126,6 +126,30 @@ void UCAction_ComboAttack::CloseReserveChainWindow()
 	EmitActionEvent(EActionEventType::ReserveChainWindowClosed, ActiveDataKey_Cached, ActionRequestSerial_Cached);
 }
 
+bool UCAction_ComboAttack::AllowIntervention(const FExecutionInterventionQuery& InQuery) const
+{
+	if (!InQuery.IncomingPart.IsActionParticipant()
+		|| !CActionTypes::IsBetaSkill(InQuery.IncomingPart.GetActionContext().ActionDataKey.ActionType))
+	{
+		return Super::AllowIntervention(InQuery);
+	}
+	if (!InQuery.IsValidMinimal() || InQuery.ActivePart.GetExecutor() != this || !IsActive()) return false;
+
+	const FVector2D& range = ActiveData_Cached.TripletCancelRecoveryRange;
+	if (range.X < 0. || !FMath::IsFinite(range.Y) || range.X >= range.Y) return false;
+
+	UAnimInstance* anim = ActiveMontageAnimInstance_Cached.Get();
+	const FAnimMontageInstance* instance = IsValid(anim) && GetActiveMontageInstanceId() != INDEX_NONE
+		? anim->GetMontageInstanceForID(GetActiveMontageInstanceId()) : nullptr;
+	if (!instance || instance->Montage != ActiveMontage_Cached || !instance->IsPlaying() || instance->IsStopped()) return false;
+
+	const float position = instance->GetPosition();
+	if (!(position >= range.X && position < range.Y)) return false;
+
+	const ACWeaponActor* weapon = IsValid(WeaponComp_Injected) ? WeaponComp_Injected->GetWeaponActor() : nullptr;
+	return IsValid(weapon) && !weapon->IsHitWindowOpened();
+}
+
 bool UCAction_ComboAttack::HasResourceHitInterventionRange() const
 {
 	const FVector2D& range = ActiveData_Cached.ResourceHitInterventionRange;
