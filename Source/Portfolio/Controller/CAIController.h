@@ -134,6 +134,7 @@ public:
 	void CancelInvestigateForNewCombatEvidence();
 	bool HasCurrentSightOf(const AActor* InTarget) const;
 	bool TryGetTargetObservationLocation(const AActor* InTarget, FVector& OutLocation) const;
+	bool TryGetChaseLastSeenLocation(const AActor* InTarget, FVector& OutLocation) const;
 	// Remembering identity does not authorize actor-based movement or combat.
 	bool RefreshCombatTargetObservation(AActor* InTarget);
 

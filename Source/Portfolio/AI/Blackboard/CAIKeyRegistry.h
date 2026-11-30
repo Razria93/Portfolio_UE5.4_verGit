@@ -3,6 +3,8 @@
 #include "CoreMinimal.h"
 
 #include "BehaviorTree/BlackboardData.h"
+#include "BehaviorTree/Blackboard/BlackboardKeyType_Bool.h"
+#include "BehaviorTree/Blackboard/BlackboardKeyType_Vector.h"
 
 #include "AI/Blackboard/CAIKey.h"
 
@@ -85,6 +87,8 @@ namespace CAIKeyRegistry
 			CAIKey::Chase::ChaseOffsetRange,
 			CAIKey::Chase::ChaseEnterBuffer,
 			CAIKey::Chase::ChaseExitBuffer,
+			CAIKey::Chase::bHasCombatTargetSight,
+			CAIKey::Chase::ChaseLastSeenLocation,
 
 			// Alert
 			CAIKey::Alert::bUseAlertStep,
@@ -116,6 +120,17 @@ namespace CAIKeyRegistry
 		if (!IsValid(InBlackboardAsset)) return false;
 
 		return InBlackboardAsset->GetKeyID(InKeySpec.KeyName) != FBlackboard::InvalidKey;
+	}
+
+	static bool HasChaseTargetKeys(const UBlackboardData* InBlackboardAsset)
+	{
+		if (!IsValid(InBlackboardAsset)) return false;
+
+		const FBlackboard::FKey sightKey = InBlackboardAsset->GetKeyID(CAIKey::Chase::bHasCombatTargetSight.KeyName);
+		const FBlackboard::FKey locationKey = InBlackboardAsset->GetKeyID(CAIKey::Chase::ChaseLastSeenLocation.KeyName);
+
+		return InBlackboardAsset->GetKeyType(sightKey) == UBlackboardKeyType_Bool::StaticClass()
+			&& InBlackboardAsset->GetKeyType(locationKey) == UBlackboardKeyType_Vector::StaticClass();
 	}
 
 	static bool ValidateRequiredKeys(const UBlackboardData* InBlackboardAsset)

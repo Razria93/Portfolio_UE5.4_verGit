@@ -75,6 +75,9 @@ namespace CAIKey
 		static const FAIBlackboardKeySpec ChaseOffsetRange = CAIKeyFactory::CustomFloat(TEXT("ChaseOffsetRange"));
 		static const FAIBlackboardKeySpec ChaseEnterBuffer = CAIKeyFactory::CustomFloat(TEXT("ChaseEnterBuffer"));
 		static const FAIBlackboardKeySpec ChaseExitBuffer = CAIKeyFactory::CustomFloat(TEXT("ChaseExitBuffer"));
+
+		static const FAIBlackboardKeySpec bHasCombatTargetSight = CAIKeyFactory::OptionalRuntimeValue(TEXT("bHasCombatTargetSight"), EAIBlackboardKeyValueType::Bool);
+		static const FAIBlackboardKeySpec ChaseLastSeenLocation = CAIKeyFactory::OptionalRuntimeValue(TEXT("ChaseLastSeenLocation"), EAIBlackboardKeyValueType::Vector);
 	}
 
 	namespace Alert

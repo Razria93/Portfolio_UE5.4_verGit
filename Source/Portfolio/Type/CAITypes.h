@@ -107,6 +107,12 @@ struct FCombatParticipationProjectionContext
 	UPROPERTY(Transient)
 	bool bHasCombatParticipationProjection = false;
 
+	UPROPERTY(Transient)
+	bool bUseChaseLastSeenLocation = false;
+
+	UPROPERTY(Transient)
+	FVector ChaseLastSeenLocation = FVector::ZeroVector;
+
 public:
 	bool ShouldEngage() const
 	{
