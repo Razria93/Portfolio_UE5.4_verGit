@@ -281,6 +281,8 @@ void UCCombatHUDPresenterComponent::RefreshActions()
 				? EHUDActionState::Ready : EHUDActionState::Unavailable;
 		}
 
+		next.bCounterOpportunityOpen = Defense.IsValid() && Defense->GetOpenCounterOpportunityTarget();
+
 		const bool bExternalInputAllowed = !Execution.IsValid() || Execution->GetExternalCombatInputPolicy() == EExternalCombatInputPolicy::Normal;
 
 		if (bExternalInputAllowed && Defense.IsValid() && Defense->IsGuardingPose())

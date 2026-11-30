@@ -438,7 +438,7 @@ void UCActionComponent::HandleApplyActionStarted(const UCAction* InAction, const
 
 	ClearPendingStartFacing();
 
-	if (ActiveActionType != EActionType::ComboAttack) return;
+	if (ActiveActionType == EActionType::CounterRush) return;
 	if (!ActiveActionData.bFaceCombatTargetOnStart)
 	{
 		FActionFacingDebug::Record(this, InActionGeneration, nullptr, TEXT("Disabled"), TEXT("OptionOff"));

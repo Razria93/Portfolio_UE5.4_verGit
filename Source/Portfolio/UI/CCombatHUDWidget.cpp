@@ -176,6 +176,7 @@ void UCCombatHUDWidget::ResetWidgetRuntime()
 	GuardImage = nullptr;
 	DodgeImage = nullptr;
 	CounterImage = nullptr;
+	CounterOpportunityOutline = nullptr;
 	ExecutionImage = nullptr;
 
 	PlayerCells.Reset();
@@ -376,6 +377,8 @@ void UCCombatHUDWidget::BuildActionPanel(UCanvasPanel* Root)
 	GuardImage = AddActionSlot(FVector2D(92, 30), GuardIcon.Get());
 	DodgeImage = AddActionSlot(FVector2D(0, 112), DodgeIcon.Get());
 	CounterImage = AddActionSlot(FVector2D(184, 112), CounterIcon.Get());
+	CounterOpportunityOutline = AddImage(SkillsPanel, FVector2D(187, 115), FVector2D(66, 66), FLinearColor::White);
+	CounterOpportunityOutline->SetBrush(FSlateRoundedBoxBrush(FLinearColor::Transparent, 33.f, Ink, 2.f));
 	ExecutionImage = AddActionSlot(FVector2D(92, 194), ExecutionIcon.Get());
 
 	AddSlotFrame(SkillsPanel, FVector2D(114, -38), 28.f, 14.f);
@@ -506,6 +509,12 @@ void UCCombatHUDWidget::UpdateActionPresentation()
 
 	if (CounterImage)
 		CounterImage->SetColorAndOpacity(ResolveActionTint(ViewData.Actions.CounterRush));
+
+	if (CounterOpportunityOutline)
+	{
+		const bool bShowOutline = ViewData.Actions.bCounterOpportunityOpen && ViewData.Actions.CounterRush == EHUDActionState::Unavailable;
+		CounterOpportunityOutline->SetVisibility(bShowOutline ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
+	}
 
 	if (ExecutionImage)
 	{

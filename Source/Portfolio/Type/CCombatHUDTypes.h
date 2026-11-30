@@ -82,6 +82,9 @@ struct FHUDActionViewData
 	bool bPerfectDodgeActive = false;
 
 	UPROPERTY(BlueprintReadOnly)
+	bool bCounterOpportunityOpen = false;
+
+	UPROPERTY(BlueprintReadOnly)
 	EHUDActionState Execution = EHUDActionState::Unavailable;
 
 	UPROPERTY(BlueprintReadOnly)
@@ -96,6 +99,7 @@ struct FHUDActionViewData
 			&& Dodge == Other.Dodge
 			&& CounterRush == Other.CounterRush
 			&& bPerfectDodgeActive == Other.bPerfectDodgeActive
+			&& bCounterOpportunityOpen == Other.bCounterOpportunityOpen
 			&& Execution == Other.Execution
 			&& ExecutionOutcome == Other.ExecutionOutcome
 			&& bParrySuccess == Other.bParrySuccess;

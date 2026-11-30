@@ -248,7 +248,7 @@ void UCDefenseComponent::EndPerfectDodgeExecution(uint64 InGeneration, bool bCom
 	PerfectAttacker.Reset();
 }
 
-AActor* UCDefenseComponent::GetCounterRushTarget() const
+AActor* UCDefenseComponent::GetOpenCounterOpportunityTarget() const
 {
 	AActor* target = CounterTarget.Get();
 	if (CounterSerial == 0 || !IsValid(target) || target->IsActorBeingDestroyed()
@@ -256,9 +256,6 @@ AActor* UCDefenseComponent::GetCounterRushTarget() const
 		|| !IsValid(HealthComp_Injected) || !HealthComp_Injected->IsAlive()) return nullptr;
 	const UCHealthComponent* targetHealth = target->FindComponentByClass<UCHealthComponent>();
 	if (!IsValid(targetHealth) || !targetHealth->IsAlive()) return nullptr;
-	if (!FMath::IsFinite(DodgeTuning.CounterMaxDistance) || DodgeTuning.CounterMaxDistance <= 0.f
-		|| FVector::DistSquared(target->GetActorLocation(), OwnerCharacter_Injected->GetActorLocation())
-			> FMath::Square(DodgeTuning.CounterMaxDistance)) return nullptr;
 	if (bCounterTransition && ReservedCounterSerial != 0 && ReservedCounterSerial == CounterSerial)
 		return target;
 	if (PerfectGeneration != 0)
@@ -271,6 +268,17 @@ AActor* UCDefenseComponent::GetCounterRushTarget() const
 			|| instance->GetPosition() < DodgeTuning.CounterConnectStart) return nullptr;
 	}
 	else if (DodgeTuning.bUseMontageCounterWindow || CounterExpiresAt <= FPlatformTime::Seconds()) return nullptr;
+	return target;
+}
+
+AActor* UCDefenseComponent::GetCounterRushTarget() const
+{
+	AActor* target = GetOpenCounterOpportunityTarget();
+	if (!IsValid(target)) return nullptr;
+	if (!FMath::IsFinite(DodgeTuning.CounterMaxDistance) || DodgeTuning.CounterMaxDistance <= 0.f
+		|| FVector::DistSquared(target->GetActorLocation(), OwnerCharacter_Injected->GetActorLocation())
+			> FMath::Square(DodgeTuning.CounterMaxDistance)) return nullptr;
+
 	return target;
 }
 

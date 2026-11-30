@@ -121,6 +121,9 @@ private:
 	TObjectPtr<UImage> CounterImage;
 
 	UPROPERTY(Transient)
+	TObjectPtr<UImage> CounterOpportunityOutline;
+
+	UPROPERTY(Transient)
 	TObjectPtr<UImage> ExecutionImage;
 
 private:
