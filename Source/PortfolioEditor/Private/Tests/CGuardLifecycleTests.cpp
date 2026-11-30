@@ -6,6 +6,7 @@
 #include "Character/Player/CPlayer.h"
 #include "Action/CAction_Guard.h"
 #include "Action/CAction_ComboAttack.h"
+#include "Reaction/CReaction_Hit.h"
 #include "Component/CActionComponent.h"
 #include "Component/CActionOrchestratorComponent.h"
 #include "Component/CActionFeedbackComponent.h"
@@ -146,6 +147,39 @@ bool FGuardReleaseLifecycleTest::RunTest(const FString& Parameters)
 			TestTrue(TEXT("Rejected GuardOut allows a future guard start"),f.Refs.DefenseComponent->CanStartGuard());
 		}
 	}
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FGuardHitInterventionTest, "Portfolio.Combat.Guard.HitIntervention",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FGuardHitInterventionTest::RunTest(const FString& Parameters)
+{
+	using namespace GuardLifecycleTest;
+	FFixture fixture;
+	const FActionExecutionContext guardIn = Prepare(fixture.Player, EActionType::Guard,
+		GetGuardActionPhaseIndex(EGuardActionPhase::In), UCAction_Guard::StaticClass());
+	const FActionExecutionContext guardOut = Prepare(fixture.Player, EActionType::Guard,
+		GetGuardActionPhaseIndex(EGuardActionPhase::Out), UCAction_Guard::StaticClass());
+
+	FExecutionInterventionQuery query;
+	query.StopReason = EExecutionStopReason::Interrupted;
+	query.ActivePart.bIsValid = true;
+	query.ActivePart.ParticipantDomain = EExecutionDomain::Action;
+	query.ActivePart.ActionContext = guardIn;
+	query.IncomingPart.bIsValid = true;
+	query.IncomingPart.ParticipantDomain = EExecutionDomain::Reaction;
+
+	FReactionExecutionContext& hit = query.IncomingPart.ReactionContext;
+	hit.ReactionDataKey.MatchMode = EReactionDataMatchMode::Global;
+	hit.ReactionDataKey.ReactionType = EReactionType::Hit;
+	hit.ReactionData.ReactionDataKey = hit.ReactionDataKey;
+	hit.ReactionData.ReactionExecutorKey = UCReaction_Hit::StaticClass();
+	hit.ReactionData.Montage = NewObject<UAnimMontage>();
+	hit.ReactionExecutor = NewObject<UCReaction_Hit>(fixture.Refs.ReactionComponent);
+
+	TestTrue(TEXT("Guard In allows a confirmed Hit to interrupt"), guardIn.ActionExecutor->AllowIntervention(query));
+	query.ActivePart.ActionContext = guardOut;
+	TestFalse(TEXT("Guard Out does not gain the Guard In permission"), guardOut.ActionExecutor->AllowIntervention(query));
 	return true;
 }
 
