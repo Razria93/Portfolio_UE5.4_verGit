@@ -39,6 +39,7 @@
 #include "Camera/CameraComponent.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Engine/SkeletalMesh.h"
+#include "SkinnedAssetCompiler.h"
 #include "Engine/World.h"
 #include "GameFramework/PlayerController.h"
 #include "GameFramework/CharacterMovementComponent.h"
@@ -591,6 +592,26 @@ bool FDodgeAuthoredPlaybackTest::RunTest(const FString& Parameters)
 {
 	using namespace CombatDodgeTest;
 	FFixture f;
+
+	// Prepare the authored assets before the real-time counter opportunity starts.
+	USkeletalMesh* stellar = LoadObject<USkeletalMesh>(nullptr, TEXT("/Game/01_Character/Asset/StellarGirlCeleste/Mesh/SK_Celeste_01"));
+	UClass* playerClass = LoadClass<ACPlayer>(nullptr, TEXT("/Game/01_Character/01_Player/BP_CPlayer_Stellar.BP_CPlayer_Stellar_C"));
+	ACPlayer* playerDefaults = playerClass ? Cast<ACPlayer>(playerClass->GetDefaultObject()) : nullptr;
+	UCActionComponent* authoredActions = playerDefaults ? playerDefaults->FindComponentByClass<UCActionComponent>() : nullptr;
+	if (!TestNotNull(TEXT("Authored action configuration"), authoredActions)) return false;
+	UAnimMontage* rushMontage = nullptr;
+	for (const FActionData& entry : Field<TArray<FActionData>>(authoredActions, TEXT("ActionDatas")))
+	{
+		if (entry.ActionDataKey.ActionType == EActionType::CounterRush
+			&& entry.ActionExecutorKey && entry.ActionExecutorKey->IsChildOf(UCAction_CounterRush::StaticClass()))
+		{
+			rushMontage = entry.Montage;
+			break;
+		}
+	}
+	if (!TestNotNull(TEXT("Stellar fixture mesh"), stellar) || !TestNotNull(TEXT("Authored rush montage"), rushMontage)) return false;
+	FSkinnedAssetCompilingManager::Get().FinishCompilation({ stellar });
+
 	f.References.ReactionFeedbackComponent->InitializeReferences(f.References);
 	UAnimMontage* normal = LoadObject<UAnimMontage>(nullptr, TEXT("/Game/04_Montage/Dodge/Default/M_Dodge"));
 	f.Montage = normal;
@@ -634,22 +655,6 @@ bool FDodgeAuthoredPlaybackTest::RunTest(const FString& Parameters)
 	TestFalse(TEXT("Authored complete reaction notify exits success"), f.References.ReactionComponent->IsActive());
 	TestFalse(TEXT("Authored completion clears perfect immunity"), f.Defense->IsPerfectDodgeActive());
 	TestNotNull(TEXT("Authored completion grants opportunity"), f.Defense->GetCounterRushTarget());
-	USkeletalMesh* stellar = LoadObject<USkeletalMesh>(nullptr, TEXT("/Game/01_Character/Asset/StellarGirlCeleste/Mesh/SK_Celeste_01"));
-	UClass* playerClass = LoadClass<ACPlayer>(nullptr, TEXT("/Game/01_Character/01_Player/BP_CPlayer_Stellar.BP_CPlayer_Stellar_C"));
-	ACPlayer* playerDefaults = playerClass ? Cast<ACPlayer>(playerClass->GetDefaultObject()) : nullptr;
-	UCActionComponent* authoredActions = playerDefaults ? playerDefaults->FindComponentByClass<UCActionComponent>() : nullptr;
-	if (!TestNotNull(TEXT("Authored action configuration"), authoredActions)) return false;
-	UAnimMontage* rushMontage = nullptr;
-	for (const FActionData& entry : Field<TArray<FActionData>>(authoredActions, TEXT("ActionDatas")))
-	{
-		if (entry.ActionDataKey.ActionType == EActionType::CounterRush
-			&& entry.ActionExecutorKey && entry.ActionExecutorKey->IsChildOf(UCAction_CounterRush::StaticClass()))
-		{
-			rushMontage = entry.Montage;
-			break;
-		}
-	}
-	if (!TestNotNull(TEXT("Stellar fixture mesh"), stellar) || !TestNotNull(TEXT("Authored rush montage"), rushMontage)) return false;
 	f.Player->GetMesh()->SetSkeletalMesh(stellar);
 	f.Player->GetMesh()->InitAnim(true);
 	UCAction_CounterRush* rush = NewObject<UCAction_CounterRush>(f.Actions);
