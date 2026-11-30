@@ -57,6 +57,8 @@ public:
 	// Shared Dispatch Diagnostic Hook
 	static void RecordCombatResultDispatchForAudit(const FCombatSignalTargetPacket& InTargetPacket, const FCombatResultPacket& InResultPacket, const AActor* InReceiverActor, const TCHAR* InEvent);
 
+	static void RecordBetaEnergyForAudit(const AActor* InOwner, const TCHAR* InEvent, int32 InPrevious, int32 InCurrent, uint64 InSerial, EActionType InActionType = EActionType::None);
+
 	static void RecordBurstGaugeForAudit(const AActor* InOwner, int32 InPrevious, int32 InCurrent, uint64 InResultSerial);
 	static void RecordCounterAttackForAudit(const AActor* InOwner, const TCHAR* InEvent, uint64 InOpportunitySerial, uint32 InActionRequestSerial, int32 InPrevious, int32 InCurrent);
 };

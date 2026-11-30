@@ -13,6 +13,8 @@
 
 struct FCombatSignalTargetPacket;
 struct FReactionExecutionLifecycleEvent;
+struct FDamageSpecKey;
+DECLARE_MULTICAST_DELEGATE(FBetaEnergyValuesChanged);
 DECLARE_MULTICAST_DELEGATE(FBurstGaugeValuesChanged);
 
 UCLASS()
@@ -41,6 +43,30 @@ private:
 
 	UPROPERTY(EditDefaultsOnly, Category = "CharacterSetup")
 	FPlayerCameraSetup CameraSetup;
+
+	UPROPERTY(EditDefaultsOnly, Category = "Resource|Beta Energy", meta = (ClampMin = "0"))
+	int32 MaxBetaEnergy = 0;
+
+	UPROPERTY(EditDefaultsOnly, Category = "Resource|Beta Energy", meta = (ClampMin = "1"))
+	int32 BetaEnergyPerBasicHit = 200;
+
+	UPROPERTY(EditDefaultsOnly, Category = "Resource|Beta Energy", meta = (ClampMin = "0"))
+	int32 BetaEnergyPerComboFinisher = 0;
+
+	UPROPERTY(EditDefaultsOnly, Category = "Resource|Beta Energy", meta = (ClampMin = "0"))
+	int32 BetaEnergyPerPerfectParry = 0;
+
+	UPROPERTY(EditDefaultsOnly, Category = "Resource|Beta Energy", meta = (ClampMin = "1"))
+	int32 SlashBetaEnergyCost = 400;
+
+	UPROPERTY(EditDefaultsOnly, Category = "Resource|Beta Energy", meta = (ClampMin = "1"))
+	int32 TripletBetaEnergyCost = 600;
+
+	UPROPERTY(EditDefaultsOnly, Category = "Combat|Beta Energy", meta = (ClampMin = "1"))
+	int32 ShockwaveBetaEnergyCost = 600;
+
+	UPROPERTY(EditDefaultsOnly, Category = "Resource|Beta Energy", meta = (ClampMin = "0"))
+	int32 ShieldBreakerBetaEnergyCost = 0;
 
 	UPROPERTY(EditDefaultsOnly, Category = "Resource|Burst Gauge", meta = (ClampMin = "0"))
 	int32 MaxBurstGauge = 0;
@@ -121,6 +147,12 @@ protected:
 
 private:
 	UPROPERTY(Transient)
+	int32 CurrentBetaEnergy = 0;
+
+	UPROPERTY(Transient)
+	uint64 LastBetaEnergyComboGeneration = 0;
+
+	UPROPERTY(Transient)
 	int32 CurrentBurstGauge = 0;
 	TWeakObjectPtr<AActor> CounterAttackAttacker;
 	uint64 CounterAttackOpportunitySerial = 0;
@@ -140,6 +172,10 @@ private:
 	void HandleOwnerDeadStateChanged(EDeadState InPreviousDeadState, EDeadState InNewDeadState);
 
 private:
+	// Beta Energy
+	void HandleOutgoingDamageCommitted(const FDamageSpecKey& InDamageSpecKey, uint64 InResultSerial, uint64 InActionGeneration);
+	void GrantBetaEnergy(int32 InAmount, uint64 InResultSerial, const TCHAR* InEvent);
+
 	void HandleIncomingCombatResult(const FCombatSignalTargetPacket& InPacket);
 	void HandleCounterAttackReactionLifecycle(const FReactionExecutionLifecycleEvent& InEvent);
 	void ClearCounterAttackReservation();
@@ -200,6 +236,16 @@ public:
 	FActionRequestResult HandleStopJump();
 
 	FActionRequestResult HandleEquipmentAction(EEquipmentActionIntent InEquipmentActionIntent);
+	// Beta Energy
+	int32 GetBetaEnergyCost(EActionType InActionType) const;
+
+	int32 GetCurrentBetaEnergy() const { return CurrentBetaEnergy; }
+	int32 GetMaxBetaEnergy() const { return MaxBetaEnergy; }
+	bool CanSpendBetaEnergy(EActionType InActionType) const;
+	bool TrySpendBetaEnergy(EActionType InActionType, uint32 InActionRequestSerial);
+
+	FBetaEnergyValuesChanged OnBetaEnergyValuesChanged;
+
 	int32 GetCurrentBurstGauge() const { return CurrentBurstGauge; }
 	int32 GetMaxBurstGauge() const { return MaxBurstGauge; }
 

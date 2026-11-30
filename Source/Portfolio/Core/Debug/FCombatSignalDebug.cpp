@@ -20,6 +20,12 @@ namespace
 		0,
 		TEXT("Print combat signal debug dump logs. 0: disabled, 1: enabled."),
 		ECVF_Default);
+	TAutoConsoleVariable<int32> CVarBetaEnergyAudit(
+		TEXT("Portfolio.Debug.BetaEnergyAudit"),
+		0,
+		TEXT("Print beta energy gain and Slash cost. 0: disabled, 1: enabled."),
+		ECVF_Default);
+
 	TAutoConsoleVariable<int32> CVarBurstGaugeAudit(
 		TEXT("Portfolio.Debug.BurstGaugeAudit"),
 		0,
@@ -446,6 +452,20 @@ void FCombatSignalDebug::RecordCombatResultDispatchForAudit(const FCombatSignalT
 		*GetNameSafe(InTargetPacket.Context.TargetActor),
 		InResultPacket.CommittedDamage));
 }
+
+void FCombatSignalDebug::RecordBetaEnergyForAudit(const AActor* InOwner, const TCHAR* InEvent, int32 InPrevious, int32 InCurrent, uint64 InSerial, EActionType InActionType)
+{
+#if !UE_BUILD_SHIPPING
+	if (CVarBetaEnergyAudit.GetValueOnGameThread() == 0) return;
+	const FString actionPrefix = InActionType == EActionType::None
+		? FString()
+		: StaticEnum<EActionType>()->GetNameStringByValue(static_cast<int64>(InActionType));
+	FLog::Log(FString::Printf(TEXT("[BetaEnergy|%s%s] Owner=%s | Serial=%llu | BE=%d->%d"),
+		*actionPrefix, InEvent, *GetNameSafe(InOwner), static_cast<unsigned long long>(InSerial), InPrevious, InCurrent));
+#endif
+}
+
+// Burst Gauge Diagnostic Hook
 
 void FCombatSignalDebug::RecordBurstGaugeForAudit(const AActor* InOwner, int32 InPrevious, int32 InCurrent, uint64 InResultSerial)
 {
