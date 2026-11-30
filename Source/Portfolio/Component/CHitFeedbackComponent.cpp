@@ -5,6 +5,7 @@
 #include "ProjectGlobal.h"
 
 #include "Action/CGroundDashPresentation.h"
+#include "Weapon/CShockwaveProjectile.h"
 #include "Core/Debug/FCombatFeedbackDebug.h"
 #include "Core/Profiling/CCombatFeedbackProfiling.h"
 #include "System/Combat/CWorldSubsystem_CombatFeedback.h"
@@ -55,6 +56,11 @@ bool UCHitFeedbackComponent::ValidateRequiredComponentReferences() const
 
 void UCHitFeedbackComponent::CaptureOutgoingContactOverrides(FCombatSignalTargetPayload& InOutPayload) const
 {
+	if (const ACShockwaveProjectile* shockwave = Cast<ACShockwaveProjectile>(InOutPayload.DamageCauser))
+	{
+		InOutPayload.bSuppressSourceHitStop |= shockwave->SuppressesSourceHitStop();
+	}
+
 	const UCHitFeedbackComponent* source = ResolveSourceFeedback(InOutPayload.SourceActor);
 	if (!source) return;
 

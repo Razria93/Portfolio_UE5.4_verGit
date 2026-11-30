@@ -1,5 +1,7 @@
 #if WITH_DEV_AUTOMATION_TESTS
 #include "Misc/AutomationTest.h"
+#include "Components/BoxComponent.h"
+#include "Weapon/CShockwaveProjectile.h"
 #include "System/Combat/CWorldSubsystem_CombatFeedback.h"
 #include "Engine/Engine.h"
 #include "Engine/World.h"
@@ -235,4 +237,35 @@ bool FCombatTimeEnvelopeTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("Invalid envelope returns no lease"), f.Feedback->RequestPerfectDodgeSlow(f.Bystander, nullptr, profile, .1f), uint64(0));
 	return true;
 }
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FShockwaveLaunchObstructionTest, "Portfolio.Combat.Shockwave.CloseWall",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FShockwaveLaunchObstructionTest::RunTest(const FString&)
+{
+	CombatTimeEffectsTest::FFixture fixture;
+	const FVector start(0., 0., 100.);
+	const FVector launch(100., 0., 100.);
+	const FVector extent(10., 10., 10.);
+	FHitResult hit;
+	TestFalse(TEXT("Open path can release"), ACShockwaveProjectile::FindLaunchObstruction(
+		fixture.Player, nullptr, start, launch, FQuat::Identity, extent, hit));
+
+	AActor* wall = fixture.World->SpawnActor<AActor>();
+	UBoxComponent* box = NewObject<UBoxComponent>(wall);
+	wall->SetRootComponent(box);
+	box->SetBoxExtent(FVector(4., 100., 100.));
+	box->SetCollisionEnabled(ECollisionEnabled::QueryOnly);
+	box->SetCollisionObjectType(ECC_WorldStatic);
+	box->SetCollisionResponseToAllChannels(ECR_Block);
+	box->RegisterComponent();
+	wall->SetActorLocation(FVector(50., 0., 100.));
+
+	for (int32 release = 0; release < 3; ++release)
+	{
+		TestTrue(TEXT("Close wall blocks the release sweep"), ACShockwaveProjectile::FindLaunchObstruction(
+			fixture.Player, nullptr, start, launch, FQuat::Identity, extent, hit));
+		TestEqual(TEXT("Blocking contact owns the hit"), hit.GetActor(), wall);
+	}
+	return true;
+}
+
 #endif
