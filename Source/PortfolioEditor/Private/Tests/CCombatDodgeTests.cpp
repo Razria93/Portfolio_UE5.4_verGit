@@ -2,6 +2,8 @@
 #include "Misc/AutomationTest.h"
 #include "Tests/CCombatKnockbackProbe.h"
 #include "Action/CAction_ComboAttack.h"
+#include "Action/CAction_ShieldBreaker.h"
+#include "Action/CAction_Slash.h"
 #include "HAL/IConsoleManager.h"
 #include "Misc/ScopeExit.h"
 #include "Reaction/CReaction_Hit.h"
@@ -1689,6 +1691,140 @@ bool FResourceHitInterventionTest::RunTest(const FString&)
 
 	f.Target->OnCombatSignalTargetReactionResolved.Remove(resultHandle);
 	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBetaSkillComboCancelTest, "Portfolio.Combat.BetaSkill.ComboCancel",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FBetaSkillComboCancelTest::RunTest(const FString&)
+{
+	const auto checkSkill = [&](ECombatActionIntent inIntent, EActionType inType)
+	{
+		using namespace CombatDodgeTest;
+		FEditorScriptExecutionGuard scriptExecutionGuard;
+		FFixture f;
+		if (!TestNotNull(TEXT("Fixture montage"), f.Montage)) return false;
+		f.Player->DispatchBeginPlay();
+		f.References.ActionOrchestratorComponent->InitializeReferences(f.References);
+		Field<int32>(f.Player, TEXT("MaxBetaEnergy")) = 1400;
+		Field<EWeaponType>(f.References.WeaponComponent, TEXT("CurrentWeaponType")) = EWeaponType::Sword;
+
+		FActorSpawnParameters spawn;
+		spawn.bDeferConstruction = true;
+		auto* weapon = f.World->SpawnActor<ACWeaponActor>(spawn);
+		weapon->PivotSocketName = NAME_None;
+		weapon->FinishSpawning(FTransform::Identity);
+		weapon->SetOwner(f.Player);
+		weapon->InitializeReferences(f.References);
+		Field<ACWeaponActor*>(f.References.WeaponComponent, TEXT("WeaponActor")) = weapon;
+
+		auto* combo = NewObject<UCAction_ComboAttack>(f.Actions);
+		UCAction_BetaAttack* skill = nullptr;
+		const ECombatActionIntent intent = inIntent;
+		switch (intent)
+		{
+		case ECombatActionIntent::Slash: skill = NewObject<UCAction_Slash>(f.Actions); break;
+		case ECombatActionIntent::ShieldBreaker: skill = NewObject<UCAction_ShieldBreaker>(f.Actions); break;
+		default: skill = NewObject<UCAction_BetaAttack>(f.Actions); break;
+		}
+		Field<int32>(f.Player, TEXT("TripletBetaEnergyCost")) = 600;
+		Field<int32>(f.Player, TEXT("SlashBetaEnergyCost")) = 600;
+		Field<int32>(f.Player, TEXT("ShockwaveBetaEnergyCost")) = 600;
+		Field<int32>(f.Player, TEXT("ShieldBreakerBetaEnergyCost")) = 600;
+		combo->InitializeReferences(f.References);
+		skill->InitializeReferences(f.References);
+		auto& data = Field<TMap<FActionDataKey, FActionData>>(f.Actions, TEXT("ActionDataMap"));
+		auto& executors = Field<TMap<UClass*, UCAction*>>(f.Actions, TEXT("ActionExecutorMap"));
+		executors.Add(combo->GetClass(), combo);
+		executors.Add(skill->GetClass(), skill);
+
+		FActionData comboData[4];
+		for (int32 index = 0; index < UE_ARRAY_COUNT(comboData); ++index)
+		{
+			FActionData& row = comboData[index];
+			row.ActionDataKey = FActionDataKey{ EActionType::ComboAttack, index };
+			row.ActionExecutorKey = combo->GetClass();
+			row.Montage = DuplicateObject<UAnimMontage>(f.Montage, GetTransientPackage());
+			row.TripletCancelRecoveryRange = FVector2D(.20 + index * .05, .70);
+			data.Add(row.ActionDataKey, row);
+		}
+		FActionData tripletData;
+		tripletData.ActionDataKey = FActionDataKey{ inType, 0 };
+		tripletData.ActionExecutorKey = skill->GetClass();
+		tripletData.Montage = DuplicateObject<UAnimMontage>(f.Montage, GetTransientPackage());
+		data.Add(tripletData.ActionDataKey, tripletData);
+
+		const auto startCombo = [&](int32 InIndex)
+		{
+			FActionExecutionResult start = f.MakeStart();
+			auto& context = start.ResolvedContext;
+			context.ActionData = comboData[InIndex];
+			context.ActionDataKey = context.ActionData.ActionDataKey;
+			context.ActionExecutor = combo;
+			context.ActionRequestSerial = 100 + InIndex;
+			return f.Actions->ApplyActionDecision(start);
+		};
+		const auto request = [&]() { return f.Player->HandleCombatAction(intent); };
+		auto* anim = f.Player->GetMesh()->GetAnimInstance();
+		for (int32 index = 0; index < UE_ARRAY_COUNT(comboData); ++index)
+		{
+			Field<int32>(f.Player, TEXT("CurrentBetaEnergy")) = 1200;
+			if (!TestTrue(TEXT("Combo step begins"), startCombo(index))) return false;
+			const uint64 generation = f.Actions->GetActiveActionGeneration();
+			UAnimMontage* current = comboData[index].Montage;
+			anim->Montage_SetPosition(current, .10f);
+			TestFalse(TEXT("Early input preserves the combo"), request().IsAccepted());
+			anim->Montage_SetPosition(current, .75f);
+			TestFalse(TEXT("Late input preserves the combo"), request().IsAccepted());
+			anim->Montage_SetPosition(current, .5f);
+			Field<bool>(weapon, TEXT("bHitWindowOpened")) = true;
+			TestFalse(TEXT("Actual open blade still blocks cancellation"), request().IsAccepted());
+			Field<bool>(weapon, TEXT("bHitWindowOpened")) = false;
+			Field<int32>(f.Player, TEXT("CurrentBetaEnergy")) = 599;
+			TestFalse(TEXT("Insufficient BE"), request().IsAccepted());
+			TestEqual(TEXT("Insufficient BE is preserved"), f.Player->GetCurrentBetaEnergy(), 599);
+			Field<int32>(f.Player, TEXT("CurrentBetaEnergy")) = 1200;
+			data.FindChecked(tripletData.ActionDataKey).Montage = NewObject<UAnimMontage>(GetTransientPackage());
+			TestFalse(TEXT("Invalid playback rejects the cancel before stopping the combo"), request().IsAccepted());
+			data.Add(tripletData.ActionDataKey, tripletData);
+			TestEqual(TEXT("Rejected requests preserve the active combo generation"), f.Actions->GetActiveActionGeneration(), generation);
+			TestEqual(TEXT("Failed playback does not spend BE"), f.Player->GetCurrentBetaEnergy(), 1200);
+
+			if (index + 1 < UE_ARRAY_COUNT(comboData))
+			{
+				combo->OpenReserveChainWindow();
+				TestTrue(TEXT("Plain combo can reserve the next step"),
+					f.Player->HandleCombatAction(ECombatActionIntent::ComboAttack).IsAccepted());
+			}
+			const FActionRequestResult result = request();
+			if (!TestEqual(FString::Printf(TEXT("Beta skill intervenes on step %d (reject reason %d)"),
+				index + 1, static_cast<int32>(result.RejectReason)), result.ResultType, EActionRequestResultType::Intervened)) return false;
+			TestTrue(TEXT("Beta skill owns the active execution"), f.Actions->GetActiveActionExecutor() == skill);
+			TestEqual(TEXT("Successful beta skill costs 600"), f.Player->GetCurrentBetaEnergy(), 600);
+			combo->ConsumeChain();
+			TestTrue(TEXT("The old combo cannot consume its reservation"), f.Actions->GetActiveActionExecutor() == skill);
+			TestFalse(TEXT("Repeat input cannot restart an active beta skill"), request().IsAccepted());
+			TestEqual(TEXT("Repeat input does not spend more BE"), f.Player->GetCurrentBetaEnergy(), 600);
+			TestFalse(TEXT("No abandoned blade window"), weapon->IsHitWindowOpened());
+			f.Actions->CancelActiveActionForSystem();
+		}
+
+		if (!TestTrue(TEXT("Start a normal combo for the chain regression"), startCombo(0))) return false;
+		combo->OpenReserveChainWindow();
+		TestTrue(TEXT("Normal combo accepts a reserve input"),
+			f.Player->HandleCombatAction(ECombatActionIntent::ComboAttack).IsAccepted());
+		combo->ConsumeChain();
+		TestTrue(TEXT("Ordinary chain reaches the second attack"), f.Actions->GetActiveActionExecutor() == combo
+			&& combo->GetActiveDataKey().ActionIndex == 1);
+		TestFalse(TEXT("Next step owns its own recovery timing"), request().IsAccepted());
+		return true;
+	};
+
+	bool bPassed = true;
+	bPassed &= checkSkill(ECombatActionIntent::Triplet, EActionType::Triplet);
+	bPassed &= checkSkill(ECombatActionIntent::Slash, EActionType::Slash);
+	bPassed &= checkSkill(ECombatActionIntent::Shockwave, EActionType::Shockwave);
+	bPassed &= checkSkill(ECombatActionIntent::ShieldBreaker, EActionType::ShieldBreaker);
+	return bPassed;
 }
 
 #endif

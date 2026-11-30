@@ -52,6 +52,10 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Intervention|Allow")
 	TArray<FExecutionInterventionAllowRule> AllowInterventionRules;
 
+	// Combo attack montage seconds for a late beta skill cancel.
+	UPROPERTY(EditAnywhere, Category = "Intervention|Allow")
+	FVector2D TripletCancelRecoveryRange = FVector2D::ZeroVector;
+
 	// Montage seconds. An empty interval leaves the authored intervention rules alone.
 	UPROPERTY(EditAnywhere, Category = "Intervention|Allow")
 	FVector2D ResourceHitInterventionRange = FVector2D::ZeroVector;
