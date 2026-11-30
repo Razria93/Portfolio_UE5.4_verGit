@@ -275,18 +275,6 @@ bool UCReactionComponent::CancelActiveReactionForSystem()
 
 // Execution Result Hooks
 
-void UCReactionComponent::HandleApplyReactionStarted(const UCReaction* InReaction, uint64 InReactionGeneration)
-{
-	if (!IsActiveReactionGeneration(InReactionGeneration) || InReaction != ActiveReactionExecutor
-		|| !IsValid(InReaction) || !InReaction->IsActive()) return;
-	if (ActiveReactionType == EReactionType::PerfectDodge && IsValid(DefenseComp_Injected))
-	{
-		DefenseComp_Injected->BeginPerfectDodgeExecution(InReactionGeneration, ActiveReactionData.Montage, ActiveReactionContext.CombatSignalResultSerial);
-		if (DefenseComp_Injected->IsPerfectDodgeActive() && IsValid(ReactionFeedbackComp_Injected))
-			ReactionFeedbackComp_Injected->PlayPerfectDodgeSuccess(DefenseComp_Injected->GetPerfectDodgeAttacker(), ActiveReactionContext.CombatSignalResultSerial);
-	}
-}
-
 void UCReactionComponent::HandleApplyReactionFinished(const UCReaction* InReaction, EReactionFinishReason InFinishReason)
 {
 	if (!IsActive())

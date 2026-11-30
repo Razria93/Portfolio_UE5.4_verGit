@@ -19,12 +19,17 @@ public:
 
 	// Decision
 	FExecutionDecisionResult ResolveExecutionDecision(const FExecutionDecisionQuery& InQuery) const override;
-	bool Start(const FReactionData& InData) override;
 
 	// Intervention
 	bool WantIntervention(const FExecutionInterventionQuery& InQuery) const override;
 	bool AllowIntervention(const FExecutionInterventionQuery& InQuery) const override;
 
+
+public:
+	// Lifecycle
+	bool Start(const FReactionData& InData) override;
+
 protected:
+	void CommitStarted(uint64 InGeneration) override;
 	void StopMontage(float InBlendOutTime) override;
 };

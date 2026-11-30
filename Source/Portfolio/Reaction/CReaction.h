@@ -88,6 +88,7 @@ protected:
 public:
 	// Lifecycle
 	virtual bool Start(const FReactionData& InData);
+	virtual void CommitStarted(uint64 InGeneration);
 	virtual void Interrupt(const FExecutionInterventionDirective& InDirective);
 	virtual void Stop(EReactionStopReason InStopReason);
 	virtual void Complete();

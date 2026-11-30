@@ -115,10 +115,11 @@ public:
 	void BeginDodgeExecution(uint64 InGeneration, UAnimMontage* InMontage, int32 InMontageInstanceId);
 	void EndDodgeExecution(uint64 InGeneration);
 	void ClearDodgeState();
-	EDamageDefenseOutcome ResolveDodgeContact();
-	void PreparePerfectDodge(uint64 InResultSerial, AActor* InAttacker = nullptr);
-	void FinishPerfectDodgeRequest(uint64 InResultSerial);
-	void BeginPerfectDodgeExecution(uint64 InGeneration, UAnimMontage* InMontage, uint64 InResultSerial);
+	EDamageDefenseOutcome ResolveDodgeContact() const;
+	void ConsumePerfectDodgeContact();
+	void SetPendingPerfectDodgeRequest(uint64 InResultSerial, AActor* InAttacker = nullptr);
+	void ClearPendingPerfectDodgeRequest(uint64 InResultSerial);
+	void BeginPerfectDodgeExecution(uint64 InGeneration, UAnimMontage* InMontage, int32 InMontageInstanceId, uint64 InResultSerial);
 	void EndPerfectDodgeExecution(uint64 InGeneration, bool bCompleted = false);
 	bool BeginCounterRushTransition();
 	void EndCounterRushTransition();

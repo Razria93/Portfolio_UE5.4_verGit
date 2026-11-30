@@ -233,7 +233,7 @@ float UCCombatSignalTargetComponent::HandleDefaultDamageEvent(float DamageAmount
 		return 0.f;
 	}
 
-	// Apply: commit accepted damage to target-side resource state.
+	// Apply: commit accepted results to target-side state.
 	CommitCombatSignalTarget(combatSignalTargetContext);
 	ResolveDamageReactionOutcome(combatSignalTargetContext);
 	ResolveDamageKnockback(combatSignalTargetPayload, combatSignalTargetContext);
@@ -242,16 +242,23 @@ float UCCombatSignalTargetComponent::HandleDefaultDamageEvent(float DamageAmount
 	const FCombatSignalTargetResult committedResult = BuildResult(combatSignalTargetContext);
 	const FCombatSignalTargetPacket combatSignalTargetPacket = BuildPacket(combatSignalTargetPayload, combatSignalTargetContext, committedResult);
 
-	// Notify: publish target outcome to reaction, feedback, and source-side result receivers.
+	TWeakObjectPtr<UCDefenseComponent> perfectDodgeDefense;
 	if (committedResult.DefenseOutcome == EDamageDefenseOutcome::PerfectDodge && IsValid(DefenseComp_Injected))
-		DefenseComp_Injected->PreparePerfectDodge(combatSignalTargetPacket.ResultSerial, InDefaultDamageEvent.SourceActor);
+	{
+		perfectDodgeDefense = DefenseComp_Injected;
+		perfectDodgeDefense->SetPendingPerfectDodgeRequest(combatSignalTargetPacket.ResultSerial, InDefaultDamageEvent.SourceActor);
+	}
+
+	// Notify: publish target outcome to reaction, feedback, and source-side result receivers.
 	if (InDefaultDamageEvent.DeliveryReceipt)
 		InDefaultDamageEvent.DeliveryReceipt->bAccepted = committedResult.bAccepted;
 
 	OnCombatSignalTargetAccepted.Broadcast(combatSignalTargetPacket);
 	DispatchAcceptedCombatResult(combatSignalTargetPacket);
-	if (committedResult.DefenseOutcome == EDamageDefenseOutcome::PerfectDodge && IsValid(DefenseComp_Injected))
-		DefenseComp_Injected->FinishPerfectDodgeRequest(combatSignalTargetPacket.ResultSerial);
+	if (UCDefenseComponent* defense = perfectDodgeDefense.Get())
+	{
+		defense->ClearPendingPerfectDodgeRequest(combatSignalTargetPacket.ResultSerial);
+	}
 	DispatchCombatResultToReceiver(combatSignalTargetPacket);
 
 	FCombatSignalDebug::RecordTargetAcceptedForAudit(combatSignalTargetPacket);
@@ -781,6 +788,11 @@ FCombatSignalTargetResult UCCombatSignalTargetComponent::BuildResult(const FComb
 void UCCombatSignalTargetComponent::CommitCombatSignalTarget(FCombatSignalTargetContext& InOutCombatSignalTargetContext)
 {
 	if (!IsValid(HealthComp_Injected)) return;
+
+	if (InOutCombatSignalTargetContext.DefenseOutcome == EDamageDefenseOutcome::PerfectDodge && IsValid(DefenseComp_Injected))
+	{
+		DefenseComp_Injected->ConsumePerfectDodgeContact();
+	}
 
 	InOutCombatSignalTargetContext.CommittedDamage = InOutCombatSignalTargetContext.bShouldCommitDamage ? CommitDamageToHealth(InOutCombatSignalTargetContext) : 0.f;
 
