@@ -91,6 +91,7 @@ private:
 	// Start Facing Runtime
 	uint64 PendingStartFacingGeneration = 0;
 	TWeakObjectPtr<AActor> PendingStartFacingTarget;
+	uint64 LastNotifyFacingGeneration = 0;
 
 	// Action Pose Scope
 	UPROPERTY(Transient)
@@ -209,10 +210,13 @@ public:
 
 	void HandleActionFeedback(FName InTriggerKey);
 	void HandleActionFeedbackWindowBegin(FName InTriggerKey);
+	void UpdateActionFeedbackWindowWeight(FName InTriggerKey, float InFadeInEndRatio, float InFadeStartRatio,
+		const FAnimNotifyEventReference& InEventReference, bool bInAllowBlendOut);
 	void HandleActionFeedbackWindowEnd(FName InTriggerKey);
 
+	void HandleActionFacingRefresh(const struct FAnimNotifyEventReference& InEventReference, float InLatestFacingPosition);
 	void HandleActionFacingTracking(const struct FAnimNotifyEventReference& InEventReference, float InFrameDeltaTime, float InMaxTrackingAngle);
-	void HandleActionCollisionWindowBegin(FName InCollisionName);
+	void HandleActionCollisionWindowBegin(FName InCollisionName, const FAnimNotifyEventReference* InNotify = nullptr, int32 InHitIndex = 0);
 	void HandleActionCollisionWindowEnd();
 
 	bool HandleActionCombatSignalCue(FName InCueTag);

@@ -547,6 +547,36 @@ void UCActionComponent::HandleActionFeedbackWindowBegin(FName InTriggerKey)
 	activeExecutor->HandleNotifyFeedback(EActionFeedbackTiming::TriggerWindowBegin, InTriggerKey);
 }
 
+void UCActionComponent::UpdateActionFeedbackWindowWeight(FName InTriggerKey, float InFadeInEndRatio, float InFadeStartRatio,
+	const FAnimNotifyEventReference& InEventReference, bool bInAllowBlendOut)
+{
+	if (!IsValid(ActionFeedbackComp_Injected)) return;
+
+	const FAnimNotifyEvent* event = InEventReference.GetNotify();
+	if (!event || event->GetDuration() <= 0.f) return;
+
+	const FAnimMontageInstance* instance = ResolveOwnedActionMontageInstance(InEventReference, bInAllowBlendOut);
+	if (!instance) return;
+
+	const float progress = (instance->GetPosition() - event->GetTriggerTime()) / event->GetDuration();
+	const float fadeInEndRatio = FMath::Min(InFadeInEndRatio, InFadeStartRatio);
+	float weight = 1.f;
+	if (progress > InFadeStartRatio && InFadeStartRatio < 1.f)
+	{
+		weight = 1.f - FMath::SmoothStep(InFadeStartRatio, 1.f, progress);
+	}
+	else if (fadeInEndRatio > 0.f)
+	{
+		weight = FMath::SmoothStep(0.f, fadeInEndRatio, progress);
+	}
+	else
+	{
+		return;
+	}
+
+	ActionFeedbackComp_Injected->UpdatePreparationOverlayWeight(InTriggerKey, weight);
+}
+
 void UCActionComponent::HandleActionFeedbackWindowEnd(FName InTriggerKey)
 {
 	if (InTriggerKey.IsNone())
@@ -563,6 +593,28 @@ void UCActionComponent::HandleActionFeedbackWindowEnd(FName InTriggerKey)
 	}
 
 	activeExecutor->HandleNotifyFeedback(EActionFeedbackTiming::TriggerWindowEnd, InTriggerKey);
+}
+
+void UCActionComponent::HandleActionFacingRefresh(const FAnimNotifyEventReference& InEventReference, float InLatestFacingPosition)
+{
+	const uint64 generation = ActiveActionGeneration;
+	if (!IsActive() || generation == 0 || generation == LastNotifyFacingGeneration) return;
+
+	const FAnimNotifyEvent* event = InEventReference.GetNotify();
+	const FAnimMontageInstance* instance = ResolveOwnedActionMontageInstance(InEventReference);
+	if (!event || !instance) return;
+
+	AActor* target = ResolveActionFacingTarget();
+	const float position = instance->GetPosition();
+	LastNotifyFacingGeneration = generation;
+	if (!FMath::IsFinite(position) || !FMath::IsFinite(InLatestFacingPosition)
+		|| position < event->GetTriggerTime() || position >= InLatestFacingPosition)
+	{
+		FActionFacingDebug::Record(this, generation, target, TEXT("Skipped"), TEXT("OutsideNotifyFacingWindow"), nullptr, nullptr, TEXT("Notify"));
+		return;
+	}
+
+	ApplyActionFacing(generation, target, TEXT("Notify"), ActiveActionData.StartFacingMaxAngle);
 }
 
 void UCActionComponent::HandleActionFacingTracking(const FAnimNotifyEventReference& InEventReference, float InFrameDeltaTime, float InMaxTrackingAngle)
@@ -582,7 +634,7 @@ void UCActionComponent::HandleActionFacingTracking(const FAnimNotifyEventReferen
 	ApplyActionFacing(ActiveActionGeneration, target, TEXT("TrackingWindow"), maxAngle, InFrameDeltaTime);
 }
 
-void UCActionComponent::HandleActionCollisionWindowBegin(FName InCollisionName)
+void UCActionComponent::HandleActionCollisionWindowBegin(FName InCollisionName, const FAnimNotifyEventReference* InNotify, int32 InHitIndex)
 {
 	if (!IsValid(WeaponComp_Injected))
 	{
@@ -599,7 +651,10 @@ void UCActionComponent::HandleActionCollisionWindowBegin(FName InCollisionName)
 
 	FCombatCollisionProfilingCounters::RecordActionCollisionWindowBegin();
 
-	WeaponComp_Injected->OpenCollisionWindow(InCollisionName, ActiveActionGeneration);
+	const uint64 sourceGeneration = InNotify
+		&& CCombatNotifyOwnership::MatchesMontageInstance(*InNotify, activeExecutor->GetActiveMontageInstanceId())
+		? ActiveActionGeneration : 0;
+	WeaponComp_Injected->OpenCollisionWindow(InCollisionName, sourceGeneration, sourceGeneration != 0 ? InHitIndex : 0);
 }
 
 void UCActionComponent::HandleActionCollisionWindowEnd()

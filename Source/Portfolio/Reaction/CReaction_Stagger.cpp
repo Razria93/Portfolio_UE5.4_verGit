@@ -28,14 +28,15 @@ FExecutionDecisionResult UCReaction_Stagger::ResolveExecutionDecision(const FExe
 		return result;
 	}
 
-	if (!CanResolveExclusiveRelationship(InQuery))
+	EExecutionRelationship relationship = EExecutionRelationship::None;
+	if (!TryResolveIndependentOrExclusiveRelationship(InQuery, relationship))
 	{
 		result.Decision = EExecutionDecision::Reject;
 		return result;
 	}
 
 	result.Decision = EExecutionDecision::Accept;
-	result.Relationship = EExecutionRelationship::Exclusive;
+	result.Relationship = relationship;
 	return result;
 }
 

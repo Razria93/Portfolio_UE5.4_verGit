@@ -143,7 +143,7 @@ bool UCEnemyHitReactiveComponent::IsEligibleHitReactiveResult(const FCombatSigna
 	if (InPacket.Result.DeadState_After != EDeadState::Alive) return false;
 
 	if (InPacket.Result.DefenseOutcome == EDamageDefenseOutcome::Guard || InPacket.Result.DefenseOutcome == EDamageDefenseOutcome::Parry) return true;
-	return InPacket.Result.bShouldCommitDamage && InPacket.Result.CommittedDamage > KINDA_SMALL_NUMBER;
+	return InPacket.Result.bShouldCommitDamage && InPacket.Result.HasAppliedDamage();
 }
 
 AActor* UCEnemyHitReactiveComponent::ResolveCombatantTarget(const FCombatSignalTargetPacket& InPacket) const

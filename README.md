@@ -283,6 +283,8 @@ git lfs pull
 3. Editor에서 `TestRoom`을 엽니다.
 4. **Play(PIE)**로 실행하고 Player / Enemy의 전투 동작을 확인합니다.
 
+최종 Annihilator 보스전을 재현하려면 로컬 에셋 번들을 준비한 뒤 `/Game/SciFi/SciFiMap_Annihilator_Final`을 엽니다. 최종 맵의 에셋 복원 절차, 조작 키, 플레이어·보스 수치는 [최종 SciFi 실행 안내](Scripts/Release/FinalSciFiContent_KR.md)에 있습니다.
+
 <a id="실행-후-확인"></a>
 
 ### 정상 결과·문제 발생 시

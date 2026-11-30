@@ -16,6 +16,9 @@ private:
 	UPROPERTY(EditAnywhere, Category = "Collision")
 	FName CollisionName = NAME_None;
 
+	UPROPERTY(EditAnywhere, Category = "Collision", meta = (ClampMin = "0"))
+	int32 HitIndex = 0;
+
 public:
 	FString GetNotifyName_Implementation() const override;
 

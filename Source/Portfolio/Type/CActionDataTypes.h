@@ -60,6 +60,9 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Intervention|Allow")
 	FVector2D ResourceHitInterventionRange = FVector2D::ZeroVector;
 
+	UPROPERTY(EditAnywhere, Category = "Intervention|Allow")
+	bool bStopRootMotionOnInterrupt = false;
+
 public:
 	FActionData() = default;
 

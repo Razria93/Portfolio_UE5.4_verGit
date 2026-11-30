@@ -5,6 +5,7 @@
 #include "Type/CCharacterComponentReferenceTypes.h"
 #include "Type/CActionTypes.h"
 #include "Type/CActionFeedbackTypes.h"
+#include "Type/CCombatOverlayPlayback.h"
 #include "CActionFeedbackComponent.generated.h"
 
 UCLASS(ClassGroup = (Custom), meta = (BlueprintSpawnableComponent))
@@ -22,12 +23,32 @@ private:
 	UPROPERTY(EditAnywhere, Category = "ActionFeedback|Data")
 	TArray<FActionSFXFeedbackData> SFXFeedbackDatas;
 
+	UPROPERTY(EditAnywhere, Category = "ActionFeedback|Preparation")
+	class UMaterialInterface* PreparationOverlayMaterial = nullptr;
+
+	UPROPERTY(EditAnywhere, Category = "ActionFeedback|Preparation")
+	FActionFeedbackMatchKey PreparationOverlayOverrideMatch;
+
+	UPROPERTY(EditAnywhere, Category = "ActionFeedback|Preparation")
+	class UMaterialInterface* PreparationOverlayMaterialOverride = nullptr;
+
+	UPROPERTY(EditAnywhere, Category = "ActionFeedback|Preparation")
+	TArray<FActionFeedbackMatchKey> WeaponPreparationOverlayOverrideMatches;
+
+	UPROPERTY(EditAnywhere, Category = "ActionFeedback|Preparation")
+	class UMaterialInterface* BodyPreparationOverlayMaterial = nullptr;
+
 private:
 	UPROPERTY(Transient)
 	class ACharacter* OwnerCharacter_Injected = nullptr;
 
 	UPROPERTY(Transient)
 	class UCWeaponComponent* WeaponComp_Injected = nullptr;
+
+	UPROPERTY(Transient)
+	FCombatOverlayPlayback PreparationOverlay;
+
+	FName ActivePreparationOverlayKey = NAME_None;
 
 public:
 	// Component Reference
@@ -36,9 +57,14 @@ public:
 private:
 	bool ValidateRequiredComponentReferences() const;
 
+protected:
+	// Lifecycle
+	void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
+
 public:
 	// Entry
 	void PlayFeedback(const FActionFeedbackRequest& InActionFeedbackRequest);
+	void UpdatePreparationOverlayWeight(FName InTriggerKey, float InWeight);
 	void ClearRuntimeFeedback();
 
 private:
@@ -59,6 +85,7 @@ private:
 	void ExecuteWeaponTrailFeedback(const FActionFeedbackRequest& InActionFeedbackRequest);
 	void ExecuteVFXFeedbacks(const FActionFeedbackRequest& InActionFeedbackRequest);
 	void ExecuteSFXFeedbacks(const FActionFeedbackRequest& InActionFeedbackRequest);
+	void ExecutePreparationOverlay(const FActionFeedbackRequest& InActionFeedbackRequest);
 
 private:
 	// Playback
