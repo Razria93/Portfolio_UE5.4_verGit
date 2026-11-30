@@ -75,6 +75,7 @@ enum class ECombatActionIntent : uint8
 	Triplet = 7,
 	Slash = 8,
 	Shockwave = 10,
+	ShieldBreaker = 11,
 	CounterAttack = 9,
 
 	Max = 5,

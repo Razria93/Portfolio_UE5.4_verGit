@@ -102,6 +102,7 @@ protected:
 	void PressSlash();
 	void PressTriplet();
 	void PressShockwave();
+	void PressShieldBreaker();
 	void PressExecution();
 
 protected:
