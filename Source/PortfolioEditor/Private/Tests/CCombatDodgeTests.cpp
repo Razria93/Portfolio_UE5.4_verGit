@@ -4,6 +4,7 @@
 #include "Tests/CMontageNotifyProbe.h"
 #include "Action/CAction_Dodge.h"
 #include "Action/CAction_CounterRush.h"
+#include "Action/CAction_CounterAttack.h"
 #include "Reaction/CReaction_PerfectDodge.h"
 #include "Notify/CAnimNotify_PerfectDodgePresentation.h"
 #include "Notify/CAnimNotify_WeaponGlow.h"
@@ -677,14 +678,35 @@ bool FDodgeAuthoredPlaybackTest::RunTest(const FString& Parameters)
 	EActionRequestRejectReason reason;
 	TestFalse(TEXT("Attack input does not select the reserved rush"), orchestrator->QueryCombatActionAvailability(ECombatActionIntent::ComboAttack, reason));
 	TestTrue(TEXT("HUD query reports the dedicated rush available"), orchestrator->QueryCombatActionAvailability(ECombatActionIntent::CounterRush, reason));
+	f.Attacker->SetActorLocation(f.Player->GetActorLocation() + FVector(25., 0., 0.));
 	const FActionRequestResult rushResult = f.Player->HandleCombatAction(ECombatActionIntent::CounterRush);
 	TestTrue(FString::Printf(TEXT("Dedicated input starts authored Stellar rush (rejection: %s)"), *UEnum::GetValueAsString(rushResult.RejectReason)), rushResult.IsAccepted());
 	TestTrue(TEXT("Input owns a numbered request"), rushResult.ActionRequestSerial != 0);
 	TestFalse(TEXT("HUD query removes the spent opportunity"), orchestrator->QueryCombatActionAvailability(ECombatActionIntent::CounterRush, reason));
-	anim = CastChecked<UCMontageProbeAnimInstance>(f.Player->GetMesh()->GetAnimInstance());
-	for (int32 tick = 0; tick < 60; ++tick) anim->AdvanceWeightedProbe(1.f / 30.f);
-	TestFalse(TEXT("Authored rush complete notify exits action"), f.Actions->IsActive());
-	TestEqual(TEXT("Authored rush consumes opportunity"), f.Defense->GetCounterRushSerial(), uint64(0));
+	if (!rushResult.IsAccepted()) return false;
+
+	auto* followup = NewObject<UCAction_CounterAttack>(f.Actions);
+	followup->InitializeReferences(f.References);
+	FActionData followupData = rushData;
+	followupData.ActionDataKey.ActionType = EActionType::CounterAttack;
+	followupData.ActionExecutorKey = UCAction_CounterAttack::StaticClass();
+	followupData.Montage = DuplicateObject<UAnimMontage>(rushMontage, GetTransientPackage());
+	followupData.Montage->Notifies.Reset();
+	followupData.Montage->RefreshCacheData();
+	Field<TMap<FActionDataKey, FActionData>>(f.Actions, TEXT("ActionDataMap")).Add(followupData.ActionDataKey, followupData);
+	Field<TMap<UClass*, UCAction*>>(f.Actions, TEXT("ActionExecutorMap")).Add(followup->GetClass(), followup);
+	Field<int32>(f.Player, TEXT("CounterAttackBurstCost")) = 600;
+	Field<int32>(f.Player, TEXT("CurrentBurstGauge")) = 599;
+	TestEqual(TEXT("Second R is unavailable before first strike closes"), f.Player->GetReadyCounterAttackSerial(), uint64(0));
+	f.Actions->HandleActionCollisionWindowEnd();
+	TestTrue(TEXT("First R exposes its own followup"), f.Player->GetReadyCounterAttackSerial() != 0);
+	TestFalse(TEXT("Second R rejects insufficient BU"), f.Player->HandleCombatAction(ECombatActionIntent::CounterAttack).IsAccepted());
+	TestEqual(TEXT("Rejected second R does not spend BU"), f.Player->GetCurrentBurstGauge(), 599);
+	Field<int32>(f.Player, TEXT("CurrentBurstGauge")) = 600;
+	TestTrue(TEXT("Second R starts with sufficient BU"), f.Player->HandleCombatAction(ECombatActionIntent::CounterAttack).IsAccepted());
+	TestEqual(TEXT("Second R spends exactly 600 BU"), f.Player->GetCurrentBurstGauge(), 0);
+	TestFalse(TEXT("Spent followup cannot be replayed"), f.Player->HandleCombatAction(ECombatActionIntent::CounterAttack).IsAccepted());
+	TestEqual(TEXT("First R consumes the perfect dodge opportunity"), f.Defense->GetCounterRushSerial(), uint64(0));
 	return true;
 }
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FPerfectVignetteEnvelopeTest, "Portfolio.Combat.Presentation.VignetteLifetime",

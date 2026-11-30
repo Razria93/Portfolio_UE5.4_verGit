@@ -11,6 +11,10 @@
 #include "Type/CHealthTypes.h"
 #include "CPlayer.generated.h"
 
+struct FCombatSignalTargetPacket;
+struct FReactionExecutionLifecycleEvent;
+DECLARE_MULTICAST_DELEGATE(FBurstGaugeValuesChanged);
+
 UCLASS()
 class PORTFOLIO_API ACPlayer : public ACharacter, public ITargetContextProvider, public ICombatResultReceiver
 {
@@ -37,6 +41,18 @@ private:
 
 	UPROPERTY(EditDefaultsOnly, Category = "CharacterSetup")
 	FPlayerCameraSetup CameraSetup;
+
+	UPROPERTY(EditDefaultsOnly, Category = "Resource|Burst Gauge", meta = (ClampMin = "0"))
+	int32 MaxBurstGauge = 0;
+
+	UPROPERTY(EditDefaultsOnly, Category = "Resource|Burst Gauge", meta = (ClampMin = "1"))
+	int32 BurstGaugePerPerfectDodge = 400;
+
+	UPROPERTY(EditDefaultsOnly, Category = "Resource|Counter Attack", meta = (ClampMin = "1"))
+	int32 CounterAttackBurstCost = 800;
+
+	UPROPERTY(EditDefaultsOnly, Category = "Resource|Counter Attack", meta = (ClampMin = "0.0", Units = "cm"))
+	float CounterAttackMaxDistance = 170.f;
 
 private:
 	UPROPERTY(VisibleAnywhere)
@@ -104,6 +120,12 @@ protected:
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 
 private:
+	UPROPERTY(Transient)
+	int32 CurrentBurstGauge = 0;
+	TWeakObjectPtr<AActor> CounterAttackAttacker;
+	uint64 CounterAttackOpportunitySerial = 0;
+	uint32 CounterAttackReservedRequestSerial = 0;
+
 	// Combat Input
 	uint32 NextCombatActionRequestSerial = 1;
 
@@ -118,6 +140,11 @@ private:
 	void HandleOwnerDeadStateChanged(EDeadState InPreviousDeadState, EDeadState InNewDeadState);
 
 private:
+	void HandleIncomingCombatResult(const FCombatSignalTargetPacket& InPacket);
+	void HandleCounterAttackReactionLifecycle(const FReactionExecutionLifecycleEvent& InEvent);
+	void ClearCounterAttackReservation();
+	bool CanUseCounterAttackTarget(const AActor* InTarget) const;
+
 	// Component Reference
 	void RecoverReferences();
 	void BuildReferences(FCharacterComponentReferences& OutReferences);
@@ -173,6 +200,20 @@ public:
 	FActionRequestResult HandleStopJump();
 
 	FActionRequestResult HandleEquipmentAction(EEquipmentActionIntent InEquipmentActionIntent);
+	int32 GetCurrentBurstGauge() const { return CurrentBurstGauge; }
+	int32 GetMaxBurstGauge() const { return MaxBurstGauge; }
+
+	FBurstGaugeValuesChanged OnBurstGaugeValuesChanged;
+
+	// Counter Attack Opportunity
+	int32 GetCounterAttackBurstCost() const { return CounterAttackBurstCost; }
+	uint64 GetReadyCounterAttackSerial() const;
+	bool CanAffordCounterAttack() const;
+	bool ReserveCounterAttack(uint32 InActionRequestSerial);
+	uint64 GetReservedCounterAttackSerial(uint32 InActionRequestSerial, AActor** OutTarget = nullptr) const;
+	bool TryCommitCounterAttack(uint64 InOpportunitySerial, uint32 InActionRequestSerial);
+	void EndCounterAttackTransition(uint32 InActionRequestSerial);
+
 	FActionRequestResult HandleCombatAction(ECombatActionIntent InCombatActionIntent, EActionIntentEvent InIntentEvent = EActionIntentEvent::Started);
 	bool HandleCombatExecution();
 

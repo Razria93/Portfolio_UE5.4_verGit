@@ -15,7 +15,9 @@
 #include "Component/CCombatSignalTargetComponent.h"
 #include "Component/CActionOrchestratorComponent.h"
 #include "Component/CReactionOrchestratorComponent.h"
+#include "Action/CAction_CounterRush.h"
 #include "Component/CActionComponent.h"
+#include "Core/Debug/FCombatSignalDebug.h"
 #include "Component/CReactionComponent.h"
 #include "Component/CHitFeedbackComponent.h"
 #include "Component/CActionFeedbackComponent.h"
@@ -127,6 +129,11 @@ void ACPlayer::BeginPlay()
 {
 	Super::BeginPlay();
 
+	if (MaxBurstGauge > 0 && IsValid(CombatSignalTargetComponent))
+		CombatSignalTargetComponent->OnCombatSignalTargetAccepted.AddUObject(this, &ACPlayer::HandleIncomingCombatResult);
+	if (MaxBurstGauge >= CounterAttackBurstCost && CounterAttackBurstCost > 0 && IsValid(ReactionComponent))
+		ReactionComponent->OnReactionExecutionLifecycleEvent.AddUObject(this, &ACPlayer::HandleCounterAttackReactionLifecycle);
+
 	if (IsValid(HealthComponent))
 	{
 		HealthComponent->OnDeadStateChanged.AddUObject(this, &ACPlayer::HandleOwnerDeadStateChanged);
@@ -136,6 +143,10 @@ void ACPlayer::BeginPlay()
 
 void ACPlayer::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
+	if (IsValid(CombatSignalTargetComponent)) CombatSignalTargetComponent->OnCombatSignalTargetAccepted.RemoveAll(this);
+	if (IsValid(ReactionComponent)) ReactionComponent->OnReactionExecutionLifecycleEvent.RemoveAll(this);
+	ClearCounterAttackReservation();
+
 	if (IsValid(HealthComponent))
 		HealthComponent->OnDeadStateChanged.RemoveAll(this);
 
@@ -145,6 +156,8 @@ void ACPlayer::EndPlay(const EEndPlayReason::Type EndPlayReason)
 void ACPlayer::HandleOwnerDeadStateChanged(EDeadState InPreviousDeadState, EDeadState InNewDeadState)
 {
 	if (InNewDeadState != EDeadState::Dead) return;
+
+	ClearCounterAttackReservation();
 
 	// Death must end attack collision and rush movement even when no death reaction is configured.
 	if (IsValid(ActionComponent))
@@ -228,6 +241,39 @@ void ACPlayer::ApplyCharacterSetup()
 	{
 		CameraComponent->SetRelativeLocation(CameraSetup.CameraRelativeLocation);
 	}
+}
+
+// Burst Gauge
+
+void ACPlayer::HandleIncomingCombatResult(const FCombatSignalTargetPacket& InPacket)
+{
+	if (!InPacket.Result.bAccepted || InPacket.Context.TargetActor != this || InPacket.ResultSerial == 0) return;
+
+	if (InPacket.Result.DefenseOutcome != EDamageDefenseOutcome::PerfectDodge
+		|| MaxBurstGauge <= 0 || BurstGaugePerPerfectDodge <= 0
+		|| !IsValid(HealthComponent) || !HealthComponent->IsAlive()) return;
+
+	const int32 previous = CurrentBurstGauge;
+	CurrentBurstGauge += FMath::Min(BurstGaugePerPerfectDodge, MaxBurstGauge - CurrentBurstGauge);
+	FCombatSignalDebug::RecordBurstGaugeForAudit(this, previous, CurrentBurstGauge, InPacket.ResultSerial);
+
+	if (CurrentBurstGauge != previous)
+		OnBurstGaugeValuesChanged.Broadcast();
+}
+
+// Counter Attack Reservation
+
+void ACPlayer::HandleCounterAttackReactionLifecycle(const FReactionExecutionLifecycleEvent& InEvent)
+{
+	if (InEvent.EventType == EReactionExecutionLifecycleEventType::Started)
+		ClearCounterAttackReservation();
+}
+
+void ACPlayer::ClearCounterAttackReservation()
+{
+	CounterAttackAttacker.Reset();
+	CounterAttackOpportunitySerial = 0;
+	CounterAttackReservedRequestSerial = 0;
 }
 
 // Component Reference
@@ -455,6 +501,77 @@ FActionRequestResult ACPlayer::HandleEquipmentAction(EEquipmentActionIntent InEq
 	return ActionOrchestratorComponent->RequestEquipmentAction(request);
 }
 
+// Counter Attack Opportunity
+
+uint64 ACPlayer::GetReadyCounterAttackSerial() const
+{
+	const auto* rush = IsValid(ActionComponent) ? Cast<UCAction_CounterRush>(ActionComponent->GetActiveActionExecutor()) : nullptr;
+	if (!IsValid(rush) || !rush->CanChainCounterAttack() || !CanUseCounterAttackTarget(rush->GetRushTarget())) return 0;
+
+	return rush->GetRushOpportunitySerial();
+}
+
+bool ACPlayer::CanAffordCounterAttack() const
+{
+	return CounterAttackBurstCost > 0 && CurrentBurstGauge >= CounterAttackBurstCost;
+}
+
+bool ACPlayer::ReserveCounterAttack(uint32 InActionRequestSerial)
+{
+	if (InActionRequestSerial == 0 || CounterAttackReservedRequestSerial != 0 || !CanAffordCounterAttack()) return false;
+
+	const uint64 opportunitySerial = GetReadyCounterAttackSerial();
+	if (opportunitySerial == 0) return false;
+
+	const auto* rush = CastChecked<UCAction_CounterRush>(ActionComponent->GetActiveActionExecutor());
+	CounterAttackAttacker = rush->GetRushTarget();
+	CounterAttackOpportunitySerial = opportunitySerial;
+	CounterAttackReservedRequestSerial = InActionRequestSerial;
+	FCombatSignalDebug::RecordCounterAttackForAudit(this, TEXT("Reserved"), opportunitySerial,
+		InActionRequestSerial, CurrentBurstGauge, CurrentBurstGauge);
+	return true;
+}
+
+uint64 ACPlayer::GetReservedCounterAttackSerial(uint32 InActionRequestSerial, AActor** OutTarget) const
+{
+	if (OutTarget) *OutTarget = nullptr;
+	AActor* target = CounterAttackAttacker.Get();
+	if (InActionRequestSerial == 0 || CounterAttackReservedRequestSerial != InActionRequestSerial
+		|| !CanUseCounterAttackTarget(target)) return 0;
+
+	if (OutTarget) *OutTarget = target;
+	return CounterAttackOpportunitySerial;
+}
+
+bool ACPlayer::TryCommitCounterAttack(uint64 InOpportunitySerial, uint32 InActionRequestSerial)
+{
+	if (InOpportunitySerial == 0 || InOpportunitySerial != GetReservedCounterAttackSerial(InActionRequestSerial)
+		|| !CanAffordCounterAttack()) return false;
+
+	const int32 previous = CurrentBurstGauge;
+	ClearCounterAttackReservation();
+	CurrentBurstGauge -= CounterAttackBurstCost;
+	FCombatSignalDebug::RecordCounterAttackForAudit(this, TEXT("Spend"), InOpportunitySerial, InActionRequestSerial, previous, CurrentBurstGauge);
+	OnBurstGaugeValuesChanged.Broadcast();
+	return true;
+}
+
+void ACPlayer::EndCounterAttackTransition(uint32 InActionRequestSerial)
+{
+	if (InActionRequestSerial != 0 && InActionRequestSerial == CounterAttackReservedRequestSerial)
+		ClearCounterAttackReservation();
+}
+
+bool ACPlayer::CanUseCounterAttackTarget(const AActor* InTarget) const
+{
+	if (!IsValid(HealthComponent) || !HealthComponent->IsAlive() || !IsValid(InTarget)
+		|| InTarget->IsActorBeingDestroyed() || CounterAttackMaxDistance <= 0.f) return false;
+
+	const UCHealthComponent* health = InTarget->FindComponentByClass<UCHealthComponent>();
+	return IsValid(health) && health->IsAlive()
+		&& FVector::DistSquared2D(GetActorLocation(), InTarget->GetActorLocation()) <= FMath::Square(CounterAttackMaxDistance);
+}
+
 FActionRequestResult ACPlayer::HandleCombatAction(ECombatActionIntent InCombatActionIntent, EActionIntentEvent InIntentEvent)
 {
 	if (!IsValid(ActionOrchestratorComponent)) return FActionRequestResult();
@@ -463,7 +580,8 @@ FActionRequestResult ACPlayer::HandleCombatAction(ECombatActionIntent InCombatAc
 	request.IntentSource = EActionIntentSource::PlayerInput;
 	request.IntentType = InCombatActionIntent;
 	request.IntentEvent = InIntentEvent;
-	if (InCombatActionIntent == ECombatActionIntent::CounterRush && InIntentEvent == EActionIntentEvent::Started)
+	if ((InCombatActionIntent == ECombatActionIntent::CounterRush || InCombatActionIntent == ECombatActionIntent::CounterAttack)
+		&& InIntentEvent == EActionIntentEvent::Started)
 	{
 		request.ActionRequestSerial = AllocateCombatActionRequestSerial();
 	}

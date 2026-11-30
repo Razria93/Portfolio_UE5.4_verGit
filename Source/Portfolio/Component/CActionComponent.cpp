@@ -4,6 +4,10 @@
 
 #include "ProjectGlobal.h"
 
+#include "Action/CAction_CounterAttack.h"
+#include "Action/CAction_CounterRush.h"
+#include "Character/Player/CPlayer.h"
+
 #include "Component/CMovementComponent.h"
 #include "Component/CWeaponComponent.h"
 #include "Component/CStateComponent.h"
@@ -339,6 +343,10 @@ bool UCActionComponent::ApplyActionDecision(const FActionExecutionResult& InResu
 
 	const bool bCounterRush = InResult.ResolvedContext.ActionDataKey.ActionType == EActionType::CounterRush;
 	const uint32 actionRequestSerial = InResult.ResolvedContext.ActionRequestSerial;
+	const bool bCounterAttack = InResult.ResolvedContext.ActionDataKey.ActionType == EActionType::CounterAttack;
+	const TWeakObjectPtr<ACPlayer> counterPlayer = bCounterAttack ? Cast<ACPlayer>(OwnerCharacter_Injected) : nullptr;
+	if (bCounterAttack && (!counterPlayer.IsValid() || !counterPlayer->ReserveCounterAttack(actionRequestSerial))) return false;
+
 	const TWeakObjectPtr<UCDefenseComponent> rushDefense = bCounterRush ? DefenseComp_Injected : nullptr;
 	if (bCounterRush && (!rushDefense.IsValid() || !rushDefense->BeginCounterRushTransition(actionRequestSerial))) return false;
 
@@ -348,6 +356,7 @@ bool UCActionComponent::ApplyActionDecision(const FActionExecutionResult& InResu
 	{
 		if (glowFeedback.IsValid()) glowFeedback->FinishWeaponGlowTransfer();
 		if (rushDefense.IsValid()) rushDefense->EndCounterRushTransition(actionRequestSerial);
+		if (counterPlayer.IsValid()) counterPlayer->EndCounterAttackTransition(actionRequestSerial);
 	};
 	switch (InResult.ApplyMode)
 	{
@@ -450,7 +459,8 @@ void UCActionComponent::HandleApplyActionStarted(const UCAction* InAction, const
 		return;
 	}
 
-	PendingStartFacingTarget = CombatTargetComp_Injected->GetCombatTargetActor();
+	const auto* counter = Cast<UCAction_CounterAttack>(InAction);
+	PendingStartFacingTarget = IsValid(counter) ? counter->GetFacingTarget() : CombatTargetComp_Injected->GetCombatTargetActor();
 	PendingStartFacingGeneration = InActionGeneration;
 	FActionFacingDebug::Record(this, InActionGeneration, PendingStartFacingTarget.Get(), TEXT("Queued"), TEXT("None"));
 }
@@ -669,7 +679,11 @@ void UCActionComponent::HandleActionCollisionWindowEnd()
 
 	FCombatCollisionProfilingCounters::RecordActionCollisionWindowEnd();
 
+	const uint64 generation = ActiveActionGeneration;
+	const TWeakObjectPtr<UCAction_CounterRush> rush = Cast<UCAction_CounterRush>(GetActiveActionExecutor());
 	WeaponComp_Injected->CloseCollisionWindow();
+	if (rush.IsValid() && ActiveActionGeneration == generation && GetActiveActionExecutor() == rush.Get())
+		rush->HandleStrikeWindowClosed();
 }
 
 bool UCActionComponent::HandleActionCombatSignalCue(FName InCueTag)
@@ -1131,7 +1145,8 @@ void UCActionComponent::ApplyPendingStartFacing()
 	if (!IsValid(MovementComp_Injected)) { skip(TEXT("MovementUnavailable")); return; }
 
 	if (!IsValid(target) || target->IsActorBeingDestroyed() || target == OwnerCharacter_Injected) { skip(TEXT("TargetUnavailable")); return; }
-	if (!IsValid(CombatTargetComp_Injected) || CombatTargetComp_Injected->GetCombatTargetActor() != target) { skip(TEXT("TargetChanged")); return; }
+	const auto* counter = Cast<UCAction_CounterAttack>(GetActiveActionExecutor());
+	if (IsValid(counter) ? counter->GetFacingTarget() != target : (!IsValid(CombatTargetComp_Injected) || CombatTargetComp_Injected->GetCombatTargetActor() != target)) { skip(TEXT("TargetChanged")); return; }
 	// AI target identity can survive as memory after sight loss. Never read that
 	// actor's live location for an attack correction without current sight.
 	if (const ACAIController* aiController = Cast<ACAIController>(OwnerCharacter_Injected->GetController());

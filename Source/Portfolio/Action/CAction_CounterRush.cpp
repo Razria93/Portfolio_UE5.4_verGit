@@ -6,6 +6,8 @@
 #include "Component/CMovementComponent.h"
 #include "Component/CWeaponComponent.h"
 #include "Component/CReactionFeedbackComponent.h"
+#include "Animation/AnimInstance.h"
+#include "Components/SkeletalMeshComponent.h"
 #include "GameFramework/Character.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "GameFramework/RootMotionSource.h"
@@ -42,6 +44,14 @@ bool UCAction_CounterRush::WantIntervention(const FExecutionInterventionQuery& I
 		&& IsValid(DefenseComp_Injected) && DefenseComp_Injected->GetCounterRushTarget();
 }
 
+bool UCAction_CounterRush::AllowIntervention(const FExecutionInterventionQuery& InQuery) const
+{
+	if (IsIncomingActionType(InQuery, EActionType::CounterAttack))
+		return InQuery.IsValidMinimal() && InQuery.ActivePart.GetExecutor() == this && CanChainCounterAttack();
+
+	return Super::AllowIntervention(InQuery);
+}
+
 bool UCAction_CounterRush::Start(const FActionData& InData, uint32 InActionRequestSerial)
 {
 	AActor* target = IsValid(DefenseComp_Injected) ? DefenseComp_Injected->GetReservedCounterRushTarget(InActionRequestSerial) : nullptr;
@@ -49,6 +59,7 @@ bool UCAction_CounterRush::Start(const FActionData& InData, uint32 InActionReque
 	ActiveRushTuning = ActionComp_Injected->GetCounterRushTuning();
 	if (!ActiveRushTuning.IsValid()) return false;
 	OpportunitySerial = DefenseComp_Injected->GetCounterRushSerial();
+	RushTarget = target;
 	TargetLocation = target->GetActorLocation();
 	const UCapsuleComponent* targetCapsule = target->FindComponentByClass<UCapsuleComponent>();
 	const UCapsuleComponent* playerCapsule = OwnerCharacter_Injected->GetCapsuleComponent();
@@ -114,6 +125,17 @@ void UCAction_CounterRush::CommitStarted()
 	if (!bRushMovementActive) RushDebug.End(OwnerCharacter_Injected, TEXT("NoTravelNeeded"));
 }
 
+bool UCAction_CounterRush::CanChainCounterAttack() const
+{
+	if (!IsActive() || bRushMovementActive || !bStrikeWindowClosed
+		|| LastStopReason_Cached != EActionStopReason::None) return false;
+
+	const auto* mesh = IsValid(OwnerCharacter_Injected) ? OwnerCharacter_Injected->GetMesh() : nullptr;
+	UAnimInstance* anim = IsValid(mesh) ? mesh->GetAnimInstance() : nullptr;
+	const FAnimMontageInstance* instance = IsValid(anim) ? anim->GetMontageInstanceForID(GetActiveMontageInstanceId()) : nullptr;
+	return instance && instance->IsPlaying() && !instance->IsStopped();
+}
+
 void UCAction_CounterRush::Tick(float InDeltaTime)
 {
 	Super::Tick(InDeltaTime);
@@ -138,6 +160,12 @@ void UCAction_CounterRush::Tick(float InDeltaTime)
 }
 
 // Notify
+
+void UCAction_CounterRush::HandleStrikeWindowClosed()
+{
+	if (IsActive() && LastStopReason_Cached == EActionStopReason::None)
+		bStrikeWindowClosed = true;
+}
 
 void UCAction_CounterRush::ApplyWeaponGlowNotify(bool bInStart, int32 InMontageInstanceId, float InPeakWeight, float InFadeIn, float InFadeOut, float InSafetyTimeout)
 {
@@ -188,6 +216,8 @@ void UCAction_CounterRush::CleanupRuntimeEffects()
 void UCAction_CounterRush::ClearRuntime()
 {
 	OpportunitySerial = 0;
+	RushTarget.Reset();
+	bStrikeWindowClosed = false;
 	TargetLocation = FVector::ZeroVector;
 	Super::ClearRuntime();
 }

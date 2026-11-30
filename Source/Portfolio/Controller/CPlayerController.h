@@ -96,7 +96,7 @@ protected:
 	void PressGuard();
 	void ReleaseGuard();
 	void PressDodge();
-	void PressCounterRush();
+	void PressCounter();
 	void PressExecution();
 
 protected:

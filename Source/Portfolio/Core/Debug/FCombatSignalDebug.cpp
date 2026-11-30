@@ -20,6 +20,17 @@ namespace
 		0,
 		TEXT("Print combat signal debug dump logs. 0: disabled, 1: enabled."),
 		ECVF_Default);
+	TAutoConsoleVariable<int32> CVarBurstGaugeAudit(
+		TEXT("Portfolio.Debug.BurstGaugeAudit"),
+		0,
+		TEXT("Print burst gauge gain on committed perfect dodge. 0: disabled, 1: enabled."),
+		ECVF_Default);
+
+	TAutoConsoleVariable<int32> CVarCounterAttackAudit(
+		TEXT("Portfolio.Debug.CounterAttackAudit"),
+		0,
+		TEXT("Print parry opportunity and counter attack burst cost. 0: disabled, 1: enabled."),
+		ECVF_Default);
 #endif
 
 	FString FormatCombatSignalDamageSpecKey(const FDamageSpecKey& InDamageSpecKey)
@@ -434,4 +445,27 @@ void FCombatSignalDebug::RecordCombatResultDispatchForAudit(const FCombatSignalT
 		*GetNameSafe(InReceiverActor),
 		*GetNameSafe(InTargetPacket.Context.TargetActor),
 		InResultPacket.CommittedDamage));
+}
+
+void FCombatSignalDebug::RecordBurstGaugeForAudit(const AActor* InOwner, int32 InPrevious, int32 InCurrent, uint64 InResultSerial)
+{
+#if !UE_BUILD_SHIPPING
+	if (CVarBurstGaugeAudit.GetValueOnGameThread() == 0) return;
+
+	FLog::Log(FString::Printf(TEXT("[BurstGauge|%s] Owner=%s | ResultSerial=%llu | BU=%d->%d"),
+		InCurrent > InPrevious ? TEXT("Gain") : TEXT("Capped"), *GetNameSafe(InOwner),
+		static_cast<unsigned long long>(InResultSerial), InPrevious, InCurrent));
+#endif
+}
+
+// Counter Attack Diagnostic Hook
+
+void FCombatSignalDebug::RecordCounterAttackForAudit(const AActor* InOwner, const TCHAR* InEvent, uint64 InOpportunitySerial, uint32 InActionRequestSerial, int32 InPrevious, int32 InCurrent)
+{
+#if !UE_BUILD_SHIPPING
+	if (InActionRequestSerial == 0 || CVarCounterAttackAudit.GetValueOnGameThread() == 0) return;
+
+	FLog::Log(FString::Printf(TEXT("[CounterAttack|%s] Owner=%s | ResultSerial=%llu | RequestSerial=%u | BU=%d->%d"),
+		InEvent, *GetNameSafe(InOwner), static_cast<unsigned long long>(InOpportunitySerial), InActionRequestSerial, InPrevious, InCurrent));
+#endif
 }
