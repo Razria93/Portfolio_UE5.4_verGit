@@ -10,6 +10,25 @@ class UImage;
 class UTextBlock;
 class UTexture2D;
 class UFont;
+class SCombatHUDCooldownSector;
+
+USTRUCT()
+struct FHUDActionSlotWidgets
+{
+	GENERATED_BODY()
+
+	UPROPERTY(Transient)
+	TObjectPtr<UImage> Frame;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UImage> Icon;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UTextBlock> Key;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UTextBlock> Footer;
+};
 
 UCLASS(Blueprintable)
 class PORTFOLIO_API UCCombatHUDWidget : public UUserWidget
@@ -74,6 +93,21 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category="Combat HUD|Style")
 	TObjectPtr<UTexture2D> GuardBreakIcon;
 
+	UPROPERTY(EditDefaultsOnly, Category="Combat HUD|Style")
+	TObjectPtr<UTexture2D> CounterAttackIcon;
+
+	UPROPERTY(EditDefaultsOnly, Category="Combat HUD|Style")
+	TObjectPtr<UTexture2D> TripletIcon;
+
+	UPROPERTY(EditDefaultsOnly, Category="Combat HUD|Style")
+	TObjectPtr<UTexture2D> SlashIcon;
+
+	UPROPERTY(EditDefaultsOnly, Category="Combat HUD|Style")
+	TObjectPtr<UTexture2D> ShockwaveIcon;
+
+	UPROPERTY(EditDefaultsOnly, Category="Combat HUD|Style")
+	TObjectPtr<UTexture2D> ShieldBreakerIcon;
+
 private:
 	// Player Widget References
 	UPROPERTY(Transient)
@@ -87,6 +121,36 @@ private:
 
 	UPROPERTY(Transient)
 	TArray<TObjectPtr<UImage>> PlayerCells;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UCanvasPanel> PlayerShieldGrid;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UTextBlock> PlayerShieldValue;
+
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<UImage>> PlayerShieldCells;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UTextBlock> PlayerResourceSampleLabel;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UCanvasPanel> PlayerBetaEnergyGrid;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UTextBlock> PlayerBetaEnergyValue;
+
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<UImage>> PlayerBetaEnergyCells;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UCanvasPanel> PlayerBurstGaugeGrid;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UTextBlock> PlayerBurstGaugeValue;
+
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<UImage>> PlayerBurstGaugeCells;
 
 	// Target Widget References
 	UPROPERTY(Transient)
@@ -105,6 +169,15 @@ private:
 	TArray<TObjectPtr<UImage>> TargetCells;
 
 	UPROPERTY(Transient)
+	TObjectPtr<UCanvasPanel> TargetShieldGrid;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UTextBlock> TargetShieldValue;
+
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<UImage>> TargetShieldCells;
+
+	UPROPERTY(Transient)
 	TArray<TObjectPtr<UImage>> BalanceCells;
 
 	// Action Widget References
@@ -112,23 +185,36 @@ private:
 	TObjectPtr<UCanvasPanel> SkillsPanel;
 
 	UPROPERTY(Transient)
-	TObjectPtr<UImage> GuardImage;
+	FHUDActionSlotWidgets GroundDashSlot;
 
 	UPROPERTY(Transient)
-	TObjectPtr<UImage> DodgeImage;
+	FHUDActionSlotWidgets GuardSlot;
 
 	UPROPERTY(Transient)
-	TObjectPtr<UImage> CounterImage;
+	FHUDActionSlotWidgets MobilitySlot;
 
 	UPROPERTY(Transient)
-	TObjectPtr<UImage> CounterOpportunityOutline;
+	FHUDActionSlotWidgets ExecutionSlot;
 
 	UPROPERTY(Transient)
-	TObjectPtr<UImage> ExecutionImage;
+	FHUDActionSlotWidgets TripletSlot;
+
+	UPROPERTY(Transient)
+	FHUDActionSlotWidgets SlashSlot;
+
+	UPROPERTY(Transient)
+	FHUDActionSlotWidgets ShockwaveSlot;
+
+	UPROPERTY(Transient)
+	FHUDActionSlotWidgets ShieldBreakerSlot;
 
 private:
 	// Runtime View Data
 	FCombatHUDViewData ViewData;
+
+	// Ground Dash Cooldown
+	TSharedPtr<SCombatHUDCooldownSector> GroundDashCooldownSector;
+	int32 GroundDashCooldownTenths = 0;
 
 	// Player Health Presentation Cache
 	int32 PlayerHealthColumns = -1;
@@ -160,7 +246,7 @@ private:
 private:
 	// Widget Construction
 	UCanvasPanel* BuildRootLayout();
-	void BuildTargetPanel(UCanvasPanel* Root, bool bShowSamples);
+	void BuildTargetPanel(UCanvasPanel* Root);
 	void BuildPlayerPanel(UCanvasPanel* Root, bool bShowSamples);
 	void BuildItemSlots();
 	void BuildActionPanel(UCanvasPanel* Root);
@@ -169,8 +255,6 @@ private:
 	// Preview Presentation
 	// Samples
 	bool ShouldShowResourceSamples() const;
-	void ApplyTargetShieldSample(const TArray<TObjectPtr<UImage>>& Cells, UTextBlock* Value);
-	void ApplyPlayerResourceSample(int32 ResourceIndex, const TArray<TObjectPtr<UImage>>& Cells, UTextBlock* Value);
 
 private:
 	// Presentation Update
@@ -179,9 +263,13 @@ private:
 	void UpdatePlayerPresentation();
 	void UpdateTargetPresentation();
 	void UpdateActionPresentation();
+	void UpdateGroundDashCooldownPresentation();
 
 private:
 	// Resource Presentation
+	void PaintPlayerEnergies();
+	void PaintPlayerEnergy(const FHUDResourceViewData& InData, int32 InResourceIndex, UCanvasPanel* InGrid,
+		UTextBlock* InValue, TArray<TObjectPtr<UImage>>& InOutCells);
 	void RefreshPlayerHealthLayout();
 	void UpdateTargetBalancePresentation();
 	void UpdateTargetHealthTintGoal(bool bReset);
@@ -192,8 +280,8 @@ private:
 	// Widget Construction Helpers
 	UImage* AddImage(UCanvasPanel* Parent, FVector2D Position, FVector2D Size, FLinearColor Color);
 	UTextBlock* AddLabel(UCanvasPanel* Parent, const FString& Text, FVector2D Position, FVector2D Size, int32 FontSize);
-	void AddSlotFrame(UCanvasPanel* Parent, FVector2D Position, float Size, float Radius);
-	UImage* AddActionSlot(FVector2D Position, UTexture2D* Texture);
+	UImage* AddSlotFrame(UCanvasPanel* Parent, FVector2D Position, float Size, float Radius);
+	FHUDActionSlotWidgets AddActionSlot(FVector2D InPosition, UTexture2D* InTexture, const TCHAR* InKey, bool bHasFooter = false);
 	void AddGauge(UCanvasPanel* Parent, FVector2D Position, float Width, int32 Rows, int32 UnitColumns,
-		TArray<TObjectPtr<UImage>>& Cells, bool bUnimplemented = false, int32 ExplicitColumns = -1, bool bBoss = false);
+		TArray<TObjectPtr<UImage>>& Cells, bool bUnimplemented = false, int32 ExplicitColumns = -1, bool bBoss = false, float ExtraGroupGap = 0.f);
 };

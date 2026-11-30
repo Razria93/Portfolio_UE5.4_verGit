@@ -6,6 +6,7 @@
 #include "Type/CCombatResultTypes.h"
 #include "Engine/World.h"
 #include "Engine/Texture2D.h"
+#include "UObject/UnrealType.h"
 #include "UI/CCombatHUDWidget.h"
 #include "UI/CCombatHUDGaugeLayout.h"
 #include "Blueprint/WidgetTree.h"
@@ -166,7 +167,7 @@ bool FHUDWidgetConstructionTest::RunTest(const FString& Parameters)
 		if (slot && resource && resource->GetName().StartsWith(TEXT("T_HUDAction")))
 			actionPositions.Add(resource->GetName(), slot->GetPosition());
 	});
-	TestEqual(TEXT("Five selected action icons are rendered"), actionPositions.Num(), 5);
+	TestEqual(TEXT("Eight action slots render icons, including the Shield Breaker preview"), actionPositions.Num(), 8);
 	FHUDActionViewData actionsView;
 	actionsView.Guard = EHUDActionState::Ready;
 	actionsView.Dodge = EHUDActionState::Active;
@@ -177,7 +178,7 @@ bool FHUDWidgetConstructionTest::RunTest(const FString& Parameters)
 		const UObject* resource = image ? image->GetBrush().GetResourceObject() : nullptr;
 		if (!resource) return;
 		if (resource->GetName() == TEXT("T_HUDActionGuard")) TestEqual(TEXT("Ready guard opaque"), image->GetColorAndOpacity().A, 1.f);
-		if (resource->GetName() == TEXT("T_HUDActionCounter")) TestTrue(TEXT("Counter stays pending"), image->GetColorAndOpacity().A < 1.f);
+		if (resource->GetName() == TEXT("T_HUDActionDodge")) TestEqual(TEXT("Active dodge uses active tint"), image->GetColorAndOpacity(), FLinearColor(0.4f, 0.95f, 1.f, 1.f));
 		if (resource->GetName() == TEXT("T_HUDActionExecution")) TestEqual(TEXT("Ready execution uses normal ink"), image->GetColorAndOpacity(), FLinearColor(0.9f, 0.91f, 0.86f, 1.f));
 	});
 	int32 partialAfterActionUpdate = 0;
@@ -188,9 +189,11 @@ bool FHUDWidgetConstructionTest::RunTest(const FString& Parameters)
 			&& cell->GetVisibility() == ESlateVisibility::HitTestInvisible) ++partialAfterActionUpdate;
 	});
 	TestEqual(TEXT("Action-only update leaves health geometry untouched"), partialAfterActionUpdate, partialCells);
-	const TCHAR* actions[] = { TEXT("Guard"), TEXT("Dodge"), TEXT("Counter"), TEXT("Execution"), TEXT("Rush") };
-	const FVector2D positions[] = { {92,30}, {0,112}, {184,112}, {92,194}, {114,-38} };
-	for (int32 i = 0; i < 5; ++i)
+	const TCHAR* actions[] = { TEXT("Rush"), TEXT("Guard"), TEXT("Dodge"), TEXT("Execution"),
+		TEXT("Triplet"), TEXT("Slash"), TEXT("Shockwave"), TEXT("ShieldBreaker") };
+	const FVector2D positions[] = { {0,132}, {92,28}, {184,132}, {92,236}, {292,132}, {384,28}, {476,132}, {384,236} };
+	static_assert(UE_ARRAY_COUNT(actions) == UE_ARRAY_COUNT(positions));
+	for (int32 i = 0; i < UE_ARRAY_COUNT(actions); ++i)
 	{
 		const FVector2D* position = actionPositions.Find(FString(TEXT("T_HUDAction")) + actions[i]);
 		if (TestNotNull(actions[i], position)) TestEqual(actions[i], *position, positions[i]);
@@ -233,6 +236,12 @@ bool FHUDWidgetLifecycleTest::RunTest(const FString& Parameters)
 		data.PlayerHealth.Availability = data.TargetHealth.Availability = EHUDResourceAvailability::Available;
 		data.PlayerHealth.Current = 150.f;
 		data.PlayerHealth.Maximum = 200.f;
+		data.PlayerShield.Availability = EHUDResourceAvailability::Available;
+		data.PlayerShield.Current = 60.f;
+		data.PlayerShield.Maximum = 100.f;
+		data.PlayerBetaEnergy.Availability = EHUDResourceAvailability::Available;
+		data.PlayerBetaEnergy.Current = 400.f;
+		data.PlayerBetaEnergy.Maximum = 1400.f;
 		data.TargetHealth.Current = 50.f;
 		data.TargetHealth.Maximum = 100.f;
 		data.BalanceMaximum = 3;
@@ -254,36 +263,74 @@ bool FHUDWidgetLifecycleTest::RunTest(const FString& Parameters)
 		{
 			widget->TakeWidget();
 			if (!TestNotNull(TEXT("Player health grid built"), widget->PlayerHealthGrid.Get())
-				|| !TestNotNull(TEXT("Guard image built"), widget->GuardImage.Get())) return false;
+				|| !TestNotNull(TEXT("Guard image built"), widget->GuardSlot.Icon.Get())) return false;
 
 			TestEqual(TEXT("HP data retained across construction"), widget->GetViewData().PlayerHealth.Current, 150.f);
 			TestEqual(TEXT("Two HP columns, three rows, foreground and background"), widget->PlayerHealthGrid->GetChildrenCount(), 12);
 			TestEqual(TEXT("Foreground cell cache rebuilt"), widget->PlayerCells.Num(), 6);
 			TestEqual(TEXT("Balance cache rebuilt"), widget->BalanceCells.Num(), 3);
 			TestEqual(TEXT("Target name retained"), widget->TargetName->GetText().ToString(), FString(TEXT("REBUILD TARGET")));
-			TestEqual(TEXT("Parry highlight takes priority over active guard"), widget->GuardImage->GetColorAndOpacity(), FLinearColor(1.f, 0.9f, 0.4f, 1.f));
-			TestEqual(TEXT("Dodge ready uses normal ink"), widget->DodgeImage->GetColorAndOpacity(), FLinearColor(0.9f, 0.91f, 0.86f, 1.f));
-			TestEqual(TEXT("Execution ready uses normal ink"), widget->ExecutionImage->GetColorAndOpacity(), FLinearColor(0.9f, 0.91f, 0.86f, 1.f));
-			TestEqual(TEXT("Counter readiness survives reconstruction"), widget->CounterImage->GetColorAndOpacity(), FLinearColor(0.9f, 0.91f, 0.86f, 1.f));
-			if (pass > 0) TestTrue(TEXT("New action image replaces previous reference"), widget->GuardImage.Get() != previousGuard.Get());
-			previousGuard = widget->GuardImage;
+			TestEqual(TEXT("Parry highlight takes priority over active guard"), widget->GuardSlot.Icon->GetColorAndOpacity(), FLinearColor(1.f, 0.9f, 0.4f, 1.f));
+			TestEqual(TEXT("Execution ready uses normal ink"), widget->ExecutionSlot.Icon->GetColorAndOpacity(), FLinearColor(0.9f, 0.91f, 0.86f, 1.f));
+			TestEqual(TEXT("Counter readiness survives reconstruction"), widget->MobilitySlot.Icon->GetColorAndOpacity(), FLinearColor(0.9f, 0.91f, 0.86f, 1.f));
+			TestEqual(TEXT("Shared slot restores R"), widget->MobilitySlot.Key->GetText().ToString(), FString(TEXT("R")));
+			if (pass > 0) TestTrue(TEXT("New action image replaces previous reference"), widget->GuardSlot.Icon.Get() != previousGuard.Get());
+			previousGuard = widget->GuardSlot.Icon;
 
 			int32 widgetCount = 0;
 			int32 sampleLabels = 0;
-			int32 resourceCellCount = 0;
 			widget->WidgetTree->ForEachWidget([&](UWidget* child) {
 				++widgetCount;
 				const UTextBlock* text = Cast<UTextBlock>(child);
 				if (text && text->GetText().ToString().StartsWith(TEXT("SAMPLE:"))) ++sampleLabels;
-				const UImage* image = Cast<UImage>(child);
-				const UCanvasPanelSlot* slot = image ? Cast<UCanvasPanelSlot>(image->Slot) : nullptr;
-				if (slot && child->GetParent() == widget->PlayerPanel.Get()
-					&& FMath::IsNearlyEqual(slot->GetSize().Y, CombatHUDGauge::CellSize)) ++resourceCellCount;
 			});
 			if (pass == 0) firstWidgetCount = widgetCount;
 			else TestEqual(TEXT("Rebuild does not accumulate reachable widgets"), widgetCount, firstWidgetCount);
-			TestEqual(TEXT("Preview labels follow configuration"), sampleLabels, showSamples ? 2 : 0);
-			TestEqual(TEXT("Preview-off keeps BU BE SH capacity"), resourceCellCount, showSamples ? 200 : 100);
+			TestEqual(TEXT("BU sample label follows preview configuration"), sampleLabels, showSamples ? 1 : 0);
+			if (showSamples)
+			{
+				if (!TestNotNull(TEXT("Sample label built"), widget->PlayerResourceSampleLabel.Get())) return false;
+				TestEqual(TEXT("Live BE and SH are excluded from samples"), widget->PlayerResourceSampleLabel->GetText().ToString(), FString(TEXT("SAMPLE: BU")));
+			}
+
+			if (!TestNotNull(TEXT("Beta energy value built"), widget->PlayerBetaEnergyValue.Get())
+				|| !TestNotNull(TEXT("Player shield value built"), widget->PlayerShieldValue.Get())) return false;
+			TestEqual(TEXT("Live BE label survives rebuild"), widget->PlayerBetaEnergyValue->GetText().ToString(), data.PlayerBetaEnergy.GetValueText().ToString());
+			TestEqual(TEXT("Live SH label survives rebuild"), widget->PlayerShieldValue->GetText().ToString(), data.PlayerShield.GetValueText().ToString());
+			TestEqual(TEXT("BE foreground capacity survives rebuild"), widget->PlayerBetaEnergyCells.Num(), 28);
+			TestEqual(TEXT("SH foreground capacity survives rebuild"), widget->PlayerShieldCells.Num(), 40);
+			int32 visibleBetaCells = 0;
+			for (const UImage* cell : widget->PlayerBetaEnergyCells)
+			{
+				if (cell->GetVisibility() == ESlateVisibility::HitTestInvisible) ++visibleBetaCells;
+			}
+			TestEqual(TEXT("400 of 1400 BE fills eight dots"), visibleBetaCells, 8);
+
+			if (!TestNotNull(TEXT("Burst gauge value built"), widget->PlayerBurstGaugeValue.Get())) return false;
+			FCombatHUDViewData liveBurst = data;
+			liveBurst.PlayerBurstGauge.Availability = EHUDResourceAvailability::Available;
+			liveBurst.PlayerBurstGauge.Current = 50.f;
+			liveBurst.PlayerBurstGauge.Maximum = 1200.f;
+			liveBurst.PlayerBetaEnergy.Current = 250.f;
+			liveBurst.PlayerBetaEnergy.Maximum = 1200.f;
+			widget->ApplyViewData(liveBurst);
+			TestEqual(TEXT("BU displays the live value instead of the sample"), widget->PlayerBurstGaugeValue->GetText().ToString(),
+				liveBurst.PlayerBurstGauge.GetValueText().ToString());
+			int32 visibleBurstCells = 0;
+			for (const UImage* cell : widget->PlayerBurstGaugeCells)
+			{
+				if (cell->GetVisibility() == ESlateVisibility::HitTestInvisible) ++visibleBurstCells;
+			}
+			if (!TestEqual(TEXT("1200 BU is six four-dot groups"), widget->PlayerBurstGaugeCells.Num(), 24)
+				|| !TestEqual(TEXT("1200 BE is six four-dot groups"), widget->PlayerBetaEnergyCells.Num(), 24)) return false;
+			TestEqual(TEXT("50 BU fills one dot"), visibleBurstCells, 1);
+			TestEqual(TEXT("250 BE fills the first dot of the second group"), widget->PlayerBetaEnergyCells[4]->GetColorAndOpacity().A, 1.f);
+			TestEqual(TEXT("250 BE leaves the next dot empty"), widget->PlayerBetaEnergyCells[5]->GetColorAndOpacity().A, 0.f);
+			if (showSamples)
+			{
+				TestEqual(TEXT("Both live energies hide the sample label"), widget->PlayerResourceSampleLabel->GetVisibility(), ESlateVisibility::Collapsed);
+			}
+			widget->ApplyViewData(data);
 
 			for (int32 i = 0; i < widget->PlayerCells.Num(); ++i)
 			{
@@ -293,8 +340,8 @@ bool FHUDWidgetLifecycleTest::RunTest(const FString& Parameters)
 
 			FHUDActionViewData unavailable;
 			widget->ApplyActionViewData(unavailable);
-			TestEqual(TEXT("Guard returns to unavailable"), widget->GuardImage->GetColorAndOpacity(), FLinearColor(0.48f, 0.52f, 0.54f, 0.45f));
-			TestEqual(TEXT("Execution returns to unavailable"), widget->ExecutionImage->GetColorAndOpacity(), FLinearColor(0.48f, 0.52f, 0.54f, 0.45f));
+			TestEqual(TEXT("Guard returns to unavailable"), widget->GuardSlot.Icon->GetColorAndOpacity(), FLinearColor(0.48f, 0.52f, 0.54f, 0.45f));
+			TestEqual(TEXT("Execution returns to unavailable"), widget->ExecutionSlot.Icon->GetColorAndOpacity(), FLinearColor(0.48f, 0.52f, 0.54f, 0.45f));
 			TestEqual(TEXT("Action update preserves health cell count"), widget->PlayerHealthGrid->GetChildrenCount(), 12);
 			widget->ApplyActionViewData(actions);
 			widget->ReleaseSlateResources(true);
@@ -327,22 +374,65 @@ bool FHUDRenderPreviewTest::RunTest(const FString& Parameters)
 	data.TargetHealth.Maximum = 100;
 	data.BalanceMaximum = 3;
 	data.BalanceRemaining = 2;
+	data.Actions.Guard = EHUDActionState::Ready;
+	data.Actions.GroundDash = EHUDActionState::Ready;
+	data.Actions.Dodge = EHUDActionState::Ready;
+	data.Actions.Triplet.Cost = 600;
+	data.Actions.Slash = { EHUDActionState::Ready, 400, true };
+	data.Actions.Shockwave.Cost = 600;
 	widget->ApplyViewData(data);
 	FWidgetRenderer* renderer = new FWidgetRenderer(true);
-	const FVector2D sizes[] = { FVector2D(1920,1080), FVector2D(2560,1440), FVector2D(3440,1440) };
-	for (const FVector2D& size : sizes)
+	const auto drawPreview = [&](const FVector2D& InSize, const TCHAR* InSuffix = TEXT(""))
 	{
-		UTextureRenderTarget2D* target = renderer->DrawWidget(slate, size);
+		UTextureRenderTarget2D* target = renderer->DrawWidget(slate, InSize);
 		FlushRenderingCommands();
 		// Warm font fallback/layout caches before exporting the stable frame.
-		renderer->DrawWidget(target, slate, size, 0.f);
+		renderer->DrawWidget(target, slate, InSize, 0.f);
 		FlushRenderingCommands();
 		FBufferArchive bytes;
 		TestTrue(TEXT("Export actual UMG render"), FImageUtils::ExportRenderTarget2DAsPNG(target, bytes));
 		const FString filename = FPaths::ProjectSavedDir() / TEXT("Automation/CombatHUD") /
-			FString::Printf(TEXT("hud-%dx%d.png"), int32(size.X), int32(size.Y));
+			FString::Printf(TEXT("hud-%dx%d%s.png"), int32(InSize.X), int32(InSize.Y), InSuffix);
 		TestTrue(TEXT("Save preview"), FFileHelper::SaveArrayToFile(bytes, *filename));
-	}
+	};
+	const FVector2D fullHD(1920, 1080);
+	drawPreview(fullHD);
+	drawPreview(FVector2D(2560, 1440));
+	drawPreview(FVector2D(3440, 1440));
+
+	data.Actions.GroundDash = EHUDActionState::Unavailable;
+	data.Actions.GroundDashCooldownEndTime = 1.37;
+	data.Actions.GroundDashCooldownDuration = 2.f;
+	widget->ApplyActionViewData(data.Actions);
+	drawPreview(fullHD, TEXT("-q-cooldown"));
+	data.Actions.GroundDash = EHUDActionState::Ready;
+	data.Actions.GroundDashCooldownEndTime = 0.;
+	data.Actions.GroundDashCooldownDuration = 0.f;
+
+	data.Actions.bCounterOpportunityOpen = true;
+	data.Actions.CounterRush = EHUDActionState::Ready;
+	widget->ApplyActionViewData(data.Actions);
+	drawPreview(fullHD, TEXT("-rush"));
+	data.Actions.bCounterOpportunityOpen = false;
+	data.Actions.CounterRush = EHUDActionState::Active;
+	data.Actions.bCounterAttackOpportunityOpen = true;
+	data.Actions.CounterAttack = { EHUDActionState::Ready, 800, true };
+	widget->ApplyActionViewData(data.Actions);
+	drawPreview(fullHD, TEXT("-followup"));
+	data.Actions.CounterAttack = { EHUDActionState::Unavailable, 800, false };
+	widget->ApplyActionViewData(data.Actions);
+	drawPreview(fullHD, TEXT("-followup-low-bu"));
+
+	data.TargetName = FText::FromString(TEXT("ANNIHILATOR"));
+	data.PlayerHealth.Current = data.PlayerHealth.Maximum = 1200;
+	data.TargetHealth.Current = data.TargetHealth.Maximum = 1500;
+	data.PlayerShield = { EHUDResourceAvailability::Available, 200.f, 200.f };
+	data.PlayerBetaEnergy = { EHUDResourceAvailability::Available, 250.f, 1200.f };
+	data.PlayerBurstGauge = { EHUDResourceAvailability::Available, 600.f, 1200.f };
+	data.Actions = {};
+	widget->ApplyViewData(data);
+	drawPreview(fullHD, TEXT("-main-energy"));
+
 	BeginCleanup(renderer);
 	widget->ReleaseSlateResources(true);
 	return true;
@@ -390,7 +480,9 @@ bool FHUDGaugeLayoutTest::RunTest(const FString& Parameters)
 		TestTrue(TEXT("Grid fits width without stretching cells"), ColumnX(columns - 1, unit) + CellSize <= 320.f);
 		if (unit) TestEqual(TEXT("Whole units only"), columns % unit, 0);
 	}
-	TestEqual(TEXT("BU/BE group gap"), ColumnX(2, 2) - ColumnX(1, 2) - CellSize, UnitGap);
+	const FPixelMetrics fullHD(0.75f, EnergyExtraGroupGap);
+	TestEqual(TEXT("1080p BU/BE gap within a group"), fullHD.ColumnX(1, EnergyGroupColumns) - fullHD.ColumnX(0, EnergyGroupColumns) - fullHD.Cell, 2);
+	TestEqual(TEXT("1080p BU/BE gap between groups"), fullHD.ColumnX(2, EnergyGroupColumns) - fullHD.ColumnX(1, EnergyGroupColumns) - fullHD.Cell, 6);
 	TestEqual(TEXT("SH group gap"), ColumnX(11, 11) - ColumnX(10, 11) - CellSize, UnitGap);
 	TestEqual(TEXT("Empty"), ColumnFill(0.f, 0, 10), 0.f);
 	TestEqual(TEXT("Full last column"), ColumnFill(1.f, 9, 10), 1.f);
@@ -411,8 +503,13 @@ bool FHUDPresenterLifecycleTest::RunTest(const FString& Parameters)
 	if (!TestNotNull(TEXT("Player"), player)) { world->DestroyWorld(false); return false; }
 	UCCombatHUDPresenterComponent* presenter = NewObject<UCCombatHUDPresenterComponent>(player);
 	player->GetHealthComp()->InitializeHealth(100.f, 100.f, EMaxHPUpdatePolicy::ClampCurrent);
+	FIntProperty* tripletCost = FindFProperty<FIntProperty>(player->GetClass(), TEXT("TripletBetaEnergyCost"));
+	if (!TestNotNull(TEXT("Triplet cost setting"), tripletCost)) { world->DestroyWorld(false); return false; }
+	tripletCost->SetPropertyValue_InContainer(player, 535);
 	presenter->SetControlledPlayer(player);
 	TestTrue(TEXT("Player bound"), presenter->GetViewData().bHasPlayer);
+	TestEqual(TEXT("HUD reads the bound player's overridden cost"), presenter->GetViewData().Actions.Triplet.Cost, 535);
+	TestFalse(TEXT("Cost is preserved while the skill is unaffordable"), presenter->GetViewData().Actions.Triplet.bCanAfford);
 	AActor* first = world->SpawnActor<AActor>();
 	AActor* second = world->SpawnActor<AActor>();
 	auto makeHealth = [](AActor* actor, float maxHP) {
@@ -442,6 +539,7 @@ bool FHUDPresenterLifecycleTest::RunTest(const FString& Parameters)
 	TestFalse(TEXT("Target EndPlay clears HUD"), presenter->GetViewData().bHasTarget);
 	presenter->SetControlledPlayer(nullptr);
 	TestFalse(TEXT("Unpossess clears player"), presenter->GetViewData().bHasPlayer);
+	TestEqual(TEXT("Unpossess clears the old player's cost"), presenter->GetViewData().Actions.Triplet.Cost, 0);
 	TestFalse(TEXT("Player subscription removed"), player->GetHealthComp()->OnHealthValuesChanged.IsBoundToObject(presenter));
 	presenter->SetControlledPlayer(player);
 	player->OnEndPlay.Broadcast(player, EEndPlayReason::Destroyed);
@@ -461,18 +559,45 @@ bool FHUDExecutionIconTest::RunTest(const FString& Parameters)
 	widget->LethalExecutionIcon = NewObject<UTexture2D>(widget);
 	widget->Initialize();
 	widget->TakeWidget();
-	if (!TestNotNull(TEXT("Execution image"), widget->ExecutionImage.Get())) return false;
+	if (!TestNotNull(TEXT("Execution image"), widget->ExecutionSlot.Icon.Get())
+		|| !TestNotNull(TEXT("Mobility image"), widget->MobilitySlot.Icon.Get())) return false;
 	FHUDActionViewData opportunity;
-	opportunity.bCounterOpportunityOpen = true;
+	opportunity.Dodge = EHUDActionState::Ready;
 	widget->ApplyActionViewData(opportunity);
-	TestTrue(TEXT("Open but unavailable rush shows the opportunity outline"), widget->CounterOpportunityOutline->GetVisibility() == ESlateVisibility::HitTestInvisible);
+	if (!TestNotNull(TEXT("Q cooldown footer"), widget->GroundDashSlot.Footer.Get())) return false;
+	TestTrue(TEXT("Q unavailable without a cooldown hides the footer"), widget->GroundDashSlot.Footer->GetVisibility() == ESlateVisibility::Collapsed);
+	opportunity.GroundDashCooldownEndTime = 1.37;
+	opportunity.GroundDashCooldownDuration = 2.f;
+	widget->ApplyActionViewData(opportunity);
+	TestTrue(TEXT("Ongoing cooldown shows remaining time"), widget->GroundDashSlot.Footer->GetVisibility() == ESlateVisibility::HitTestInvisible);
+	TestEqual(TEXT("Time rounds up to one tenth"), widget->GroundDashCooldownTenths, 14);
+	opportunity.GroundDashCooldownEndTime = -0.01;
+	widget->ApplyActionViewData(opportunity);
+	TestTrue(TEXT("Elapsed cooldown hides the footer"), widget->GroundDashSlot.Footer->GetVisibility() == ESlateVisibility::Collapsed);
+	TestEqual(TEXT("Default shared-slot key"), widget->MobilitySlot.Key->GetText().ToString(), FString(TEXT("Shift")));
+	TestTrue(TEXT("Default shared-slot icon"), widget->MobilitySlot.Icon->GetBrush().GetResourceObject() == widget->DodgeIcon);
+	TestTrue(TEXT("Dodge cost is hidden"), widget->MobilitySlot.Footer->GetVisibility() == ESlateVisibility::Collapsed);
+	opportunity.bCounterOpportunityOpen = true;
 	opportunity.CounterRush = EHUDActionState::Ready;
 	widget->ApplyActionViewData(opportunity);
-	TestTrue(TEXT("Ready rush hides the unavailable outline"), widget->CounterOpportunityOutline->GetVisibility() == ESlateVisibility::Collapsed);
-	opportunity.CounterRush = EHUDActionState::Unavailable;
+	TestEqual(TEXT("Just-dodge opportunity changes key to R"), widget->MobilitySlot.Key->GetText().ToString(), FString(TEXT("R")));
+	TestTrue(TEXT("First R uses existing rush icon"), widget->MobilitySlot.Icon->GetBrush().GetResourceObject() == widget->CounterIcon);
+	TestTrue(TEXT("Rush cost is hidden"), widget->MobilitySlot.Footer->GetVisibility() == ESlateVisibility::Collapsed);
+	opportunity.CounterRush = EHUDActionState::Active;
 	opportunity.bCounterOpportunityOpen = false;
+	opportunity.bCounterAttackOpportunityOpen = true;
+	opportunity.CounterAttack.Cost = 725;
+	opportunity.Triplet.Cost = 510;
 	widget->ApplyActionViewData(opportunity);
-	TestTrue(TEXT("Closed opportunity hides the outline"), widget->CounterOpportunityOutline->GetVisibility() == ESlateVisibility::Collapsed);
+	TestEqual(TEXT("Follow-up reuses R"), widget->MobilitySlot.Key->GetText().ToString(), FString(TEXT("R")));
+	TestTrue(TEXT("Follow-up uses separate icon"), widget->MobilitySlot.Icon->GetBrush().GetResourceObject() == widget->CounterAttackIcon);
+	TestEqual(TEXT("Unaffordable follow-up shows configured BU cost"), widget->MobilitySlot.Footer->GetText().ToString(), FString(TEXT("725 BU")));
+	TestEqual(TEXT("Beta slot displays the supplied cost"), widget->TripletSlot.Footer->GetText().ToString(), FString(TEXT("510 BE")));
+	opportunity.CounterRush = EHUDActionState::Unavailable;
+	opportunity.bCounterAttackOpportunityOpen = false;
+	widget->ApplyActionViewData(opportunity);
+	TestEqual(TEXT("Closed opportunity restores Shift"), widget->MobilitySlot.Key->GetText().ToString(), FString(TEXT("Shift")));
+	TestTrue(TEXT("Closing opportunity collapses the cost"), widget->MobilitySlot.Footer->GetVisibility() == ESlateVisibility::Collapsed);
 	FHUDActionViewData standard;
 	standard.Execution = EHUDActionState::Ready;
 	standard.ExecutionOutcome = EExecutionOutcomePolicy::Standard;
@@ -480,25 +605,25 @@ bool FHUDExecutionIconTest::RunTest(const FString& Parameters)
 	lethal.ExecutionOutcome = EExecutionOutcomePolicy::Lethal;
 	TestFalse(TEXT("Kind-only change invalidates view equality"), standard == lethal);
 	widget->ApplyActionViewData(standard);
-	TestTrue(TEXT("Standard ready uses original icon"), widget->ExecutionImage->GetBrush().GetResourceObject() == widget->ExecutionIcon);
-	TestEqual(TEXT("Standard ready is white"), widget->ExecutionImage->GetColorAndOpacity(), FLinearColor(.9f, .91f, .86f, 1.f));
+	TestTrue(TEXT("Standard ready uses original icon"), widget->ExecutionSlot.Icon->GetBrush().GetResourceObject() == widget->ExecutionIcon);
+	TestEqual(TEXT("Standard ready is white"), widget->ExecutionSlot.Icon->GetColorAndOpacity(), FLinearColor(.9f, .91f, .86f, 1.f));
 	widget->ApplyActionViewData(lethal);
-	TestTrue(TEXT("Lethal ready uses dedicated icon"), widget->ExecutionImage->GetBrush().GetResourceObject() == widget->LethalExecutionIcon);
-	TestEqual(TEXT("Lethal ready is also white"), widget->ExecutionImage->GetColorAndOpacity(), FLinearColor(.9f, .91f, .86f, 1.f));
+	TestTrue(TEXT("Lethal ready uses dedicated icon"), widget->ExecutionSlot.Icon->GetBrush().GetResourceObject() == widget->LethalExecutionIcon);
+	TestEqual(TEXT("Lethal ready is also white"), widget->ExecutionSlot.Icon->GetColorAndOpacity(), FLinearColor(.9f, .91f, .86f, 1.f));
 	lethal.Execution = EHUDActionState::Active;
 	widget->ApplyActionViewData(lethal);
-	TestTrue(TEXT("Active preserves lethal icon"), widget->ExecutionImage->GetBrush().GetResourceObject() == widget->LethalExecutionIcon);
-	TestEqual(TEXT("Active execution is cyan"), widget->ExecutionImage->GetColorAndOpacity(), FLinearColor(.4f, .95f, 1.f, 1.f));
+	TestTrue(TEXT("Active preserves lethal icon"), widget->ExecutionSlot.Icon->GetBrush().GetResourceObject() == widget->LethalExecutionIcon);
+	TestEqual(TEXT("Active execution is cyan"), widget->ExecutionSlot.Icon->GetColorAndOpacity(), FLinearColor(.4f, .95f, 1.f, 1.f));
 	lethal.Execution = EHUDActionState::Unavailable;
 	widget->ApplyActionViewData(lethal);
-	TestTrue(TEXT("Unavailable hides even a stale lethal kind"), widget->ExecutionImage->GetBrush().GetResourceObject() == widget->ExecutionIcon);
-	TestEqual(TEXT("Unavailable execution is grey"), widget->ExecutionImage->GetColorAndOpacity(), FLinearColor(.48f, .52f, .54f, .45f));
+	TestTrue(TEXT("Unavailable hides even a stale lethal kind"), widget->ExecutionSlot.Icon->GetBrush().GetResourceObject() == widget->ExecutionIcon);
+	TestEqual(TEXT("Unavailable execution is grey"), widget->ExecutionSlot.Icon->GetColorAndOpacity(), FLinearColor(.48f, .52f, .54f, .45f));
 	widget->LethalExecutionIcon = nullptr;
 	lethal.Execution = EHUDActionState::Ready;
 	widget->ApplyActionViewData(lethal);
-	TestTrue(TEXT("Missing lethal art falls back safely"), widget->ExecutionImage->GetBrush().GetResourceObject() == widget->ExecutionIcon);
+	TestTrue(TEXT("Missing lethal art falls back safely"), widget->ExecutionSlot.Icon->GetBrush().GetResourceObject() == widget->ExecutionIcon);
 	widget->ApplyActionViewData(standard);
-	TestTrue(TEXT("Target kind can return to standard"), widget->ExecutionImage->GetBrush().GetResourceObject() == widget->ExecutionIcon);
+	TestTrue(TEXT("Target kind can return to standard"), widget->ExecutionSlot.Icon->GetBrush().GetResourceObject() == widget->ExecutionIcon);
 	return true;
 }
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FHUDLethalHealthTintTest, "Portfolio.UI.CombatHUD.LethalHealthTint",

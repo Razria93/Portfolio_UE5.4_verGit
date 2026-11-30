@@ -15,6 +15,9 @@ namespace CombatHUDGauge
 	constexpr float PlayerHealthWidth = 580.f;
 	constexpr float PlayerHealthPerColumn = 100.f;
 	constexpr float EnergyPerCell = 50.f;
+	constexpr int32 EnergyRows = 2;
+	constexpr int32 EnergyGroupColumns = 2;
+	constexpr float EnergyExtraGroupGap = 3.5f;
 	constexpr float ShieldPerColumn = 40.f;
 	constexpr int32 ShieldUnitColumns = 10;
 
@@ -33,11 +36,11 @@ namespace CombatHUDGauge
 			+ FMath::Max(0, Rows - 1) * CellGap;
 	}
 
-	inline float ColumnX(int32 Column, int32 UnitColumns, bool bBoss = false)
+	inline float ColumnX(int32 Column, int32 UnitColumns, bool bBoss = false, float ExtraGroupGap = 0.f)
 	{
 		const float pitch = CellSize + CellGap;
 		const float unitOffset = UnitColumns > 0
-			? Column / UnitColumns * (bBoss ? pitch : UnitGap - CellGap)
+			? Column / UnitColumns * (bBoss ? pitch : UnitGap + ExtraGroupGap - CellGap)
 			: 0.f;
 
 		return Column * pitch + unitOffset;
@@ -73,12 +76,12 @@ namespace CombatHUDGauge
 	struct FPixelMetrics
 	{
 		// Construction
-		explicit FPixelMetrics(float Scale)
+		explicit FPixelMetrics(float Scale, float ExtraGroupGap = 0.f)
 		{
 			const int32 pitch = FMath::Max(2, FMath::FloorToInt((CellSize + CellGap) * Scale + 0.0001f));
 			Gap = FMath::Clamp(FMath::FloorToInt(CellGap * Scale + 0.4999f), 1, pitch - 1);
 			Cell = FMath::Min(FMath::Max(1, FMath::RoundToInt(CellSize * Scale)), pitch - Gap);
-			GroupGap = Gap + FMath::Max(0, FMath::FloorToInt((UnitGap - CellGap) * Scale));
+			GroupGap = Gap + FMath::Max(0, FMath::FloorToInt((UnitGap + ExtraGroupGap - CellGap) * Scale));
 		}
 
 		// Pixel Dimensions

@@ -5,6 +5,7 @@
 #include "Components/CanvasPanel.h"
 #include "Components/CanvasPanelSlot.h"
 #include "Components/Image.h"
+#include "Components/NativeWidgetHost.h"
 #include "Components/TextBlock.h"
 #include "Components/SizeBox.h"
 #include "Components/ScaleBox.h"
@@ -12,8 +13,75 @@
 #include "Styling/CoreStyle.h"
 #include "Engine/Font.h"
 #include "Engine/Texture2D.h"
+#include "Engine/World.h"
 #include "UObject/ConstructorHelpers.h"
 #include "Brushes/SlateRoundedBoxBrush.h"
+#include "Rendering/DrawElements.h"
+#include "Widgets/SLeafWidget.h"
+
+class SCombatHUDCooldownSector : public SLeafWidget
+{
+public:
+	SLATE_BEGIN_ARGS(SCombatHUDCooldownSector) {}
+	SLATE_END_ARGS()
+
+	void Construct(const FArguments& InArgs) {}
+
+	void SetFraction(float InFraction)
+	{
+		if (Fraction == InFraction) return;
+
+		Fraction = InFraction;
+		Invalidate(EInvalidateWidgetReason::Paint);
+	}
+
+	virtual FVector2D ComputeDesiredSize(float InLayoutScale) const override { return FVector2D::ZeroVector; }
+
+	virtual int32 OnPaint(const FPaintArgs& InArgs, const FGeometry& InGeometry, const FSlateRect& InCullRect,
+		FSlateWindowElementList& OutElements, int32 InLayer, const FWidgetStyle& InStyle, bool bInParentEnabled) const override
+	{
+		if (Fraction <= 0.f) return InLayer;
+
+		constexpr int32 fullCircleSegments = 48;
+		const FVector2f center = FVector2f(InGeometry.GetLocalSize() * 0.5);
+		const float radius = FMath::Min(center.X, center.Y) - 2.f;
+		if (radius <= 0.f) return InLayer;
+
+		const int32 segments = FMath::CeilToInt(Fraction * fullCircleSegments);
+		const float arc = Fraction * UE_TWO_PI;
+		const FColor color = (FLinearColor(0.19f, 0.30f, 0.38f, 0.58f) * InStyle.GetColorAndOpacityTint()).ToFColor(false);
+		const FSlateRenderTransform& transform = InGeometry.GetAccumulatedRenderTransform();
+
+		TArray<FSlateVertex> vertices;
+		TArray<SlateIndex> indices;
+		vertices.Reserve(segments + 2);
+		indices.Reserve(segments * 3);
+		const auto addVertex = [&](FVector2f InPosition)
+		{
+			vertices.Add(FSlateVertex::Make<ESlateVertexRounding::Disabled>(transform, InPosition, FVector2f(0.5f), color));
+		};
+
+		addVertex(center);
+		for (int32 step = 0; step <= segments; ++step)
+		{
+			const float angle = arc * step / segments;
+			addVertex(center + FVector2f(FMath::Sin(angle), -FMath::Cos(angle)) * radius);
+			if (step > 0)
+			{
+				indices.Add(0);
+				indices.Add(step);
+				indices.Add(step + 1);
+			}
+		}
+
+		const FSlateBrush* brush = FCoreStyle::Get().GetBrush("WhiteBrush");
+		FSlateDrawElement::MakeCustomVerts(OutElements, InLayer, brush->GetRenderingResource(), vertices, indices, nullptr, 0, 0);
+		return InLayer;
+	}
+
+private:
+	float Fraction = 0.f;
+};
 
 namespace
 {
@@ -22,10 +90,13 @@ namespace
 	constexpr float ReferenceHeight = 1440.f;
 	constexpr float PlayerGaugeX = 182.f;
 	constexpr float ResourceValueGap = 16.f;
+	constexpr float ActionSlotSize = 72.f;
 
 	// Resource Presentation
 	constexpr int32 MaxBalanceCells = 64;
-	const float PlayerResourceCapacities[] = { 1600.f, 1400.f, 800.f };
+	const float PlayerEnergyPreviewCapacities[] = { 1600.f, 1400.f };
+	const float PlayerEnergyPreviewValues[] = { 1200.f, 700.f };
+	const FLinearColor PlayerEnergyColors[] = { FLinearColor(0.9f, 0.35f, 0.25f), FLinearColor(0.3f, 0.72f, 0.9f) };
 
 	// Common Colors
 	const FLinearColor Ink(0.9f, 0.91f, 0.86f, 1.f);
@@ -37,6 +108,9 @@ namespace
 	const FLinearColor ActionActive(0.4f, 0.95f, 1.f, 1.f);
 	const FLinearColor ParrySuccess(1.f, 0.9f, 0.4f, 1.f);
 	const FLinearColor PerfectDodgeActive(1.f, 0.18f, 0.28f, 1.f);
+	const FLinearColor ActionFrameFill(0.015f, 0.02f, 0.025f, 0.25f);
+	const FLinearColor ActionFrameIdle(0.62f, 0.67f, 0.69f, 0.6f);
+	const FLinearColor ActionCostUnavailable(0.68f, 0.72f, 0.76f, 0.95f);
 
 	FLinearColor ResolveActionTint(EHUDActionState State, const FLinearColor& ReadyColor = Ink)
 	{
@@ -47,6 +121,31 @@ namespace
 		case EHUDActionState::Active: return ActionActive;
 		default: return ActionUnavailable;
 		}
+	}
+
+	void PaintActionSlot(const FHUDActionSlotWidgets& InSlot, EHUDActionState InState, const FLinearColor& InIconTint,
+		bool bOpportunityOpen = false)
+	{
+		if (InSlot.Frame)
+		{
+			const auto& border = InState == EHUDActionState::Active ? ActionActive
+				: InState == EHUDActionState::Ready || bOpportunityOpen ? Ink : ActionFrameIdle;
+			InSlot.Frame->SetBrush(FSlateRoundedBoxBrush(ActionFrameFill, ActionSlotSize * 0.5f, border, 1.f));
+		}
+		if (InSlot.Icon) InSlot.Icon->SetColorAndOpacity(InIconTint);
+	}
+
+	void PaintActionCost(UTextBlock* InLabel, const FHUDSkillViewData& InSkill, bool bBurst)
+	{
+		if (!InLabel) return;
+
+		InLabel->SetVisibility(InSkill.Cost > 0 ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
+		if (InSkill.Cost <= 0) return;
+
+		const FText format = bBurst ? NSLOCTEXT("CombatHUD", "BurstSkillCost", "{0} BU")
+			: NSLOCTEXT("CombatHUD", "BetaSkillCost", "{0} BE");
+		InLabel->SetText(FText::Format(format, FText::AsNumber(InSkill.Cost)));
+		InLabel->SetColorAndOpacity(InSkill.bCanAfford ? PlayerEnergyColors[bBurst ? 0 : 1] : ActionCostUnavailable);
 	}
 
 	void Place(UCanvasPanel* Parent, UWidget* Child, FVector2D Position, FVector2D Size)
@@ -87,6 +186,25 @@ namespace
 			cell->SetVisibility(coverage > 0.f ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
 		}
 	}
+
+	void PaintShield(UCanvasPanel* Grid, UTextBlock* Label, const TArray<TObjectPtr<UImage>>& Cells, const FHUDResourceViewData& Value)
+	{
+		Label->SetText(Value.GetValueText());
+		const bool bAvailable = Value.Availability == EHUDResourceAvailability::Available;
+		Grid->SetVisibility(bAvailable ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
+		if (!bAvailable) return;
+
+		const float fraction = Value.GetFraction();
+		for (int32 i = 0; i < Cells.Num(); ++i)
+		{
+			const float fill = CombatHUDGauge::ColumnFill(fraction, i / 2, Cells.Num() / 2);
+			UImage* cell = Cells[i].Get();
+			UCanvasPanelSlot* slot = CastChecked<UCanvasPanelSlot>(cell->Slot);
+			slot->SetSize(FVector2D(CombatHUDGauge::CellSize * fill, CombatHUDGauge::CellSize));
+			cell->SetColorAndOpacity(FLinearColor(0.35f, 0.8f, 0.65f));
+			cell->SetVisibility(fill > 0.f ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
+		}
+	}
 }
 
 // Construction
@@ -121,6 +239,21 @@ UCCombatHUDWidget::UCCombatHUDWidget(const FObjectInitializer& ObjectInitializer
 
 	static ConstructorHelpers::FObjectFinder<UTexture2D> guardBreak(TEXT("/Game/08_UI/CombatHUD/T_HUDActionGuardBreak"));
 	GuardBreakIcon = guardBreak.Object;
+
+	static ConstructorHelpers::FObjectFinder<UTexture2D> counterAttack(TEXT("/Game/08_UI/CombatHUD/T_HUDActionCounterAttack"));
+	CounterAttackIcon = counterAttack.Object;
+
+	static ConstructorHelpers::FObjectFinder<UTexture2D> triplet(TEXT("/Game/08_UI/CombatHUD/T_HUDActionTriplet"));
+	TripletIcon = triplet.Object;
+
+	static ConstructorHelpers::FObjectFinder<UTexture2D> slash(TEXT("/Game/08_UI/CombatHUD/T_HUDActionSlash"));
+	SlashIcon = slash.Object;
+
+	static ConstructorHelpers::FObjectFinder<UTexture2D> shockwave(TEXT("/Game/08_UI/CombatHUD/T_HUDActionShockwave"));
+	ShockwaveIcon = shockwave.Object;
+
+	static ConstructorHelpers::FObjectFinder<UTexture2D> shieldBreaker(TEXT("/Game/08_UI/CombatHUD/T_HUDActionShieldBreaker"));
+	ShieldBreakerIcon = shieldBreaker.Object;
 }
 
 // Widget Lifecycle
@@ -132,13 +265,20 @@ TSharedRef<SWidget> UCCombatHUDWidget::RebuildWidget()
 	// Samples
 	const bool showSamples = ShouldShowResourceSamples();
 
-	BuildTargetPanel(root, showSamples);
+	BuildTargetPanel(root);
 	BuildPlayerPanel(root, showSamples);
 	BuildActionPanel(root);
 
 	UpdatePresentation();
 
 	return Super::RebuildWidget();
+}
+
+void UCCombatHUDWidget::NativeTick(const FGeometry& MyGeometry, float InDeltaTime)
+{
+	Super::NativeTick(MyGeometry, InDeltaTime);
+	AdvanceTargetHealthTint(InDeltaTime);
+	UpdateGroundDashCooldownPresentation();
 }
 
 // View Data Update
@@ -166,65 +306,44 @@ void UCCombatHUDWidget::ResetWidgetRuntime()
 	PlayerPanel = nullptr;
 	PlayerHealthGrid = nullptr;
 	PlayerHealthValue = nullptr;
+	PlayerShieldGrid = nullptr;
+	PlayerShieldValue = nullptr;
+	PlayerResourceSampleLabel = nullptr;
+	PlayerBetaEnergyGrid = nullptr;
+	PlayerBetaEnergyValue = nullptr;
+	PlayerBurstGaugeGrid = nullptr;
+	PlayerBurstGaugeValue = nullptr;
 
 	TargetPanel = nullptr;
 	TargetName = nullptr;
 	TargetHealthValue = nullptr;
+	TargetShieldGrid = nullptr;
+	TargetShieldValue = nullptr;
 	TargetBalanceValue = nullptr;
 
 	SkillsPanel = nullptr;
-	GuardImage = nullptr;
-	DodgeImage = nullptr;
-	CounterImage = nullptr;
-	CounterOpportunityOutline = nullptr;
-	ExecutionImage = nullptr;
+	GroundDashSlot = {};
+	GroundDashCooldownSector.Reset();
+	GroundDashCooldownTenths = 0;
+	GuardSlot = {};
+	MobilitySlot = {};
+	ExecutionSlot = {};
+	TripletSlot = {};
+	SlashSlot = {};
+	ShockwaveSlot = {};
+	ShieldBreakerSlot = {};
 
 	PlayerCells.Reset();
+	PlayerShieldCells.Reset();
+	PlayerBetaEnergyCells.Reset();
+	PlayerBurstGaugeCells.Reset();
 	TargetCells.Reset();
+	TargetShieldCells.Reset();
 	BalanceCells.Reset();
 
 	PlayerHealthColumns = -1;
 	LastPlayerMaximum = -1.f;
 	UpdateTargetHealthTintGoal(true);
-}
-
-void UCCombatHUDWidget::NativeTick(const FGeometry& MyGeometry, float InDeltaTime)
-{
-	Super::NativeTick(MyGeometry, InDeltaTime);
-	AdvanceTargetHealthTint(InDeltaTime);
-}
-
-void UCCombatHUDWidget::UpdateTargetHealthTintGoal(bool bReset)
-{
-	const FLinearColor goal = ViewData.bHasTarget && bEnableLethalHealthTint && ViewData.bTargetLethalHealth
-		? LethalHealthTint : Ink;
-	if (bReset || LethalHealthTintBlendTime <= 0.f)
-	{
-		TargetHealthTintStart = TargetHealthTintCurrent = TargetHealthTintGoal = goal;
-		TargetHealthTintElapsed = 0.f;
-	}
-	else if (goal != TargetHealthTintGoal)
-	{
-		TargetHealthTintStart = TargetHealthTintCurrent;
-		TargetHealthTintGoal = goal;
-		TargetHealthTintElapsed = 0.f;
-	}
-}
-
-void UCCombatHUDWidget::AdvanceTargetHealthTint(float DeltaTime)
-{
-	if (TargetHealthTintCurrent == TargetHealthTintGoal) return;
-	TargetHealthTintElapsed += FMath::Max(0.f, DeltaTime);
-	const float t = LethalHealthTintBlendTime > 0.f ? FMath::Clamp(TargetHealthTintElapsed / LethalHealthTintBlendTime, 0.f, 1.f) : 1.f;
-	const float smooth = t * t * (3.f - 2.f * t);
-	TargetHealthTintCurrent = t >= 1.f ? TargetHealthTintGoal : FMath::Lerp(TargetHealthTintStart, TargetHealthTintGoal, smooth);
-	PaintTargetHealthTint();
-}
-
-void UCCombatHUDWidget::PaintTargetHealthTint()
-{
-	// Only foreground HP cells; empty backgrounds, shields and balance are untouched.
-	for (UImage* cell : TargetCells) cell->SetColorAndOpacity(TargetHealthTintCurrent);
 }
 
 // Widget Construction
@@ -250,9 +369,9 @@ UCanvasPanel* UCCombatHUDWidget::BuildRootLayout()
 	return canvasPanel;
 }
 
-// Top target panel: name, HP, SH placeholder/sample, and Balance value.
+// Top target panel: name, HP, SH, and Balance value.
 // Balance cells are managed by UpdateTargetBalancePresentation.
-void UCCombatHUDWidget::BuildTargetPanel(UCanvasPanel* Root, bool bShowSamples)
+void UCCombatHUDWidget::BuildTargetPanel(UCanvasPanel* Root)
 {
 	TargetPanel = WidgetTree->ConstructWidget<UCanvasPanel>();
 
@@ -273,17 +392,13 @@ void UCCombatHUDWidget::BuildTargetPanel(UCanvasPanel* Root, bool bShowSamples)
 	AddGauge(TargetPanel, FVector2D(0, 47), CombatHUDGauge::BossWidth, CombatHUDGauge::HealthRows, 0, TargetCells, false, CombatHUDGauge::BossHealthColumns, true);
 
 	// SH
-	UTextBlock* shieldValue = AddLabel(TargetPanel, TEXT("\u2014"), FVector2D(888, 73), FVector2D(260, 28), 15);
-
-	TArray<TObjectPtr<UImage>> targetShieldCells;
-	AddGauge(TargetPanel, FVector2D(0, 82), CombatHUDGauge::BossWidth, 2, CombatHUDGauge::BossUnitColumns, targetShieldCells, !bShowSamples, CombatHUDGauge::BossUnitColumns * CombatHUDGauge::BossGroups, true);
+	TargetShieldValue = AddLabel(TargetPanel, TEXT("\u2014"), FVector2D(888, 73), FVector2D(260, 28), 15);
+	TargetShieldGrid = WidgetTree->ConstructWidget<UCanvasPanel>();
+	Place(TargetPanel, TargetShieldGrid, FVector2D(0, 82), FVector2D(CombatHUDGauge::BossWidth, CombatHUDGauge::Height(2)));
+	AddGauge(TargetShieldGrid, FVector2D::ZeroVector, CombatHUDGauge::BossWidth, 2, CombatHUDGauge::BossUnitColumns, TargetShieldCells, false, CombatHUDGauge::BossUnitColumns * CombatHUDGauge::BossGroups, true);
 
 	// Balance
 	TargetBalanceValue = AddLabel(TargetPanel, TEXT("\u2014"), FVector2D(888, 99), FVector2D(260, 28), 15);
-
-	// Samples
-	if (bShowSamples)
-		ApplyTargetShieldSample(targetShieldCells, shieldValue);
 }
 
 // Bottom-left player panel: resources, divider, and item slots.
@@ -300,7 +415,7 @@ void UCCombatHUDWidget::BuildPlayerPanel(UCanvasPanel* Root, bool bShowSamples)
 
 	// Samples
 	if (bShowSamples)
-		AddLabel(PlayerPanel, TEXT("SAMPLE: BU / BE / SH"), FVector2D(PlayerGaugeX, -30), FVector2D(320, 22), 10);
+		PlayerResourceSampleLabel = AddLabel(PlayerPanel, TEXT("SAMPLE: BU / BE"), FVector2D(PlayerGaugeX, -30), FVector2D(320, 22), 10);
 
 	const float firstRowY = CombatHUDGauge::Height(2) / 2.f - 13.f;
 	const float lastRowY = 128.f - CombatHUDGauge::Height(CombatHUDGauge::HealthRows) / 2.f - 14.f;
@@ -324,28 +439,26 @@ void UCCombatHUDWidget::BuildPlayerPanel(UCanvasPanel* Root, bool bShowSamples)
 
 			PlayerHealthValue = AddLabel(PlayerPanel, TEXT("—"), FVector2D(778, gaugeCenterY - 15.f), FVector2D(220, 28), 15);
 		}
+		else if (bIsShield)
+		{
+			constexpr float shieldPlaceholderCapacity = 800.f;
+			const int32 columns = CombatHUDGauge::ResourceColumns(shieldPlaceholderCapacity, CombatHUDGauge::ShieldPerColumn, 64);
+			const float width = CombatHUDGauge::ColumnX(columns - 1, CombatHUDGauge::ShieldUnitColumns) + CombatHUDGauge::CellSize;
+			PlayerShieldGrid = WidgetTree->ConstructWidget<UCanvasPanel>();
+			Place(PlayerPanel, PlayerShieldGrid, FVector2D(PlayerGaugeX, gaugeCenterY - CombatHUDGauge::Height(2) / 2.f), FVector2D(width, CombatHUDGauge::Height(2)));
+			AddGauge(PlayerShieldGrid, FVector2D::ZeroVector, width, 2, CombatHUDGauge::ShieldUnitColumns, PlayerShieldCells, false, columns);
+			PlayerShieldValue = AddLabel(PlayerPanel, TEXT("—"), FVector2D(PlayerGaugeX + width + ResourceValueGap, gaugeCenterY - 15.f), FVector2D(220, 28), 15);
+		}
 		else
 		{
-			TArray<TObjectPtr<UImage>> resourceCells;
+			const bool bIsBetaEnergy = row == 1;
+			TObjectPtr<UCanvasPanel>& grid = bIsBetaEnergy ? PlayerBetaEnergyGrid : PlayerBurstGaugeGrid;
+			TObjectPtr<UTextBlock>& value = bIsBetaEnergy ? PlayerBetaEnergyValue : PlayerBurstGaugeValue;
 
-			const int32 unitColumns = bIsShield ? CombatHUDGauge::ShieldUnitColumns : 2;
-			const float valuePerColumn = bIsShield ? CombatHUDGauge::ShieldPerColumn : 2.f * CombatHUDGauge::EnergyPerCell;
-
-			const int32 columns = CombatHUDGauge::ResourceColumns(PlayerResourceCapacities[row], valuePerColumn, 64);
-			const float width = CombatHUDGauge::ColumnX(columns - 1, unitColumns) + CombatHUDGauge::CellSize;
-
-			AddGauge(PlayerPanel, FVector2D(PlayerGaugeX, gaugeCenterY - CombatHUDGauge::Height(2) / 2.f), 320.f, 2, unitColumns, resourceCells, !bShowSamples, columns);
-
-			// Samples
-			if (bShowSamples)
-			{
-				UTextBlock* value = AddLabel(PlayerPanel, TEXT(""), FVector2D(PlayerGaugeX + width + ResourceValueGap, gaugeCenterY - 15.f), FVector2D(220, 28), 15);
-				ApplyPlayerResourceSample(row, resourceCells, value);
-			}
-			else
-			{
-				AddLabel(PlayerPanel, TEXT("—"), FVector2D(512, gaugeCenterY - 17.f), FVector2D(32, 30), 17);
-			}
+			const float height = CombatHUDGauge::Height(CombatHUDGauge::EnergyRows);
+			grid = WidgetTree->ConstructWidget<UCanvasPanel>();
+			Place(PlayerPanel, grid, FVector2D(PlayerGaugeX, gaugeCenterY - height / 2.f), FVector2D(0, height));
+			value = AddLabel(PlayerPanel, TEXT("—"), FVector2D(PlayerGaugeX + ResourceValueGap, gaugeCenterY - 15.f), FVector2D(220, 28), 15);
 		}
 	}
 
@@ -366,30 +479,40 @@ void UCCombatHUDWidget::BuildItemSlots()
 	}
 }
 
-// Bottom-right actions: Guard (top), Dodge (left), Counter (right), Execution (bottom), Rush (above).
-// Visuals only; no input or action execution bindings.
 void UCCombatHUDWidget::BuildActionPanel(UCanvasPanel* Root)
 {
 	SkillsPanel = WidgetTree->ConstructWidget<UCanvasPanel>();
 
-	Place(Root, SkillsPanel, FVector2D(2220, 1100), FVector2D(276, 268));
+	Place(Root, SkillsPanel, FVector2D(1940, 1080), FVector2D(548, 328));
 
-	GuardImage = AddActionSlot(FVector2D(92, 30), GuardIcon.Get());
-	DodgeImage = AddActionSlot(FVector2D(0, 112), DodgeIcon.Get());
-	CounterImage = AddActionSlot(FVector2D(184, 112), CounterIcon.Get());
-	CounterOpportunityOutline = AddImage(SkillsPanel, FVector2D(187, 115), FVector2D(66, 66), FLinearColor::White);
-	CounterOpportunityOutline->SetBrush(FSlateRoundedBoxBrush(FLinearColor::Transparent, 33.f, Ink, 2.f));
-	ExecutionImage = AddActionSlot(FVector2D(92, 194), ExecutionIcon.Get());
+	const FVector2D dashPosition(0, 132);
+	GroundDashSlot = AddActionSlot(dashPosition, RushIcon.Get(), TEXT("Q"), true);
+	if (GroundDashSlot.Icon)
+		GroundDashSlot.Icon->SetRenderTranslation(FVector2D(0, -3));
 
-	AddSlotFrame(SkillsPanel, FVector2D(114, -38), 28.f, 14.f);
+	UNativeWidgetHost* cooldownHost = WidgetTree->ConstructWidget<UNativeWidgetHost>();
+	GroundDashCooldownSector = SNew(SCombatHUDCooldownSector);
+	cooldownHost->SetContent(GroundDashCooldownSector.ToSharedRef());
+	cooldownHost->SetVisibility(ESlateVisibility::HitTestInvisible);
+	Place(SkillsPanel, cooldownHost, dashPosition, FVector2D(ActionSlotSize));
 
-	UImage* rushIcon = AddImage(SkillsPanel, FVector2D(114, -38), FVector2D(28, 28), Pending);
-	if (RushIcon) rushIcon->SetBrushFromTexture(RushIcon);
+	GuardSlot = AddActionSlot(FVector2D(92, 28), GuardIcon.Get(), TEXT("E"));
+	MobilitySlot = AddActionSlot(FVector2D(184, 132), DodgeIcon.Get(), TEXT("Shift"), true);
+	ExecutionSlot = AddActionSlot(FVector2D(92, 236), ExecutionIcon.Get(), TEXT("F"));
+
+	TripletSlot = AddActionSlot(FVector2D(292, 132), TripletIcon.Get(), TEXT("1"), true);
+	SlashSlot = AddActionSlot(FVector2D(384, 28), SlashIcon.Get(), TEXT("2"), true);
+	ShockwaveSlot = AddActionSlot(FVector2D(476, 132), ShockwaveIcon.Get(), TEXT("3"), true);
+
+	ShieldBreakerSlot = AddActionSlot(FVector2D(384, 236), ShieldBreakerIcon.Get(), TEXT("4"), true);
+	ShieldBreakerSlot.Frame->SetRenderOpacity(.55f);
+	ShieldBreakerSlot.Key->SetRenderOpacity(.55f);
+	if (ShieldBreakerSlot.Icon)
+		ShieldBreakerSlot.Icon->SetColorAndOpacity(ActionUnavailable);
 }
 
-// Preview Presentation
-
 // Samples
+
 bool UCCombatHUDWidget::ShouldShowResourceSamples() const
 {
 #if WITH_EDITOR
@@ -399,71 +522,13 @@ bool UCCombatHUDWidget::ShouldShowResourceSamples() const
 #endif
 }
 
-// Samples
-void UCCombatHUDWidget::ApplyTargetShieldSample(const TArray<TObjectPtr<UImage>>& Cells, UTextBlock* Value)
-{
-	FHUDResourceViewData sample;
-
-	sample.Availability = EHUDResourceAvailability::Available;
-	sample.Current = 2700.f;
-	sample.Maximum = 4500.f;
-
-	Value->SetText(sample.GetValueText());
-
-	AddLabel(TargetPanel, TEXT("SAMPLE: SH"), FVector2D(888, 128), FVector2D(200, 22), 10);
-
-	for (int32 i = 0; i < Cells.Num(); ++i)
-	{
-		const float fill = CombatHUDGauge::ColumnFill(sample.GetFraction(), i / 2, Cells.Num() / 2);
-
-		UImage* cell = Cells[i].Get();
-		UCanvasPanelSlot* slot = CastChecked<UCanvasPanelSlot>(cell->Slot);
-
-		slot->SetSize(FVector2D(CombatHUDGauge::CellSize * fill, CombatHUDGauge::CellSize));
-		cell->SetColorAndOpacity(FLinearColor(0.35f, 0.8f, 0.65f));
-		cell->SetVisibility(fill > 0.f ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
-	}
-}
-
-// Samples
-void UCCombatHUDWidget::ApplyPlayerResourceSample(int32 ResourceIndex, const TArray<TObjectPtr<UImage>>& Cells, UTextBlock* Value)
-{
-	const float current[] = { 1200.f, 700.f, 560.f };
-	const FLinearColor colors[] = { FLinearColor(0.9f, 0.35f, 0.25f), FLinearColor(0.3f, 0.72f, 0.9f), FLinearColor(0.35f, 0.8f, 0.65f) };
-
-	FHUDResourceViewData sample;
-
-	sample.Availability = EHUDResourceAvailability::Available;
-	sample.Current = current[ResourceIndex];
-	sample.Maximum = PlayerResourceCapacities[ResourceIndex];
-
-	const bool bIsShield = ResourceIndex == 2;
-	for (int32 i = 0; i < Cells.Num(); ++i)
-	{
-		const float fill = bIsShield
-			? CombatHUDGauge::UnitFill(sample.Current, sample.Maximum, CombatHUDGauge::ShieldPerColumn, i / 2)
-			: CombatHUDGauge::UnitFill(sample.Current, sample.Maximum, CombatHUDGauge::EnergyPerCell, i);
-
-		FLinearColor color = colors[ResourceIndex];
-		if (!bIsShield) color.A = fill;
-
-		UImage* cell = Cells[i].Get();
-		UCanvasPanelSlot* slot = CastChecked<UCanvasPanelSlot>(cell->Slot);
-
-		slot->SetSize(FVector2D(CombatHUDGauge::CellSize * (bIsShield ? fill : 1.f), CombatHUDGauge::CellSize));
-		cell->SetColorAndOpacity(color);
-		cell->SetVisibility(fill > 0.f ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
-	}
-	Value->SetText(sample.GetValueText());
-}
-
 // Presentation Update
 
 void UCCombatHUDWidget::UpdatePresentation()
 {
 	if (!PlayerPanel || !PlayerHealthGrid || !PlayerHealthValue
 		|| !TargetPanel || !TargetName || !TargetHealthValue || !TargetBalanceValue
-		|| !SkillsPanel || !GuardImage || !DodgeImage || !CounterImage || !ExecutionImage) return;
+		|| !SkillsPanel) return;
 
 	UpdatePanelVisibility();
 	UpdatePlayerPresentation();
@@ -485,6 +550,8 @@ void UCCombatHUDWidget::UpdatePlayerPresentation()
 	RefreshPlayerHealthLayout();
 
 	PaintHealth(PlayerCells, ViewData.PlayerHealth, true);
+	PaintShield(PlayerShieldGrid, PlayerShieldValue, PlayerShieldCells, ViewData.PlayerShield);
+	PaintPlayerEnergies();
 }
 
 void UCCombatHUDWidget::UpdateTargetPresentation()
@@ -494,41 +561,144 @@ void UCCombatHUDWidget::UpdateTargetPresentation()
 
 	PaintHealth(TargetCells, ViewData.TargetHealth);
 	PaintTargetHealthTint();
+	PaintShield(TargetShieldGrid, TargetShieldValue, TargetShieldCells, ViewData.TargetShield);
 
 	UpdateTargetBalancePresentation();
 }
 
 void UCCombatHUDWidget::UpdateActionPresentation()
 {
-	if (GuardImage)
-		GuardImage->SetColorAndOpacity(ViewData.Actions.bParrySuccess ? ParrySuccess : ResolveActionTint(ViewData.Actions.Guard));
+	const FHUDActionViewData& actions = ViewData.Actions;
+	PaintActionSlot(GroundDashSlot, actions.GroundDash, ResolveActionTint(actions.GroundDash));
+	UpdateGroundDashCooldownPresentation();
+	PaintActionSlot(GuardSlot, actions.Guard, actions.bParrySuccess ? ParrySuccess : ResolveActionTint(actions.Guard));
 
-	if (DodgeImage)
-		DodgeImage->SetColorAndOpacity(ViewData.Actions.bPerfectDodgeActive
-			? PerfectDodgeActive : ResolveActionTint(ViewData.Actions.Dodge));
-
-	if (CounterImage)
-		CounterImage->SetColorAndOpacity(ResolveActionTint(ViewData.Actions.CounterRush));
-
-	if (CounterOpportunityOutline)
+	if (MobilitySlot.Icon && MobilitySlot.Key)
 	{
-		const bool bShowOutline = ViewData.Actions.bCounterOpportunityOpen && ViewData.Actions.CounterRush == EHUDActionState::Unavailable;
-		CounterOpportunityOutline->SetVisibility(bShowOutline ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
+		const bool bFollowup = actions.bCounterAttackOpportunityOpen;
+		const bool bRush = !bFollowup && (actions.bCounterOpportunityOpen || actions.CounterRush == EHUDActionState::Ready
+			|| actions.CounterRush == EHUDActionState::Active);
+		const EHUDActionState state = bFollowup ? actions.CounterAttack.State : bRush ? actions.CounterRush : actions.Dodge;
+		UTexture2D* icon = bFollowup ? CounterAttackIcon.Get() : bRush ? CounterIcon.Get() : DodgeIcon.Get();
+		if (MobilitySlot.Icon->GetBrush().GetResourceObject() != icon)
+			MobilitySlot.Icon->SetBrushFromTexture(icon);
+		MobilitySlot.Icon->SetRenderTranslation(bFollowup || bRush ? FVector2D::ZeroVector : FVector2D(-3, 0));
+		MobilitySlot.Key->SetText(FText::FromString(bFollowup || bRush ? TEXT("R") : TEXT("Shift")));
+		PaintActionSlot(MobilitySlot, state, !bFollowup && !bRush && actions.bPerfectDodgeActive
+			? PerfectDodgeActive : ResolveActionTint(state), bRush && actions.bCounterOpportunityOpen);
+		PaintActionCost(MobilitySlot.Footer, bFollowup ? actions.CounterAttack : FHUDSkillViewData(), true);
 	}
 
-	if (ExecutionImage)
+	if (ExecutionSlot.Icon)
 	{
-		const bool bShowOutcome = ViewData.Actions.Execution == EHUDActionState::Ready
-			|| ViewData.Actions.Execution == EHUDActionState::Active;
-		UTexture2D* icon = bShowOutcome && ViewData.Actions.ExecutionOutcome == EExecutionOutcomePolicy::Lethal
+		const bool bShowOutcome = actions.Execution == EHUDActionState::Ready || actions.Execution == EHUDActionState::Active;
+		UTexture2D* icon = bShowOutcome && actions.ExecutionOutcome == EExecutionOutcomePolicy::Lethal
 			&& LethalExecutionIcon ? LethalExecutionIcon.Get() : ExecutionIcon.Get();
-		if (ExecutionImage->GetBrush().GetResourceObject() != icon)
-			ExecutionImage->SetBrushFromTexture(icon);
-		ExecutionImage->SetColorAndOpacity(ResolveActionTint(ViewData.Actions.Execution));
+		if (ExecutionSlot.Icon->GetBrush().GetResourceObject() != icon)
+			ExecutionSlot.Icon->SetBrushFromTexture(icon);
+	}
+	PaintActionSlot(ExecutionSlot, actions.Execution, ResolveActionTint(actions.Execution));
+
+	PaintActionSlot(TripletSlot, actions.Triplet.State, ResolveActionTint(actions.Triplet.State));
+	PaintActionCost(TripletSlot.Footer, actions.Triplet, false);
+	PaintActionSlot(SlashSlot, actions.Slash.State, ResolveActionTint(actions.Slash.State));
+	PaintActionCost(SlashSlot.Footer, actions.Slash, false);
+	PaintActionSlot(ShockwaveSlot, actions.Shockwave.State, ResolveActionTint(actions.Shockwave.State));
+	PaintActionCost(ShockwaveSlot.Footer, actions.Shockwave, false);
+	const float shieldBreakerOpacity = actions.ShieldBreaker.Cost > 0 ? 1.f : .55f;
+	if (ShieldBreakerSlot.Frame) ShieldBreakerSlot.Frame->SetRenderOpacity(shieldBreakerOpacity);
+	if (ShieldBreakerSlot.Key) ShieldBreakerSlot.Key->SetRenderOpacity(shieldBreakerOpacity);
+	PaintActionSlot(ShieldBreakerSlot, actions.ShieldBreaker.State, ResolveActionTint(actions.ShieldBreaker.State));
+	PaintActionCost(ShieldBreakerSlot.Footer, actions.ShieldBreaker, false);
+}
+
+void UCCombatHUDWidget::UpdateGroundDashCooldownPresentation()
+{
+	if (!GroundDashCooldownSector || !GroundDashSlot.Footer) return;
+
+	const FHUDActionViewData& actions = ViewData.Actions;
+	const UWorld* world = GetWorld();
+	const double now = world ? world->GetTimeSeconds() : 0.;
+	const double duration = actions.GroundDashCooldownDuration;
+	const double remaining = FMath::Clamp(actions.GroundDashCooldownEndTime - now, 0., duration);
+	GroundDashCooldownSector->SetFraction(duration > 0. ? static_cast<float>(remaining / duration) : 0.f);
+
+	const int32 tenths = FMath::CeilToInt(remaining * 10.);
+	if (GroundDashCooldownTenths == tenths) return;
+
+	GroundDashCooldownTenths = tenths;
+	GroundDashSlot.Footer->SetVisibility(tenths > 0 ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
+	if (tenths > 0)
+	{
+		FNumberFormattingOptions options;
+		options.SetMinimumFractionalDigits(1);
+		options.SetMaximumFractionalDigits(1);
+		const FText seconds = FText::AsNumber(tenths / 10., &options);
+		GroundDashSlot.Footer->SetText(FText::Format(NSLOCTEXT("CombatHUD", "CooldownSeconds", "{0}s"), seconds));
 	}
 }
 
 // Resource Presentation
+
+void UCCombatHUDWidget::PaintPlayerEnergies()
+{
+	if (PlayerResourceSampleLabel)
+	{
+		const bool bBurstSample = ViewData.PlayerBurstGauge.Availability != EHUDResourceAvailability::Available;
+		const bool bBetaSample = ViewData.PlayerBetaEnergy.Availability != EHUDResourceAvailability::Available;
+		PlayerResourceSampleLabel->SetVisibility(bBurstSample || bBetaSample ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
+
+		if (bBurstSample)
+		{
+			PlayerResourceSampleLabel->SetText(FText::FromString(bBetaSample ? TEXT("SAMPLE: BU / BE") : TEXT("SAMPLE: BU")));
+		}
+		else if (bBetaSample)
+		{
+			PlayerResourceSampleLabel->SetText(FText::FromString(TEXT("SAMPLE: BE")));
+		}
+	}
+
+	PaintPlayerEnergy(ViewData.PlayerBurstGauge, 0, PlayerBurstGaugeGrid, PlayerBurstGaugeValue, PlayerBurstGaugeCells);
+	PaintPlayerEnergy(ViewData.PlayerBetaEnergy, 1, PlayerBetaEnergyGrid, PlayerBetaEnergyValue, PlayerBetaEnergyCells);
+}
+
+void UCCombatHUDWidget::PaintPlayerEnergy(const FHUDResourceViewData& InData, int32 InResourceIndex, UCanvasPanel* InGrid,
+	UTextBlock* InValue, TArray<TObjectPtr<UImage>>& InOutCells)
+{
+	if (!InGrid || !InValue) return;
+
+	using namespace CombatHUDGauge;
+	FHUDResourceViewData data = InData;
+	if (data.Availability != EHUDResourceAvailability::Available)
+	{
+		data.Maximum = PlayerEnergyPreviewCapacities[InResourceIndex];
+		data.Current = PlayerResourceSampleLabel ? PlayerEnergyPreviewValues[InResourceIndex] : 0.f;
+		if (PlayerResourceSampleLabel) data.Availability = EHUDResourceAvailability::Available;
+	}
+
+	const int32 columns = ResourceColumns(data.Maximum, EnergyRows * EnergyPerCell, 64);
+	if (InOutCells.Num() != columns * EnergyRows)
+	{
+		InGrid->ClearChildren();
+		InOutCells.Reset();
+
+		const float width = columns > 0 ? ColumnX(columns - 1, EnergyGroupColumns, false, EnergyExtraGroupGap) + CellSize : 0.f;
+		AddGauge(InGrid, FVector2D::ZeroVector, width, EnergyRows, EnergyGroupColumns, InOutCells, false, columns, false, EnergyExtraGroupGap);
+		CastChecked<UCanvasPanelSlot>(InGrid->Slot)->SetSize(FVector2D(width, Height(EnergyRows)));
+		UCanvasPanelSlot* valueSlot = CastChecked<UCanvasPanelSlot>(InValue->Slot);
+		valueSlot->SetPosition(FVector2D(PlayerGaugeX + width + ResourceValueGap, valueSlot->GetPosition().Y));
+	}
+
+	InValue->SetText(data.GetValueText());
+	for (int32 i = 0; i < InOutCells.Num(); ++i)
+	{
+		UImage* cell = InOutCells[i].Get();
+		FLinearColor color = PlayerEnergyColors[InResourceIndex];
+		color.A = UnitFill(data.Current, data.Maximum, EnergyPerCell, i);
+		cell->SetColorAndOpacity(color);
+		cell->SetVisibility(color.A > 0.f ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
+	}
+}
 
 void UCCombatHUDWidget::RefreshPlayerHealthLayout()
 {
@@ -595,6 +765,39 @@ void UCCombatHUDWidget::UpdateTargetBalancePresentation()
 	}
 }
 
+void UCCombatHUDWidget::UpdateTargetHealthTintGoal(bool bReset)
+{
+	const FLinearColor goal = ViewData.bHasTarget && bEnableLethalHealthTint && ViewData.bTargetLethalHealth
+		? LethalHealthTint : Ink;
+	if (bReset || LethalHealthTintBlendTime <= 0.f)
+	{
+		TargetHealthTintStart = TargetHealthTintCurrent = TargetHealthTintGoal = goal;
+		TargetHealthTintElapsed = 0.f;
+	}
+	else if (goal != TargetHealthTintGoal)
+	{
+		TargetHealthTintStart = TargetHealthTintCurrent;
+		TargetHealthTintGoal = goal;
+		TargetHealthTintElapsed = 0.f;
+	}
+}
+
+void UCCombatHUDWidget::AdvanceTargetHealthTint(float DeltaTime)
+{
+	if (TargetHealthTintCurrent == TargetHealthTintGoal) return;
+	TargetHealthTintElapsed += FMath::Max(0.f, DeltaTime);
+	const float t = LethalHealthTintBlendTime > 0.f ? FMath::Clamp(TargetHealthTintElapsed / LethalHealthTintBlendTime, 0.f, 1.f) : 1.f;
+	const float smooth = t * t * (3.f - 2.f * t);
+	TargetHealthTintCurrent = t >= 1.f ? TargetHealthTintGoal : FMath::Lerp(TargetHealthTintStart, TargetHealthTintGoal, smooth);
+	PaintTargetHealthTint();
+}
+
+void UCCombatHUDWidget::PaintTargetHealthTint()
+{
+	// Only foreground HP cells; empty backgrounds, shields and balance are untouched.
+	for (UImage* cell : TargetCells) cell->SetColorAndOpacity(TargetHealthTintCurrent);
+}
+
 // Widget Construction Helpers
 
 UImage* UCCombatHUDWidget::AddImage(UCanvasPanel* Parent, FVector2D Position, FVector2D Size, FLinearColor Color)
@@ -627,31 +830,52 @@ UTextBlock* UCCombatHUDWidget::AddLabel(UCanvasPanel* Parent, const FString& Tex
 	return label;
 }
 
-void UCCombatHUDWidget::AddSlotFrame(UCanvasPanel* Parent, FVector2D Position, float Size, float Radius)
+UImage* UCCombatHUDWidget::AddSlotFrame(UCanvasPanel* Parent, FVector2D Position, float Size, float Radius)
 {
 	UImage* frame = AddImage(Parent, Position, FVector2D(Size), FLinearColor::White);
-	frame->SetBrush(FSlateRoundedBoxBrush(FLinearColor(0.015f, 0.02f, 0.025f, 0.25f), Radius, FLinearColor(0.62f, 0.67f, 0.69f, 0.6f), 1.f));
+	frame->SetBrush(FSlateRoundedBoxBrush(ActionFrameFill, Radius, ActionFrameIdle, 1.f));
+	return frame;
 }
 
-UImage* UCCombatHUDWidget::AddActionSlot(FVector2D Position, UTexture2D* Texture)
+FHUDActionSlotWidgets UCCombatHUDWidget::AddActionSlot(FVector2D InPosition, UTexture2D* InTexture, const TCHAR* InKey, bool bHasFooter)
 {
-	AddSlotFrame(SkillsPanel, Position, 72.f, 36.f);
-	AddSlotFrame(SkillsPanel, Position + FVector2D(68, 52), 24.f, 12.f);
+	const auto addActionLabel = [&](const TCHAR* InText, float InOffsetY, float InHeight, int32 InFontSize)
+	{
+		UTextBlock* label = AddLabel(SkillsPanel, InText, InPosition + FVector2D(-14, InOffsetY), FVector2D(100, InHeight), InFontSize);
+		FSlateFontInfo font = label->GetFont();
+		font.OutlineSettings.OutlineSize = 1;
+		font.OutlineSettings.OutlineColor = FLinearColor(0.02f, 0.025f, 0.03f, 0.9f);
+		label->SetFont(font);
+		label->SetJustification(ETextJustify::Center);
+		return label;
+	};
 
-	UImage* image = AddImage(SkillsPanel, Position, FVector2D(72, 72), Pending);
-	if (Texture) image->SetBrushFromTexture(Texture);
-
-	return image;
+	FHUDActionSlotWidgets slot;
+	slot.Frame = AddSlotFrame(SkillsPanel, InPosition, ActionSlotSize, ActionSlotSize * 0.5f);
+	if (InTexture)
+	{
+		slot.Icon = AddImage(SkillsPanel, InPosition, FVector2D(ActionSlotSize), Pending);
+		slot.Icon->SetBrushFromTexture(InTexture);
+	}
+	slot.Key = addActionLabel(InKey, -24.f, 22.f, 17);
+	if (bHasFooter)
+	{
+		slot.Footer = addActionLabel(TEXT(""), ActionSlotSize + 3.f, 21.f, 15);
+		slot.Footer->SetVisibility(ESlateVisibility::Collapsed);
+	}
+	return slot;
 }
 
-void UCCombatHUDWidget::AddGauge(UCanvasPanel* Parent, FVector2D Position, float Width, int32 Rows, int32 UnitColumns, TArray<TObjectPtr<UImage>>& Cells, bool bUnimplemented, int32 ExplicitColumns, bool bBoss)
+void UCCombatHUDWidget::AddGauge(UCanvasPanel* Parent, FVector2D Position, float Width, int32 Rows, int32 UnitColumns,
+	TArray<TObjectPtr<UImage>>& Cells, bool bUnimplemented, int32 ExplicitColumns, bool bBoss, float ExtraGroupGap)
 {
 	const int32 columns = ExplicitColumns >= 0 ? ExplicitColumns : CombatHUDGauge::ColumnsForWidth(Width, UnitColumns);
 	for (int32 column = 0; column < columns; ++column)
 	{
 		for (int32 row = 0; row < Rows; ++row)
 		{
-			const FVector2D position = Position + FVector2D(CombatHUDGauge::ColumnX(column, UnitColumns, bBoss), row * (CombatHUDGauge::CellSize + CombatHUDGauge::CellGap));
+			const FVector2D position = Position + FVector2D(
+				CombatHUDGauge::ColumnX(column, UnitColumns, bBoss, ExtraGroupGap), row * (CombatHUDGauge::CellSize + CombatHUDGauge::CellGap));
 			auto addCell = [&](FLinearColor Color) -> UImage*
 				{
 					UCPixelAlignedGaugeImage* image = WidgetTree->ConstructWidget<UCPixelAlignedGaugeImage>();
@@ -659,6 +883,7 @@ void UCCombatHUDWidget::AddGauge(UCanvasPanel* Parent, FVector2D Position, float
 					image->Column = column;
 					image->Row = row;
 					image->UnitColumns = UnitColumns;
+					image->ExtraGroupGap = ExtraGroupGap;
 					image->bBossGrid = bBoss;
 					image->SetBrush(*FCoreStyle::Get().GetBrush("WhiteBrush"));
 					image->SetColorAndOpacity(Color);

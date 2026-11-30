@@ -16,6 +16,7 @@ public:
 
 	// Grid Layout
 	int32 UnitColumns = 0;
+	float ExtraGroupGap = 0.f;
 
 	// Boss Alignment
 	bool bBossGrid = false;

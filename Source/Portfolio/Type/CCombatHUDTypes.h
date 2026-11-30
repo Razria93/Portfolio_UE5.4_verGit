@@ -66,6 +66,26 @@ enum class EHUDActionState : uint8
 };
 
 USTRUCT(BlueprintType)
+struct FHUDSkillViewData
+{
+	GENERATED_BODY()
+
+	UPROPERTY(BlueprintReadOnly)
+	EHUDActionState State = EHUDActionState::Unavailable;
+
+	UPROPERTY(BlueprintReadOnly)
+	int32 Cost = 0;
+
+	UPROPERTY(BlueprintReadOnly)
+	bool bCanAfford = false;
+
+	bool operator==(const FHUDSkillViewData& Other) const
+	{
+		return State == Other.State && Cost == Other.Cost && bCanAfford == Other.bCanAfford;
+	}
+};
+
+USTRUCT(BlueprintType)
 struct FHUDActionViewData
 {
 	GENERATED_BODY()
@@ -93,6 +113,33 @@ struct FHUDActionViewData
 	UPROPERTY(BlueprintReadOnly)
 	bool bParrySuccess = false;
 
+	UPROPERTY(BlueprintReadOnly)
+	EHUDActionState GroundDash = EHUDActionState::Unavailable;
+
+	UPROPERTY(BlueprintReadOnly)
+	double GroundDashCooldownEndTime = 0.;
+
+	UPROPERTY(BlueprintReadOnly)
+	float GroundDashCooldownDuration = 0.f;
+
+	UPROPERTY(BlueprintReadOnly)
+	FHUDSkillViewData Triplet;
+
+	UPROPERTY(BlueprintReadOnly)
+	FHUDSkillViewData Slash;
+
+	UPROPERTY(BlueprintReadOnly)
+	FHUDSkillViewData Shockwave;
+
+	UPROPERTY(BlueprintReadOnly)
+	FHUDSkillViewData ShieldBreaker;
+
+	UPROPERTY(BlueprintReadOnly)
+	FHUDSkillViewData CounterAttack;
+
+	UPROPERTY(BlueprintReadOnly)
+	bool bCounterAttackOpportunityOpen = false;
+
 	bool operator==(const FHUDActionViewData& Other) const
 	{
 		return Guard == Other.Guard
@@ -102,7 +149,16 @@ struct FHUDActionViewData
 			&& bCounterOpportunityOpen == Other.bCounterOpportunityOpen
 			&& Execution == Other.Execution
 			&& ExecutionOutcome == Other.ExecutionOutcome
-			&& bParrySuccess == Other.bParrySuccess;
+			&& bParrySuccess == Other.bParrySuccess
+			&& GroundDash == Other.GroundDash
+			&& GroundDashCooldownEndTime == Other.GroundDashCooldownEndTime
+			&& GroundDashCooldownDuration == Other.GroundDashCooldownDuration
+			&& Triplet == Other.Triplet
+			&& Slash == Other.Slash
+			&& Shockwave == Other.Shockwave
+			&& ShieldBreaker == Other.ShieldBreaker
+			&& CounterAttack == Other.CounterAttack
+			&& bCounterAttackOpportunityOpen == Other.bCounterAttackOpportunityOpen;
 	}
 };
 
@@ -121,6 +177,15 @@ struct FCombatHUDViewData
 	UPROPERTY(BlueprintReadOnly)
 	FHUDResourceViewData PlayerHealth;
 
+	UPROPERTY(BlueprintReadOnly)
+	FHUDResourceViewData PlayerShield;
+
+	UPROPERTY(BlueprintReadOnly)
+	FHUDResourceViewData PlayerBetaEnergy;
+
+	UPROPERTY(BlueprintReadOnly)
+	FHUDResourceViewData PlayerBurstGauge;
+
 	// Target
 	UPROPERTY(BlueprintReadOnly)
 	bool bHasTarget = false;
@@ -130,6 +195,9 @@ struct FCombatHUDViewData
 
 	UPROPERTY(BlueprintReadOnly)
 	FHUDResourceViewData TargetHealth;
+
+	UPROPERTY(BlueprintReadOnly)
+	FHUDResourceViewData TargetShield;
 
 	// Health-policy hint, independent of source execution availability.
 	UPROPERTY(BlueprintReadOnly)

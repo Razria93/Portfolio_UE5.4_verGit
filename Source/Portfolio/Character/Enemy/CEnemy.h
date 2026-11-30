@@ -96,7 +96,7 @@ private:
 
 private:
 	// Combat HUD Presentation
-	UPROPERTY(EditDefaultsOnly, Category = "CombatHUD|Presentation")
+	UPROPERTY(EditAnywhere, Category = "CombatHUD|Presentation")
 	FText CombatHUDDisplayName;
 
 private:
