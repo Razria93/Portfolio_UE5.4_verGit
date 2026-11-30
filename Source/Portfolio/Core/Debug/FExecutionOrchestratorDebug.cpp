@@ -320,6 +320,18 @@ void FExecutionOrchestratorDebug::RecordReactionRequestResultForAudit(const AAct
 
 // Reaction Debug Dump
 
+void FExecutionOrchestratorDebug::RecordResourceHitInterventionForAudit(const AActor* InOwner,
+	const FCombatSignalTargetPacket& InPacket, const TCHAR* InReason)
+{
+	if (!ShouldAuditReactionRequest()) return;
+
+	FLog::Log(FString::Printf(
+		TEXT("[Reaction|ResourceHitIntervention|%s] Target=%s | Source=%s | ActionType=%s | SourceGeneration=%llu | ResultSerial=%llu"),
+		InReason, *GetNameSafe(InOwner), *GetNameSafe(InPacket.Payload.SourceActor),
+		*UEnum::GetValueAsString(InPacket.Result.DamageSpecKey.ActionType),
+		InPacket.Payload.SourceActionGeneration, InPacket.ResultSerial));
+}
+
 void FExecutionOrchestratorDebug::PrintReactionExecutionDebug(const AActor* InOwnerActor, const FExecutionDecisionQuery& InQuery, const FReactionExecutionResult& InResult)
 {
 	if (!ShouldPrintExecutionOrchestratorDebug()) return;

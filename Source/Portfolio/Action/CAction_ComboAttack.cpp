@@ -1,6 +1,10 @@
 #include "Action/CAction_ComboAttack.h"
 
+#include "Animation/AnimInstance.h"
+#include "Animation/AnimMontage.h"
+
 #include "Component/CWeaponComponent.h"
+#include "Weapon/CWeaponActor.h"
 #include "Component/CActionComponent.h"
 
 #include "GameFramework/Character.h"
@@ -120,6 +124,28 @@ void UCAction_ComboAttack::CloseReserveChainWindow()
 	bReserveChainWindowOpened = false;
 
 	EmitActionEvent(EActionEventType::ReserveChainWindowClosed, ActiveDataKey_Cached, ActionRequestSerial_Cached);
+}
+
+bool UCAction_ComboAttack::HasResourceHitInterventionRange() const
+{
+	const FVector2D& range = ActiveData_Cached.ResourceHitInterventionRange;
+	return IsActive() && range.X >= 0. && FMath::IsFinite(range.Y) && range.X < range.Y;
+}
+
+bool UCAction_ComboAttack::IsInResourceHitInterventionRange() const
+{
+	const FVector2D& range = ActiveData_Cached.ResourceHitInterventionRange;
+	UAnimInstance* anim = ActiveMontageAnimInstance_Cached.Get();
+	const int32 instanceId = GetActiveMontageInstanceId();
+	const FAnimMontageInstance* instance = IsValid(anim) && instanceId != INDEX_NONE
+		? anim->GetMontageInstanceForID(instanceId) : nullptr;
+	if (!instance || instance->Montage != ActiveMontage_Cached || !instance->IsPlaying() || instance->IsStopped()) return false;
+
+	const float position = instance->GetPosition();
+	if (!(position >= range.X && position < range.Y)) return false;
+
+	const ACWeaponActor* weapon = IsValid(WeaponComp_Injected) ? WeaponComp_Injected->GetWeaponActor() : nullptr;
+	return IsValid(weapon) && !weapon->IsHitWindowOpened();
 }
 
 // Chain Consume

@@ -11,6 +11,7 @@
 #include "Type/CReactionOrchestrationTypes.h"
 #include "Type/CReactionTypes.h"
 #include "Type/CCombatResultTypes.h"
+#include "Type/CCombatSignalTargetTypes.h"
 
 // Construction
 
@@ -23,6 +24,7 @@ UCBalanceComponent::UCBalanceComponent()
 
 void UCBalanceComponent::InitializeReferences(const FCharacterComponentReferences& InReferences)
 {
+	LastAcceptedTripletGenerationBySource.Reset();
 }
 
 // Lifecycle
@@ -117,21 +119,47 @@ bool UCBalanceComponent::ShouldSuppressCombatTargetFacing() const
 
 FBalanceAdvanceResult UCBalanceComponent::AdvanceBalanceFromParry(const FCombatResultPacket& InPacket)
 {
-	const int32 oldCount = CurrentBalanceCount;
+	if (!InPacket.IsParryResult() || InPacket.CombatSignalResultSerial == 0
+		|| BalanceLifecycleState != EBalanceLifecycleState::Accumulating
+		|| IsDuplicateParryPacket(InPacket)) return GetBalanceAdvanceResult();
+	RememberAcceptedParryPacket(InPacket);
+	return AdvanceBalance(TEXT("ParryAccepted"), FString());
+}
 
-	ON_SCOPE_EXIT{ NotifyBalanceValuesChanged(oldCount); };
+FBalanceAdvanceResult UCBalanceComponent::AdvanceBalanceFromTripletHit(const FCombatSignalTargetPacket& InPacket)
+{
+	if (!bAdvanceBalanceOnTripletHit || BalanceLifecycleState != EBalanceLifecycleState::Accumulating
+		|| InPacket.Payload.DamageSpecKey.ActionType != EActionType::Triplet || InPacket.Payload.HitIndex != 3
+		|| !InPacket.Result.bAccepted || !InPacket.Result.HasAppliedDamage()
+		|| InPacket.Result.DefenseOutcome != EDamageDefenseOutcome::None
+		|| InPacket.Result.DeadState_After != EDeadState::Alive
+		|| InPacket.Result.ExternalInputPolicy != EExternalCombatInputPolicy::Normal) return GetBalanceAdvanceResult();
 
+	const TWeakObjectPtr<AActor> source = InPacket.Payload.SourceActor;
+	const uint64 generation = InPacket.Payload.SourceActionGeneration;
+	if (!source.IsValid() || generation == 0
+		|| generation <= LastAcceptedTripletGenerationBySource.FindRef(source)) return GetBalanceAdvanceResult();
+
+	LastAcceptedTripletGenerationBySource.Add(source, generation);
+	return AdvanceBalance(TEXT("TripletAccepted"), FString::Printf(TEXT("Source=%s | SourceGeneration=%llu | HitIndex=%d | ResultSerial=%llu"),
+		*GetNameSafe(source.Get()), generation, InPacket.Payload.HitIndex, InPacket.ResultSerial));
+}
+
+FBalanceAdvanceResult UCBalanceComponent::GetBalanceAdvanceResult() const
+{
 	FBalanceAdvanceResult result;
 	result.PreviousCount = CurrentBalanceCount;
 	result.CurrentCount = CurrentBalanceCount;
 	result.Threshold = BalanceThreshold;
 	result.BalanceLifecycleSerial = BalanceLifecycleSerial;
+	return result;
+}
 
-	if (!InPacket.IsParryResult() || InPacket.CombatSignalResultSerial == 0) return result;
-	if (BalanceLifecycleState != EBalanceLifecycleState::Accumulating) return result;
-	if (IsDuplicateParryPacket(InPacket)) return result;
-
-	RememberAcceptedParryPacket(InPacket);
+FBalanceAdvanceResult UCBalanceComponent::AdvanceBalance(const TCHAR* InAuditEvent, const FString& InAuditDetails)
+{
+	const int32 oldCount = CurrentBalanceCount;
+	ON_SCOPE_EXIT{ NotifyBalanceValuesChanged(oldCount); };
+	FBalanceAdvanceResult result = GetBalanceAdvanceResult();
 
 	const int32 threshold = FMath::Max(1, BalanceThreshold);
 	CurrentBalanceCount = FMath::Min(CurrentBalanceCount + 1, threshold);
@@ -142,7 +170,7 @@ FBalanceAdvanceResult UCBalanceComponent::AdvanceBalanceFromParry(const FCombatR
 
 	if (!result.bThresholdCrossed)
 	{
-		FBalanceDebug::RecordLifecycleEvent(this, TEXT("ParryAccepted"));
+		FBalanceDebug::RecordLifecycleEvent(this, InAuditEvent, InAuditDetails);
 		return result;
 	}
 
@@ -155,7 +183,7 @@ FBalanceAdvanceResult UCBalanceComponent::AdvanceBalanceFromParry(const FCombatR
 	result.BalanceLifecycleSerial = BalanceLifecycleSerial;
 	LastAbortReason = EBalanceAbortReason::None;
 	SetBalanceLifecycleState(EBalanceLifecycleState::CollapseInPending);
-	FBalanceDebug::RecordLifecycleEvent(this, TEXT("ThresholdCrossed"));
+	FBalanceDebug::RecordLifecycleEvent(this, TEXT("ThresholdCrossed"), InAuditDetails);
 	return result;
 }
 
@@ -464,6 +492,7 @@ void UCBalanceComponent::ShutdownBalanceRuntime()
 	CurrentBalanceCount = 0;
 	BalanceLifecycleState = EBalanceLifecycleState::Accumulating;
 	LastAcceptedParryResultSerialByTarget.Reset();
+	LastAcceptedTripletGenerationBySource.Reset();
 
 	NotifyIncapacitatedPresentationChanged(previousPresentation);
 	NotifyBalanceValuesChanged(oldCount);

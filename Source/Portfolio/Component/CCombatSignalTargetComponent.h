@@ -148,7 +148,7 @@ private:
 	void DispatchCombatResultToReceiver(const FCombatSignalTargetPacket& InCombatSignalTargetPacket) const;
 
 	// Combat Result Pipeline - Dispatch
-	void DispatchBalanceLifecycleReaction(const FBalanceLifecyclePacket& InBalanceLifecyclePacket) const;
+	FReactionRequestResult DispatchBalanceLifecycleReaction(const FBalanceLifecyclePacket& InBalanceLifecyclePacket) const;
 
 private:
 	// Combat Damage Pipeline - Helper

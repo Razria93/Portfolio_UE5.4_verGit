@@ -84,8 +84,10 @@ bool FExecutionInterventionParticipantFilter::MatchesParticipant(const FExecutio
 
 	case EExecutionDomain::Reaction:
 	{
-		return InParticipant.IsReactionParticipant()
-			&& MatchesReaction(InParticipant.GetReactionContext().ReactionDataKey.ReactionType);
+		if (!InParticipant.IsReactionParticipant()) return false;
+		const FReactionDataKey& key = InParticipant.GetReactionContext().ReactionDataKey;
+		return MatchesReaction(key.ReactionType) && (ReactionSourceActionType == EActionType::None
+			|| MatchActionType(ReactionSourceActionType, key.DamageSpecKey.ActionType));
 	}
 
 	default:

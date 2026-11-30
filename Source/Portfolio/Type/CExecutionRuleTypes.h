@@ -52,6 +52,9 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Filter")
 	int32 Index = INDEX_NONE;
 
+	UPROPERTY(EditAnywhere, Category = "Filter", meta = (EditCondition = "Domain == EExecutionDomain::Reaction"))
+	EActionType ReactionSourceActionType = EActionType::None;
+
 public:
 	bool IsValidMinimal() const;
 
@@ -65,7 +68,8 @@ public:
 		return Domain == InOther.Domain
 			&& ActionType == InOther.ActionType
 			&& ReactionType == InOther.ReactionType
-			&& Index == InOther.Index;
+			&& Index == InOther.Index
+			&& ReactionSourceActionType == InOther.ReactionSourceActionType;
 	}
 };
 

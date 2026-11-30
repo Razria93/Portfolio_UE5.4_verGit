@@ -30,6 +30,7 @@ public:
 	// Reaction Diagnostic Hook
 	static void RecordReactionExecutionResultForAudit(const AActor* InOwnerActor, const FReactionExecutionResult& InResult, const TCHAR* InEvent);
 	static void RecordReactionRequestResultForAudit(const AActor* InOwnerActor, const FReactionRequestResult& InResult, const TCHAR* InEvent);
+	static void RecordResourceHitInterventionForAudit(const AActor* InOwner, const FCombatSignalTargetPacket& InPacket, const TCHAR* InReason);
 
 public:
 	// Reaction Debug Dump

@@ -105,7 +105,7 @@ enum class EReactionIntentSource : uint8
 	Max,
 };
 
-// Key / Identifier
+// Candidate
 
 USTRUCT(BlueprintType)
 struct FReactionCandidate
@@ -124,6 +124,9 @@ public:
 	uint64 CombatSignalResultSerial = 0;
 
 	uint32 BalanceLifecycleSerial = 0;
+
+	UPROPERTY(Transient)
+	bool bResourceSkillHit = false;
 
 	// Knockback
 	UPROPERTY(Transient)

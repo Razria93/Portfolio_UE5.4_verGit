@@ -76,6 +76,9 @@ public:
 	UPROPERTY(Transient)
 	uint32 BalanceLifecycleSerial = 0;
 
+	UPROPERTY(Transient)
+	bool bResourceSkillHit = false;
+
 	// Knockback
 	UPROPERTY(Transient)
 	FCombatKnockbackContext Knockback;

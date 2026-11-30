@@ -860,29 +860,34 @@ void UCCombatSignalTargetComponent::DispatchAcceptedCombatResult(const FCombatSi
 {
 	if (!InCombatSignalTargetPacket.Result.bAccepted) return;
 
-	if (InCombatSignalTargetPacket.Result.ReactionOutcome != EDamageReactionOutcome::None
+	FReactionRequestResult reactionResult;
+	reactionResult.ResultType = EReactionRequestResultType::Ignored;
+	if (IsValid(BalanceComp_Injected))
+	{
+		const FBalanceAdvanceResult advance = BalanceComp_Injected->AdvanceBalanceFromTripletHit(InCombatSignalTargetPacket);
+		if (advance.ShouldDispatchCollapseIn())
+		{
+			FBalanceLifecyclePacket collapse;
+			collapse.ReactionType = EReactionType::CollapseIn;
+			collapse.BalanceLifecycleSerial = advance.BalanceLifecycleSerial;
+			reactionResult = DispatchBalanceLifecycleReaction(collapse);
+		}
+	}
+
+	if (!reactionResult.IsAccepted() && InCombatSignalTargetPacket.Result.ReactionOutcome != EDamageReactionOutcome::None
 		&& IsValid(ReactionOrchestratorComp_Injected))
 	{
 		FDamageReactionRequest damageReactionRequest;
 		damageReactionRequest.IntentSource = EReactionIntentSource::CombatSignalTarget;
 		damageReactionRequest.CombatSignalTargetPacket = InCombatSignalTargetPacket;
 
-		const FReactionRequestResult reactionResult = ReactionOrchestratorComp_Injected->RequestDamageReaction(damageReactionRequest);
-		OnCombatSignalTargetReactionResolved.Broadcast(InCombatSignalTargetPacket, reactionResult);
+		reactionResult = ReactionOrchestratorComp_Injected->RequestDamageReaction(damageReactionRequest);
 	}
-	else
-	{
-		FReactionRequestResult reactionResult;
-		reactionResult.ResultType = EReactionRequestResultType::Ignored;
-		OnCombatSignalTargetReactionResolved.Broadcast(InCombatSignalTargetPacket, reactionResult);
-	}
+	OnCombatSignalTargetReactionResolved.Broadcast(InCombatSignalTargetPacket, reactionResult);
 
-	if (IsValid(HitFeedbackComp_Injected))
+	if (IsValid(HitFeedbackComp_Injected) && InCombatSignalTargetPacket.Result.bShouldCommitDamage)
 	{
-		if (InCombatSignalTargetPacket.Result.bShouldCommitDamage)
-		{
-			HitFeedbackComp_Injected->PlayHitFeedback(InCombatSignalTargetPacket);
-		}
+		HitFeedbackComp_Injected->PlayHitFeedback(InCombatSignalTargetPacket);
 	}
 }
 
@@ -922,7 +927,7 @@ void UCCombatSignalTargetComponent::DispatchCombatResultToReceiver(const FCombat
 
 // Combat Result Pipeline - Dispatch
 
-void UCCombatSignalTargetComponent::DispatchBalanceLifecycleReaction(const FBalanceLifecyclePacket& InBalanceLifecyclePacket) const
+FReactionRequestResult UCCombatSignalTargetComponent::DispatchBalanceLifecycleReaction(const FBalanceLifecyclePacket& InBalanceLifecyclePacket) const
 {
 	if (!IsValid(ReactionOrchestratorComp_Injected))
 	{
@@ -930,7 +935,7 @@ void UCCombatSignalTargetComponent::DispatchBalanceLifecycleReaction(const FBala
 		rejectedReactionResult.ResultType = EReactionRequestResultType::Rejected;
 		rejectedReactionResult.RejectReason = EReactionRequestRejectReason::InvalidComponent;
 		OnBalanceLifecycleReactionRequestResolved.Broadcast(InBalanceLifecyclePacket, rejectedReactionResult);
-		return;
+		return rejectedReactionResult;
 	}
 
 	FBalanceLifecycleReactionRequest balanceLifecycleReactionRequest;
@@ -940,6 +945,7 @@ void UCCombatSignalTargetComponent::DispatchBalanceLifecycleReaction(const FBala
 
 	const FReactionRequestResult reactionResult = ReactionOrchestratorComp_Injected->RequestBalanceLifecycleReaction(balanceLifecycleReactionRequest);
 	OnBalanceLifecycleReactionRequestResolved.Broadcast(InBalanceLifecyclePacket, reactionResult);
+	return reactionResult;
 }
 
 // Combat Damage Pipeline - Helper
