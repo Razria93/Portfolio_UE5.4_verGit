@@ -227,6 +227,7 @@ bool FDodgePlaybackOwnershipTest::RunTest(const FString& Parameters)
 	TestFalse(TEXT("Idle has no immunity"), f.Defense->CanDodge());
 	TestTrue(TEXT("Actual montage starts"), f.Actions->ApplyActionDecision(f.MakeStart()));
 	const uint64 firstGeneration = f.Actions->GetActiveActionGeneration();
+	const int32 firstInstanceId = f.Dodge->GetActiveMontageInstanceId();
 	TestTrue(TEXT("Playback opens window"), f.Defense->CanDodge());
 	f.Defense->EndDodgeExecution(firstGeneration);
 	f.Defense->BeginDodgeExecution(firstGeneration, f.Montage, INDEX_NONE);
@@ -241,6 +242,17 @@ bool FDodgePlaybackOwnershipTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("Second execution starts"), f.Actions->ApplyActionDecision(f.MakeStart()));
 	f.Defense->EndDodgeExecution(firstGeneration);
 	TestTrue(TEXT("Old cleanup cannot clear successor"), f.Defense->CanDodge());
+
+	const uint64 secondGeneration = f.Actions->GetActiveActionGeneration();
+	const int32 secondInstanceId = f.Dodge->GetActiveMontageInstanceId();
+	TestTrue(TEXT("Replay creates a distinct valid montage instance"),
+		firstInstanceId != INDEX_NONE && secondInstanceId != INDEX_NONE && firstInstanceId != secondInstanceId);
+	f.Defense->EndDodgeExecution(secondGeneration);
+	f.Defense->BeginDodgeExecution(secondGeneration, f.Montage, firstInstanceId);
+	TestFalse(TEXT("Previous playback ID cannot register the current dodge"), f.Defense->CanDodge());
+	f.Defense->BeginDodgeExecution(secondGeneration, f.Montage, secondInstanceId);
+	TestTrue(TEXT("Current playback ID registers the replay"), f.Defense->CanDodge());
+
 	anim->Montage_Stop(0.f, f.Montage);
 	TestFalse(TEXT("Stopped animation cannot retain immunity"), f.Defense->CanDodge());
 	f.Actions->CancelActiveActionForSystem();
