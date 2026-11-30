@@ -56,7 +56,7 @@ void UCMovementComponent::InitializeReferences(const FCharacterComponentReferenc
 	}
 
 	ValidateRequiredComponentReferences();
-	ApplyMovementRotationMode(CurrentMovementRotationMode);
+	ApplyMovementRotationMode(GetCurrentMovementRotationMode());
 }
 
 // Lifecycle
@@ -267,6 +267,19 @@ void UCMovementComponent::HandleMoveInput(const FVector2D& InAxis2D)
 	FMovementDebug::RecordMovementInputAcceptedForAudit(OwnerCharacter_Injected, this, InAxis2D, CurrentMovementGait);
 }
 
+FVector UCMovementComponent::ResolveWorldMoveInput(const FVector2D& InAxis2D) const
+{
+	if (!IsValid(OwnerCharacter_Injected)) return FVector::ZeroVector;
+
+	const FRotator controlRot = OwnerCharacter_Injected->GetControlRotation();
+	const FRotator yawRot = FRotator(0.f, controlRot.Yaw, 0.f);
+
+	const FVector forwardDirection = FRotationMatrix(yawRot).GetUnitAxis(EAxis::X);
+	const FVector rightDirection = FRotationMatrix(yawRot).GetUnitAxis(EAxis::Y);
+
+	return forwardDirection * InAxis2D.Y + rightDirection * InAxis2D.X;
+}
+
 void UCMovementComponent::HandleWalkInput()
 {
 	if (!CanAcceptMovementIntent()) return;
@@ -327,7 +340,15 @@ void UCMovementComponent::SetMovementRotationMode(EMovementRotationMode InRotati
 	if (CurrentMovementRotationMode == InRotationMode) return;
 
 	CurrentMovementRotationMode = InRotationMode;
-	ApplyMovementRotationMode(CurrentMovementRotationMode);
+	ApplyMovementRotationMode(GetCurrentMovementRotationMode());
+}
+
+void UCMovementComponent::SetActionFacingLocked(bool InbLocked)
+{
+	if (bActionFacingLocked == InbLocked) return;
+
+	bActionFacingLocked = InbLocked;
+	ApplyMovementRotationMode(GetCurrentMovementRotationMode());
 }
 
 // Facing

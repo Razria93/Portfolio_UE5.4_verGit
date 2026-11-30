@@ -1,5 +1,9 @@
 #if WITH_DEV_AUTOMATION_TESTS
 #include "Misc/AutomationTest.h"
+#include "HAL/IConsoleManager.h"
+#include "Misc/ScopeExit.h"
+#include "Reaction/CReaction_Hit.h"
+#include "Action/CAction_GroundDash.h"
 #include "Misc/PackageName.h"
 #include "Tests/CActionFacingProbe.h"
 #include "Tests/CMontageNotifyProbe.h"
@@ -1209,6 +1213,144 @@ bool FCounterRushMovementTest::RunTest(const FString& Parameters)
 	}
 	return true;
 }
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTargetedGroundDashTest, "Portfolio.Combat.GroundDash.Targeted",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FTargetedGroundDashTest::RunTest(const FString& Parameters)
+{
+	using namespace CombatDodgeTest;
+	const FEditorScriptExecutionGuard scriptGuard;
+	IConsoleVariable* audit = IConsoleManager::Get().FindConsoleVariable(TEXT("Portfolio.Debug.GroundDashAudit"));
+	const int32 oldAudit = audit->GetInt();
+	audit->Set(1);
+	ON_SCOPE_EXIT{ audit->Set(oldAudit); };
+	for (bool blocked : {false, true})
+	{
+		FFixture f;
+		if (!TestNotNull(TEXT("Fixture montage"), f.Montage)) return false;
+		const auto addBlocker = [&f](const FVector& InLocation, const FVector& InExtent)
+		{
+			AActor* actor = f.World->SpawnActor<AActor>();
+			auto* box = NewObject<UBoxComponent>(actor);
+			actor->SetRootComponent(box);
+			box->SetBoxExtent(InExtent);
+			box->SetCollisionEnabled(ECollisionEnabled::QueryAndPhysics);
+			box->SetCollisionObjectType(ECC_WorldStatic);
+			box->SetCollisionResponseToAllChannels(ECR_Block);
+			box->RegisterComponent();
+			actor->SetActorLocation(InLocation);
+		};
+		addBlocker(FVector(0, 0, -20), FVector(2000, 2000, 20));
+		if (blocked) addBlocker(FVector(0, 120, 120), FVector(200, 10, 120));
+
+		auto* movement = f.Player->GetCharacterMovement();
+		movement->Activate(true);
+		movement->bRunPhysicsWithNoController = true;
+		const FVector origin(0, 0, f.Player->GetCapsuleComponent()->GetScaledCapsuleHalfHeight() + 2.f);
+		f.Player->SetActorLocation(origin);
+		f.Attacker->SetActorLocation(origin + FVector(0, 600, 0));
+		movement->SetMovementMode(MOVE_Walking);
+		f.Player->GetMesh()->GetAnimInstance()->SetRootMotionMode(ERootMotionMode::IgnoreRootMotion);
+		Field<bool>(f.Actions, TEXT("bGroundDashTargetsCombatTarget")) = true;
+		Field<EWeaponType>(f.References.WeaponComponent, TEXT("CurrentWeaponType")) = EWeaponType::Sword;
+
+		auto request = f.MakeStart();
+		auto& context = request.ResolvedContext;
+		context.ActionRequestSerial = 21;
+		context.ActionDataKey.ActionType = EActionType::GroundDash;
+		context.ActionData.ActionDataKey = context.ActionDataKey;
+		context.ActionData.ActionExecutorKey = UCAction_GroundDash::StaticClass();
+		auto* dash = Cast<UCAction_GroundDash>(f.Actions->ResolveActionExecutor(context.ActionData));
+		if (!TestNotNull(TEXT("Runtime action component creates Q executor"), dash)) return false;
+		context.ActionExecutor = dash;
+		context.GroundDashAxis = FVector2D(-1, 0);
+		FExecutionDecisionQuery query;
+		query.Snapshot.ExecutionState = EExecutionState::Idle;
+		query.IncomingPart.bIsValid = true;
+		query.IncomingPart.ParticipantDomain = EExecutionDomain::Action;
+		query.IncomingPart.ActionContext = context;
+		TestTrue(TEXT("No target rejects"), dash->ResolveExecutionDecision(query).Decision == EExecutionDecision::Reject);
+		TestFalse(TEXT("No-target commit also fails"), f.Actions->ApplyActionDecision(request));
+		TestFalse(TEXT("Rejected action owns no root motion"), movement->GetRootMotionSource(TEXT("GroundDash")).IsValid());
+
+		auto* targetHealth = CastChecked<UCHealthComponent>(f.Attacker->GetInstanceComponents()[0]);
+		targetHealth->RegisterComponent();
+		TestTrue(TEXT("Fixture target resolves its health"), f.Attacker->FindComponentByClass<UCHealthComponent>() == targetHealth);
+		f.References.CombatTargetComponent->RequestSetCombatTarget(f.Attacker, ECombatTargetChangeReason::PlayerSelection);
+		TestTrue(TEXT("Live but out-of-range target rejects"), dash->ResolveExecutionDecision(query).Decision == EExecutionDecision::Reject);
+		TestFalse(TEXT("Out-of-range commit also fails"), f.Actions->ApplyActionDecision(request));
+		TestEqual(TEXT("Rejected Q leaves the cooldown unset"), dash->GetCooldownEndTime(), 0.);
+		const float spacing = f.Player->GetCapsuleComponent()->GetScaledCapsuleRadius()
+			+ f.Attacker->GetCapsuleComponent()->GetScaledCapsuleRadius();
+		f.Attacker->SetActorLocation(origin + FVector(0, spacing + f.Actions->GetGroundDashDistance(), 0));
+		TestTrue(TEXT("Target at travel limit immediately accepted"), dash->ResolveExecutionDecision(query).Decision == EExecutionDecision::Accept);
+		if (!TestTrue(TEXT("Dash starts"), f.Actions->ApplyActionDecision(request))) return false;
+		TestEqual(TEXT("Q reports the actual configured duration"), dash->GetCooldownDuration(), f.Actions->GetGroundDashCooldown());
+		TestEqual(TEXT("Successful Q sets the cooldown deadline"), dash->GetCooldownEndTime(),
+			static_cast<double>(f.World->GetTimeSeconds()) + f.Actions->GetGroundDashCooldown());
+		TestTrue(TEXT("Yaw points at target"), f.Player->GetActorForwardVector().Equals(FVector::RightVector, .01f));
+		f.References.MovementComponent->SetMovementRotationMode(EMovementRotationMode::ControllerDesired);
+		TestTrue(TEXT("Changed policy cannot turn committed dash"),
+			f.References.MovementComponent->GetCurrentMovementRotationMode() == EMovementRotationMode::FixedFacing);
+		f.Attacker->SetActorLocation(origin + FVector(-500, -500, 0));
+		TestTrue(TEXT("Repeated Q rejected"), dash->ResolveExecutionDecision(query).Decision == EExecutionDecision::Reject);
+
+		const int32 movementTicks = blocked ? 20 : 5;
+		for (int32 frame = 0; frame < movementTicks; ++frame)
+		{
+			movement->TickComponent(1.f / 60.f, LEVELTICK_All, &movement->PrimaryComponentTick);
+		}
+		const FVector displacement = f.Player->GetActorLocation() - origin;
+		TestTrue(TEXT("Dash advances along original heading"), FMath::Abs(displacement.X) < 1.f && displacement.Y > 20.f);
+		if (blocked)
+		{
+			TestTrue(TEXT("Wall stops capsule"), displacement.Y + f.Player->GetCapsuleComponent()->GetScaledCapsuleRadius() <= 111.f);
+			dash->Complete();
+		}
+		else
+		{
+			FActorSpawnParameters spawn;
+			spawn.bDeferConstruction = true;
+			auto* weapon = f.World->SpawnActor<ACWeaponActor>(spawn);
+			weapon->PivotSocketName = NAME_None;
+			weapon->FinishSpawning(FTransform::Identity);
+			weapon->SetOwner(f.Player);
+			weapon->InitializeReferences(f.References);
+			auto* shape = NewObject<UBoxComponent>(weapon);
+			Field<TArray<UShapeComponent*>>(weapon, TEXT("Collisions_Cached")).Add(shape);
+			Field<ACWeaponActor*>(f.References.WeaponComponent, TEXT("WeaponActor")) = weapon;
+			f.Actions->HandleActionCollisionWindowBegin(NAME_None);
+			TestTrue(TEXT("Q owns an open weapon collision window"), weapon->IsHitWindowOpened());
+
+			FReactionData reaction;
+			reaction.ReactionDataKey.MatchMode = EReactionDataMatchMode::DamageSpec;
+			const FDefaultDamageEvent hit = f.Damage();
+			reaction.ReactionDataKey.DamageSpecKey = hit.DamageSpecKey;
+			reaction.ReactionDataKey.ReactionType = EReactionType::Hit;
+			reaction.ReactionExecutorKey = UCReaction_Hit::StaticClass();
+			reaction.Montage = DuplicateObject<UAnimMontage>(f.Montage, GetTransientPackage());
+			auto& filter = reaction.WantInterventionRules.AddDefaulted_GetRef().ParticipantFilters.AddDefaulted_GetRef();
+			filter.Domain = EExecutionDomain::Action;
+			filter.ActionType = EActionType::All;
+			Field<TMap<FReactionDataKey, FReactionData>>(f.References.ReactionComponent, TEXT("ReactionDataMap"))
+				.Add(reaction.ReactionDataKey, reaction);
+			f.Target->RequestCombatDamageTarget(10.f, hit, f.Controller, f.Attacker);
+			TestTrue(TEXT("Hit reaction interrupts dash"), f.References.ReactionComponent->GetActiveReactionType() == EReactionType::Hit);
+			TestFalse(TEXT("Interrupted collision window closes"), weapon->IsHitWindowOpened());
+		}
+		TestFalse(TEXT("Dash ended"), f.Actions->IsActive());
+		const TSharedPtr<FRootMotionSource> remainingDash = movement->GetRootMotionSource(TEXT("GroundDash"));
+		TestTrue(TEXT("Ended dash no longer contributes root motion"),
+			!remainingDash.IsValid() || remainingDash->Status.HasFlag(ERootMotionSourceStatusFlags::MarkedForRemoval)
+			|| remainingDash->Status.HasFlag(ERootMotionSourceStatusFlags::Finished));
+		movement->TickComponent(1.f / 60.f, LEVELTICK_All, &movement->PrimaryComponentTick);
+		TestFalse(TEXT("Movement tick removes ended dash"), movement->GetRootMotionSource(TEXT("GroundDash")).IsValid());
+		TestTrue(TEXT("Latest requested rotation mode restored"),
+			f.References.MovementComponent->GetCurrentMovementRotationMode() == EMovementRotationMode::ControllerDesired);
+		TestTrue(TEXT("Ended dash remains on cooldown"), dash->ResolveExecutionDecision(query).Decision == EExecutionDecision::Reject);
+	}
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCounterOpportunityOwnershipTest, "Portfolio.Combat.Dodge.CounterOpportunityOwnership",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 bool FCounterOpportunityOwnershipTest::RunTest(const FString& Parameters)
