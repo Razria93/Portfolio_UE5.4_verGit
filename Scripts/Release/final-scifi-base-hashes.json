@@ -1,0 +1,16 @@
+{
+  "Content/09_DataAsset/DA_WeaponTrail_SciFiSword.uasset": "0eeea2c0b045f9f767b6400d421507c71fb95155e917e2c174663cbfc7a3b067",
+  "Content/06_Weapon/Asset/MedievalSword/Materials/M_Medieval_Weapons_Dissolve.uasset": "0d4dcc02881c24914923d849e21cf245e68534d1817000e37d87429c0553dc46",
+  "Content/00_UnitTest/GM_Portfolio.uasset": "4b195e225a2ae16bf84d840f11fa373e0fff896f3ab62e2d209d482de4874b03",
+  "Content/SlashTrail_SoftTofu/Niagara/NET_UEFN_Default_SoftTofu.uasset": "602ba35a5876a725ac48b5eb1b3cdc51efb2f25226824b032a22871ab2714f22",
+  "Content/SlashTrail_SoftTofu/Material/SlashTrail/M_SlashTrail_Master.uasset": "3079342bf56bde50f4f5ddc89150e9b6ac10a1a48627001472cc53df4acd8f22",
+  "Content/SlashTrail_SoftTofu/Resource/Texture/T_slash_Ribbon.uasset": "d73103c397fcde235c2d1418f293a1dd1b303d55413560648fc26d62c2e15c58",
+  "Content/04_Montage/Damaged/Stellar/M_Dead_In_Stellar.uasset": "31ab3f470cd89fe0b3e156531a80927a22febe130a3d7a31b83442a673c7a388",
+  "Content/06_Weapon/BP_CWeaponActor_SciFi_Sword.uasset": "520b00dee047823be093e2f127de9eac7d650e4e2ce715ad02b9582761c4a103",
+  "Content/SlashTrail_SoftTofu/Resource/ColorCurve/CA_C_SlashTrail.uasset": "06c5ba6a92b5f6d030f732cbdff149c838a720d3ecfb257bbed84983234beed7",
+  "Content/SlashTrail_SoftTofu/Resource/ColorCurve/CC_DarkSlash.uasset": "e8ba9a3585f388ac55d58342a360681035f0c937380d4b87a6e3fee5d310068f",
+  "Content/SlashTrail_SoftTofu/Resource/Texture/T_CloudTiled_03_M.uasset": "bf6d7589dc7e32a2e9c0917527e9d3b13cb648a4d003c76862b48e7c510c9f33",
+  "Content/SlashTrail_SoftTofu/Resource/Texture/T_Ice_01.uasset": "9ebbe9867585b79005b47cdb7329e87f89dea0da4e5d97564dab0a69fa2a7d07",
+  "Content/SlashTrail_SoftTofu/Resource/Texture/T_slash_Ribbon_01.uasset": "b7719b839d252cd5e64cfb4229516f379f9d45fbba59f9b2075f51559822bfb8",
+  "Content/SlashTrail_SoftTofu/Resource/ColorCurve/CC_Laser_2.uasset": "54c5a7ea21d0dc72233cc14baed188d535863a52bd6c1d0624abef169660cf16"
+}

@@ -23,7 +23,7 @@ void UCAnimNotifyState_Collision::NotifyBegin(USkeletalMeshComponent* MeshComp, 
 
 	FCombatCollisionProfilingCounters::RecordCollisionNotifyBegin();
 
-	actionComp->HandleActionCollisionWindowBegin(CollisionName);
+	actionComp->HandleActionCollisionWindowBegin(CollisionName, &EventReference, HitIndex);
 }
 
 void UCAnimNotifyState_Collision::NotifyEnd(USkeletalMeshComponent* MeshComp, UAnimSequenceBase* Animation, const FAnimNotifyEventReference& EventReference)

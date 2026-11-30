@@ -364,6 +364,17 @@ void UCAction::HandleActionStop(EActionStopReason InStopReason)
 	const FActionDataKey actionDataKey = ActiveDataKey_Cached;
 	const uint32 actionRequestSerial = ActionRequestSerial_Cached;
 
+	if (InStopReason == EActionStopReason::Interrupted && activeData.bStopRootMotionOnInterrupt)
+	{
+		UAnimInstance* animInstance = ActiveMontageAnimInstance_Cached.Get();
+		FAnimMontageInstance* instance = IsValid(animInstance) && montageInstanceId != INDEX_NONE
+			? animInstance->GetMontageInstanceForID(montageInstanceId) : nullptr;
+		if (instance && instance->Montage == ActiveMontage_Cached)
+		{
+			// The outgoing pose may blend, but its movement ends with this execution.
+			instance->PushDisableRootMotion();
+		}
+	}
 	StopMontage();
 	if (!IsCurrentExecution(actionGeneration)) return;
 

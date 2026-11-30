@@ -67,6 +67,10 @@ protected:
 	UPROPERTY(BlueprintReadOnly, Category = "Action")
 	bool bIsGuardingPose = false;
 
+	// Animation Blueprint Parameters - Reaction
+	UPROPERTY(BlueprintReadOnly, Category = "Reaction")
+	FRotator StaggerHitFlinchRotation = FRotator::ZeroRotator;
+
 private:
 	// Cached Component References
 	UPROPERTY(Transient)
@@ -90,6 +94,16 @@ private:
 	UPROPERTY(Transient)
 	class UCBalanceComponent* BalanceComp_Cached = nullptr;
 
+	UPROPERTY(Transient)
+	class UCReactionComponent* ReactionComp_Cached = nullptr;
+
+private:
+	// Stagger Hit Presentation
+	uint64 StaggerHitFlinchGeneration = 0;
+	float StaggerHitFlinchElapsed = 0.f;
+	float StaggerHitFlinchDuration = 0.f;
+	FRotator StaggerHitFlinchPeak = FRotator::ZeroRotator;
+
 private:
 	// Runtime LOD Animation Refresh State
 	float AnimationRefreshThrottleElapsedSeconds = 0.f;
@@ -104,6 +118,8 @@ public:
 	// Locomotion Presentation Query
 	FORCEINLINE ELocomotionPresentationMode GetLocomotionPresentationMode() const { return LocomotionPresentationMode; }
 
+	bool TryPlayStaggerHitFlinch(float InDuration, const FRotator& InPeakRotation);
+
 private:
 	// Reference Lifecycle
 	bool CacheOwnerAndComponentReferences();
@@ -117,6 +133,7 @@ private:
 	void RefreshStateParameters();
 	void ResetAnimationParameters();
 	void ApplyIncapacitatedPresentationState(EIncapacitatedPresentation InPresentation);
+	void RefreshStaggerHitFlinch(float InDeltaSeconds);
 
 private:
 	// Runtime LOD Animation Refresh Gate

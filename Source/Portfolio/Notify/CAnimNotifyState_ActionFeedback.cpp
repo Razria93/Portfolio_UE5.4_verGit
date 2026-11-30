@@ -21,6 +21,23 @@ void UCAnimNotifyState_ActionFeedback::NotifyBegin(USkeletalMeshComponent* MeshC
 	if (!CanProcessActionNotify(actionComp, EventReference)) return;
 
 	actionComp->HandleActionFeedbackWindowBegin(TriggerKey);
+	if (OverlayFadeInEndRatio > 0.f)
+	{
+		actionComp->UpdateActionFeedbackWindowWeight(TriggerKey, OverlayFadeInEndRatio, OverlayFadeStartRatio,
+			EventReference, bContinueOverlayFadeDuringBlendOut);
+	}
+}
+
+void UCAnimNotifyState_ActionFeedback::NotifyTick(USkeletalMeshComponent* MeshComp, UAnimSequenceBase* Animation, float FrameDeltaTime, const FAnimNotifyEventReference& EventReference)
+{
+	Super::NotifyTick(MeshComp, Animation, FrameDeltaTime, EventReference);
+	if (OverlayFadeInEndRatio <= 0.f && OverlayFadeStartRatio >= 1.f) return;
+
+	UCActionComponent* actionComp = GetActionComponent(MeshComp);
+	if (!CanProcessActionNotify(actionComp, EventReference)) return;
+
+	actionComp->UpdateActionFeedbackWindowWeight(TriggerKey, OverlayFadeInEndRatio, OverlayFadeStartRatio,
+		EventReference, bContinueOverlayFadeDuringBlendOut);
 }
 
 void UCAnimNotifyState_ActionFeedback::NotifyEnd(USkeletalMeshComponent* MeshComp, UAnimSequenceBase* Animation, const FAnimNotifyEventReference& EventReference)

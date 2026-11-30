@@ -9,11 +9,20 @@
 #include "Core/Profiling/CCombatFeedbackProfiling.h"
 #include "Weapon/CWeaponActor.h"
 
+#include "Components/SkeletalMeshComponent.h"
 #include "GameFramework/Character.h"
 #include "Kismet/GameplayStatics.h"
 #include "NiagaraFunctionLibrary.h"
 #include "NiagaraSystem.h"
 #include "Sound/SoundBase.h"
+
+namespace
+{
+	const FName WeaponPreparationKey(TEXT("WeaponPreparation"));
+	const FName BodyWeaponPreparationKey(TEXT("BodyWeaponPreparation"));
+	const FName BodyPreparationKey(TEXT("BodyPreparation"));
+	const FName PreparationOverlayWeight(TEXT("Alpha"));
+}
 
 UCActionFeedbackComponent::UCActionFeedbackComponent()
 {
@@ -47,6 +56,14 @@ bool UCActionFeedbackComponent::ValidateRequiredComponentReferences() const
 	return bValid;
 }
 
+// Lifecycle
+
+void UCActionFeedbackComponent::EndPlay(const EEndPlayReason::Type EndPlayReason)
+{
+	ClearRuntimeFeedback();
+	Super::EndPlay(EndPlayReason);
+}
+
 // Entry
 
 void UCActionFeedbackComponent::PlayFeedback(const FActionFeedbackRequest& InActionFeedbackRequest)
@@ -66,11 +83,21 @@ void UCActionFeedbackComponent::PlayFeedback(const FActionFeedbackRequest& InAct
 	ExecuteWeaponTrailFeedback(InActionFeedbackRequest);
 	ExecuteVFXFeedbacks(InActionFeedbackRequest);
 	ExecuteSFXFeedbacks(InActionFeedbackRequest);
+	ExecutePreparationOverlay(InActionFeedbackRequest);
+}
+
+void UCActionFeedbackComponent::UpdatePreparationOverlayWeight(FName InTriggerKey, float InWeight)
+{
+	if (InTriggerKey.IsNone() || InTriggerKey != ActivePreparationOverlayKey) return;
+
+	PreparationOverlay.SetWeight(InWeight);
 }
 
 void UCActionFeedbackComponent::ClearRuntimeFeedback()
 {
 	DeactivateWeaponTrails();
+	PreparationOverlay.Restore();
+	ActivePreparationOverlayKey = NAME_None;
 }
 
 // Query
@@ -261,6 +288,67 @@ void UCActionFeedbackComponent::ExecuteSFXFeedbacks(const FActionFeedbackRequest
 
 		playbackKeys.Add(playbackKey);
 		PlayActionSFX(*data);
+	}
+}
+
+void UCActionFeedbackComponent::ExecutePreparationOverlay(const FActionFeedbackRequest& InActionFeedbackRequest)
+{
+	const FName key = InActionFeedbackRequest.TriggerKey;
+	if (key != WeaponPreparationKey && key != BodyWeaponPreparationKey && key != BodyPreparationKey) return;
+
+	if (InActionFeedbackRequest.ActionFeedbackTiming == EActionFeedbackTiming::TriggerWindowEnd)
+	{
+		if (key == ActivePreparationOverlayKey)
+		{
+			PreparationOverlay.Restore();
+			ActivePreparationOverlayKey = NAME_None;
+		}
+
+		return;
+	}
+	if (InActionFeedbackRequest.ActionFeedbackTiming != EActionFeedbackTiming::TriggerWindowBegin) return;
+
+	UMaterialInterface* material = PreparationOverlayMaterial;
+	const FActionFeedbackMatchKey& actionMatch = InActionFeedbackRequest.ActionFeedbackMatchKey;
+	if (key == BodyPreparationKey && IsValid(BodyPreparationOverlayMaterial))
+	{
+		material = BodyPreparationOverlayMaterial;
+	}
+	else if (IsValid(PreparationOverlayMaterialOverride))
+	{
+		const bool bMatchesOverride = PreparationOverlayOverrideMatch.CalculateMatchTier(actionMatch) != EActionFeedbackMatchTier::None;
+		const bool bMatchesWeaponOverride = key == WeaponPreparationKey
+			&& WeaponPreparationOverlayOverrideMatches.ContainsByPredicate([&actionMatch](const FActionFeedbackMatchKey& InMatch)
+			{
+				return InMatch.CalculateMatchTier(actionMatch) != EActionFeedbackMatchTier::None;
+			});
+		if (bMatchesOverride || bMatchesWeaponOverride)
+		{
+			material = PreparationOverlayMaterialOverride;
+		}
+	}
+	if (!IsValid(material)) return;
+
+	TArray<UMeshComponent*> meshes;
+	if (key != BodyPreparationKey)
+	{
+		if (!IsValid(WeaponComp_Injected)) return;
+
+		const AActor* weapon = WeaponComp_Injected->GetWeaponActor();
+		if (!IsValid(weapon)) return;
+
+		weapon->GetComponents(meshes);
+	}
+	if (key != WeaponPreparationKey)
+	{
+		meshes.Add(OwnerCharacter_Injected->GetMesh());
+	}
+
+	ActivePreparationOverlayKey = NAME_None;
+	if (PreparationOverlay.Start(this, meshes, material, PreparationOverlayWeight))
+	{
+		ActivePreparationOverlayKey = key;
+		PreparationOverlay.SetWeight(1.f);
 	}
 }
 
