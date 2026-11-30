@@ -66,6 +66,13 @@ namespace CAIKeyFactory
 		return MakeKey(InKeyName, InValueType);
 	}
 
+	static FAIBlackboardKeySpec OptionalRuntimeValue(const TCHAR* InKeyName, EAIBlackboardKeyValueType InValueType)
+	{
+		FAIBlackboardKeySpec keySpec = RuntimeValue(InKeyName, InValueType);
+		keySpec.bRequired = false;
+		return keySpec;
+	}
+
 	static FAIBlackboardKeySpec RuntimeBool(const TCHAR* InKeyName)
 	{
 		return RuntimeValue(InKeyName, EAIBlackboardKeyValueType::Bool);

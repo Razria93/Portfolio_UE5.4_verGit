@@ -553,9 +553,22 @@ void ACAIController::HandleTargetSightLost(AActor* InTarget)
 	UBlackboardComponent* blackboard = GetBlackboardComponent();
 	if (blackboard && blackboard->GetValueAsObject(CAIKey::CombatTarget::Actor.KeyName) == InTarget)
 	{
-		blackboard->ClearValue(CAIKey::CombatTarget::Actor.KeyName);
-		StopMovement();
-		RefreshCombatTargetObservation(InTarget);
+		FVector lastSeenLocation;
+		if (TryGetChaseLastSeenLocation(InTarget, lastSeenLocation))
+		{
+			StopMovement();
+			blackboard->PauseObserverNotifications();
+			CAIBlackboardValueHelper::SetVectorIfChanged(blackboard, CAIKey::Chase::ChaseLastSeenLocation.KeyName, lastSeenLocation);
+			CAIBlackboardValueHelper::SetBoolIfChanged(blackboard, CAIKey::Chase::bHasCombatTargetSight.KeyName, false);
+			CAIBlackboardValueHelper::SetBoolIfChanged(blackboard, CAIKey::Alert::bInAlertRange.KeyName, false);
+			blackboard->ResumeObserverNotifications(true);
+		}
+		else
+		{
+			blackboard->ClearValue(CAIKey::CombatTarget::Actor.KeyName);
+			StopMovement();
+			RefreshCombatTargetObservation(InTarget);
+		}
 	}
 	ACEnemy* enemy = Cast<ACEnemy>(GetPawn());
 	if (IsValid(enemy) && IsValid(enemy->GetEnemyCombatTargetFacingComp()))
@@ -576,6 +589,22 @@ bool ACAIController::TryGetTargetObservationLocation(const AActor* InTarget, FVe
 		return true;
 	}
 	return false; // Never substitute an unseen actor's live transform for missing evidence.
+}
+
+bool ACAIController::TryGetChaseLastSeenLocation(const AActor* InTarget, FVector& OutLocation) const
+{
+	const UBlackboardComponent* blackboard = GetBlackboardComponent();
+	if (!IsValid(InTarget) || !IsValid(blackboard) || !CAIKeyRegistry::HasChaseTargetKeys(blackboard->GetBlackboardAsset())) return false;
+	if (static_cast<EAIIntentState>(blackboard->GetValueAsEnum(CAIKey::State::AIIntentState.KeyName)) != EAIIntentState::Chase
+		|| blackboard->GetValueAsObject(CAIKey::CombatTarget::Actor.KeyName) != InTarget || HasCurrentSightOf(InTarget)) return false;
+
+	const UCWorldSubsystem_CombatParticipation* subsystem = GetWorld() ? GetWorld()->GetSubsystem<UCWorldSubsystem_CombatParticipation>() : nullptr;
+	FCombatParticipationLastKnownTargetContext observation;
+	if (!subsystem || !subsystem->TryGetLastKnownTargetContext(this, InTarget, observation)
+		|| observation.LastObservedSource != ECombatParticipationSource::Perception || !FAISystem::IsValidLocation(observation.LastKnownLocation)) return false;
+
+	OutLocation = observation.LastKnownLocation;
+	return true;
 }
 
 bool ACAIController::RefreshCombatTargetObservation(AActor* InTarget)

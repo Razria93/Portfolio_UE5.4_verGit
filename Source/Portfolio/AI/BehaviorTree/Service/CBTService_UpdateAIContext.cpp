@@ -11,6 +11,7 @@
 #include "Character/Enemy/CEnemy.h"
 #include "System/Combat/CWorldSubsystem_CombatParticipation.h"
 #include "AI/Blackboard/CAIKey.h"
+#include "AI/Blackboard/CAIKeyRegistry.h"
 #include "AI/Blackboard/CAIBlackboardValueHelper.h"
 #include "Core/Debug/FAICombatBTDebug.h"
 #include "Core/Profiling/CAIBehaviorTreeProfiling.h"
@@ -195,15 +196,19 @@ EContextBuildResult UCBTService_UpdateAIContext::BuildCombatTargetContext(APawn*
 	if (appliedSnapshot.TargetActor != combatTargetSnapshot.TargetActor) return EContextBuildResult::NoData;
 	if (appliedSnapshot.CombatTargetRevision != combatTargetSnapshot.Revision) return EContextBuildResult::NoData;
 	ACAIController* controller = Cast<ACAIController>(InOwnerPawn->GetController());
-	// Assignment retains identity during sensory memory; the BT actor projection is
-	// only usable while sensed. Otherwise existing Investigate moves to a snapshot.
-	if (!controller || !controller->RefreshCombatTargetObservation(appliedSnapshot.TargetActor)) return EContextBuildResult::NoData;
+	if (!controller) return EContextBuildResult::NoData;
+
+	FVector lastSeenLocation = FVector::ZeroVector;
+	const bool bUseChaseLastSeenLocation = controller->TryGetChaseLastSeenLocation(appliedSnapshot.TargetActor, lastSeenLocation);
+	if (!bUseChaseLastSeenLocation && !controller->RefreshCombatTargetObservation(appliedSnapshot.TargetActor)) return EContextBuildResult::NoData;
 
 	OutAIContext.CombatParticipation.CombatTargetActor = appliedSnapshot.TargetActor;
 	OutAIContext.CombatParticipation.CombatTargetRevision = appliedSnapshot.CombatTargetRevision;
 	OutAIContext.CombatParticipation.CombatRole = appliedSnapshot.CombatRole;
 	OutAIContext.CombatParticipation.CombatParticipationRevision = appliedSnapshot.AssignmentRevision;
 	OutAIContext.CombatParticipation.bHasCombatParticipationProjection = true;
+	OutAIContext.CombatParticipation.bUseChaseLastSeenLocation = bUseChaseLastSeenLocation;
+	OutAIContext.CombatParticipation.ChaseLastSeenLocation = lastSeenLocation;
 
 	return EContextBuildResult::Success;
 }
@@ -243,7 +248,16 @@ EContextBuildResult UCBTService_UpdateAIContext::ComputeAlertRangeContext(APawn*
 	FVector ownerLocation = InOwnerPawn->GetActorLocation();
 	FVector targetLocation;
 	const ACAIController* controller = Cast<ACAIController>(InOwnerPawn->GetController());
-	if (!controller || !controller->TryGetTargetObservationLocation(rangeTarget, targetLocation)) return EContextBuildResult::NoData;
+	if (!controller) return EContextBuildResult::NoData;
+
+	if (InOutAIContext.CombatParticipation.bUseChaseLastSeenLocation)
+	{
+		targetLocation = InOutAIContext.CombatParticipation.ChaseLastSeenLocation;
+	}
+	else if (!controller->TryGetTargetObservationLocation(rangeTarget, targetLocation))
+	{
+		return EContextBuildResult::NoData;
+	}
 
 	float distanceToTarget = FVector::Dist(ownerLocation, targetLocation);
 
@@ -261,7 +275,8 @@ EContextBuildResult UCBTService_UpdateAIContext::ComputeAlertRangeContext(APawn*
 
 	InOutAIContext.TargetRange.TargetActor = rangeTarget;
 	InOutAIContext.TargetRange.DistanceToTarget = distanceToTarget;
-	InOutAIContext.TargetRange.bInAlertRange = bInAlertRange && controller->HasCurrentSightOf(rangeTarget);
+	InOutAIContext.TargetRange.bInAlertRange = bInAlertRange
+		&& !InOutAIContext.CombatParticipation.bUseChaseLastSeenLocation && controller->HasCurrentSightOf(rangeTarget);
 
 	return EContextBuildResult::Success;
 }
@@ -344,8 +359,25 @@ void UCBTService_UpdateAIContext::UpdatePerceptionContext(UBlackboardComponent* 
 void UCBTService_UpdateAIContext::UpdateCombatTargetProjection(UBlackboardComponent* InBlackboardComp, const FAIBlackboardUpdateContext& InAIContext)
 {
 	if (!IsValid(InBlackboardComp)) return;
-	CAIBlackboardValueHelper::SetObjectIfChanged(InBlackboardComp, CAIKey::CombatTarget::Actor.KeyName, InAIContext.CombatParticipation.CombatTargetActor);
-	CAIBlackboardValueHelper::SetIntIfChanged(InBlackboardComp, CAIKey::CombatTarget::CombatTargetRevision.KeyName, InAIContext.CombatParticipation.CombatTargetRevision);
+
+	const bool bUseChaseKeys = CAIKeyRegistry::HasChaseTargetKeys(InBlackboardComp->GetBlackboardAsset());
+	if (bUseChaseKeys) InBlackboardComp->PauseObserverNotifications();
+
+	const FCombatParticipationProjectionContext& target = InAIContext.CombatParticipation;
+	CAIBlackboardValueHelper::SetObjectIfChanged(InBlackboardComp, CAIKey::CombatTarget::Actor.KeyName, target.CombatTargetActor);
+	CAIBlackboardValueHelper::SetIntIfChanged(InBlackboardComp, CAIKey::CombatTarget::CombatTargetRevision.KeyName, target.CombatTargetRevision);
+
+	if (!bUseChaseKeys) return;
+	if (target.bUseChaseLastSeenLocation)
+	{
+		CAIBlackboardValueHelper::SetVectorIfChanged(InBlackboardComp, CAIKey::Chase::ChaseLastSeenLocation.KeyName, target.ChaseLastSeenLocation);
+	}
+	else
+	{
+		InBlackboardComp->ClearValue(CAIKey::Chase::ChaseLastSeenLocation.KeyName);
+	}
+	CAIBlackboardValueHelper::SetBoolIfChanged(InBlackboardComp, CAIKey::Chase::bHasCombatTargetSight.KeyName, !target.bUseChaseLastSeenLocation);
+	InBlackboardComp->ResumeObserverNotifications(true);
 }
 
 void UCBTService_UpdateAIContext::UpdateHomeMetricContext(UBlackboardComponent* InBlackboardComp, FAIBlackboardUpdateContext& InAIContext)
@@ -403,8 +435,17 @@ void UCBTService_UpdateAIContext::ClearPerceptionContext(UBlackboardComponent* I
 void UCBTService_UpdateAIContext::ClearCombatTargetProjection(UBlackboardComponent* InBlackboardComp)
 {
 	if (!IsValid(InBlackboardComp)) return;
+
+	const bool bUseChaseKeys = CAIKeyRegistry::HasChaseTargetKeys(InBlackboardComp->GetBlackboardAsset());
+	if (bUseChaseKeys) InBlackboardComp->PauseObserverNotifications();
+
 	InBlackboardComp->ClearValue(CAIKey::CombatTarget::Actor.KeyName);
 	CAIBlackboardValueHelper::SetIntIfChanged(InBlackboardComp, CAIKey::CombatTarget::CombatTargetRevision.KeyName, 0);
+
+	if (!bUseChaseKeys) return;
+	InBlackboardComp->ClearValue(CAIKey::Chase::ChaseLastSeenLocation.KeyName);
+	CAIBlackboardValueHelper::SetBoolIfChanged(InBlackboardComp, CAIKey::Chase::bHasCombatTargetSight.KeyName, false);
+	InBlackboardComp->ResumeObserverNotifications(true);
 }
 
 void UCBTService_UpdateAIContext::ClearHomeMetricContext(UBlackboardComponent* InBlackboardComp)
