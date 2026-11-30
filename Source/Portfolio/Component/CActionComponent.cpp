@@ -754,6 +754,7 @@ FCharacterComponentReferences UCActionComponent::BuildActionExecutorReferences()
 	references.DefenseComponent = DefenseComp_Injected;
 	references.ExecutionCollaborationComponent = ExecutionCollaborationComp_Injected;
 	references.MovementComponent = MovementComp_Injected;
+	references.CombatTargetComponent = CombatTargetComp_Injected;
 
 	return references;
 }
