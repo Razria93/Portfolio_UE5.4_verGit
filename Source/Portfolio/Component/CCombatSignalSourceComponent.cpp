@@ -373,6 +373,11 @@ void UCCombatSignalSourceComponent::ResolveSourceDamageSpec(FCombatSignalSourceC
 	}
 
 	InOutCombatSignalSourceContext.DamageSpec = *foundDamageSpec;
+	const int32 hitIndex = InOutCombatSignalSourceContext.HitContext.HitIndex;
+	if (hitIndex > 0 && foundDamageSpec->DamageByHitIndex.IsValidIndex(hitIndex - 1))
+		InOutCombatSignalSourceContext.DamageSpec.BaseDamage = foundDamageSpec->DamageByHitIndex[hitIndex - 1];
+	if (hitIndex > 0 && foundDamageSpec->ShieldDamageByHitIndex.IsValidIndex(hitIndex - 1))
+		InOutCombatSignalSourceContext.DamageSpec.ShieldDamage = foundDamageSpec->ShieldDamageByHitIndex[hitIndex - 1];
 	InOutCombatSignalSourceContext.bAccepted = true;
 	InOutCombatSignalSourceContext.RejectReason = ECombatSignalSourceRejectReason::None;
 }
@@ -437,6 +442,11 @@ void UCCombatSignalSourceComponent::CommitCombatSignalSource(FCombatSignalSource
 	InOutCombatSignalSourceContext.RejectReason = ECombatSignalSourceRejectReason::None;
 
 	CacheDamagedTargetInWindow(InOutCombatSignalSourceContext);
+	if (receipt.bAccepted && receipt.bAppliedDamage)
+	{
+		OnDamageCommitted.Broadcast(InOutCombatSignalSourceContext.DamageSpecKey, receipt.ResultSerial,
+			InOutCombatSignalSourceContext.HitContext.SourceActionGeneration);
+	}
 }
 
 float UCCombatSignalSourceComponent::SendDamageToTarget(const FCombatSignalSourceContext& InCombatSignalSourceContext, FDamageDeliveryReceipt& OutReceipt) const
@@ -451,6 +461,8 @@ float UCCombatSignalSourceComponent::SendDamageToTarget(const FCombatSignalSourc
 	damageEvent.TargetActor = InCombatSignalSourceContext.TargetActor;
 	damageEvent.DamageSpecKey = InCombatSignalSourceContext.DamageSpecKey;
 	damageEvent.HitImpactContext = InCombatSignalSourceContext.HitImpactContext;
+	damageEvent.SourceActionGeneration = InCombatSignalSourceContext.HitContext.SourceActionGeneration;
+	damageEvent.HitIndex = InCombatSignalSourceContext.HitContext.HitIndex;
 	damageEvent.DamageSpec = InCombatSignalSourceContext.DamageSpec;
 	damageEvent.DamageRequestAmount = InCombatSignalSourceContext.DamageRequestAmount;
 

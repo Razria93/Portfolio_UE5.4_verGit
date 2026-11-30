@@ -17,6 +17,9 @@ public:
 	UPROPERTY(EditAnywhere, meta = (ClampMin = "0", Units = "s"))
 	float Duration = 0.f;
 
+	UPROPERTY(EditAnywhere)
+	bool bApplyOnBlockHit = false;
+
 public:
 	bool IsValid() const
 	{

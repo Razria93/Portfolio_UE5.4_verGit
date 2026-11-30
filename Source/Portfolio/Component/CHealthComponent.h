@@ -27,6 +27,24 @@ private:
 	UPROPERTY(EditAnywhere, Category = "Health|HP")
 	EMaxHPUpdatePolicy MaxHPUpdatePolicy = EMaxHPUpdatePolicy::ClampCurrent;
 
+	UPROPERTY(EditAnywhere, Category = "Health|Shield", meta = (ClampMin = 0.0))
+	float InitMaxShield = 0.f;
+
+	UPROPERTY(EditAnywhere, Category = "Health|Shield", meta = (ClampMin = 0.0))
+	float ShieldBreakBonusDamage = 0.f;
+
+	UPROPERTY(EditAnywhere, Category = "Health|Shield", meta = (ClampMin = "0"))
+	int32 ShieldSegmentCount = 0;
+
+	UPROPERTY(EditAnywhere, Category = "Health|Shield", meta = (ClampMin = "0.0", ClampMax = "1.0"))
+	float HPDamageReductionPerShieldSegment = 0.f;
+
+	UPROPERTY(EditAnywhere, Category = "Health|Shield", meta = (ClampMin = "0.0", Units = "s"))
+	float ShieldRecoveryDelay = 0.f;
+
+	UPROPERTY(EditAnywhere, Category = "Health|Shield", meta = (ClampMin = "0.0"))
+	float ShieldRecoveryPerSecond = 0.f;
+
 private:
 	UPROPERTY(Transient)
 	float MaxHP = 0.f;
@@ -36,6 +54,14 @@ private:
 
 	UPROPERTY(Transient)
 	float CurrentHP = 0.f;
+
+	UPROPERTY(Transient)
+	float MaxShield = 0.f;
+
+	UPROPERTY(Transient)
+	float CurrentShield = 0.f;
+
+	double LastShieldRecoveryTime = 0.;
 
 private:
 	UPROPERTY(Transient)
@@ -56,6 +82,9 @@ public:
 private:
 	bool ValidateRequiredComponentReferences() const;
 
+protected:
+	void TickComponent(float InDeltaTime, ELevelTick InTickType, FActorComponentTickFunction* InTickFunction) override;
+
 public:
 	// State Transition
 	void InitializeHealth(float InInitMaxHP, float InInitCurrentHP, EMaxHPUpdatePolicy InUpdatePolicy);
@@ -65,6 +94,8 @@ public:
 public:
 	// Health Change
 	float TakeDamage(float InTakeDamageAmount);
+	FHealthDamageCommit CommitCombatDamage(float InDamage, bool bInUseShield);
+	FHealthDamageCommit CommitSeparatedCombatDamage(float InHPDamage, float InShieldDamage);
 	float TakeHeal(float InTakeHealAmount);
 
 public:
@@ -77,9 +108,15 @@ public:
 	float GetMaxHP() const { return MaxHP; }
 	float GetCurrentHP() const { return CurrentHP; }
 	float GetPreviousHP() const { return PreviousHP; }
+	float GetMaxShield() const { return MaxShield; }
+	float GetCurrentShield() const { return CurrentShield; }
+	bool UsesSegmentedShield() const { return ShieldSegmentCount > 0; }
+	float GetShieldHPDamageMultiplier() const;
 	EDeadState GetDeadState() const { return DeadState; }
 
 private:
+	FHealthDamageCommit CommitDamage(float InHPDamage, float InShieldDamage, bool bInApplyShieldBreakBonus);
+	void ScheduleShieldRecovery();
 	void UpdateDeadState();
 	void ChangeDeadState(EDeadState InNewDeadState);
 };

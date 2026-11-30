@@ -42,6 +42,8 @@ private:
 private:
 	UPROPERTY(Transient)
 	bool bHitWindowOpened = false;
+	uint64 HitWindowActionGeneration = 0;
+	int32 HitWindowHitIndex = 0;
 
 	UPROPERTY(Transient)
 	int32 CurrentHitWindowId = INDEX_NONE;
@@ -150,7 +152,7 @@ public:
 
 public:
 	// Collision Notify Events
-	void CollisionEnabled(FName InName);
+	void CollisionEnabled(FName InName, uint64 InActionGeneration = 0, int32 InHitIndex = 0);
 	void CollisionDisabled();
 
 public:

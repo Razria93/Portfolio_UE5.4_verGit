@@ -393,13 +393,13 @@ void UCWeaponComponent::ClearWeaponCombatContext()
 
 // Collision
 
-void UCWeaponComponent::OpenCollisionWindow(FName InCollisionName)
+void UCWeaponComponent::OpenCollisionWindow(FName InCollisionName, uint64 InActionGeneration, int32 InHitIndex)
 {
 	if (!IsValid(WeaponActor)) return;
 
 	FCombatCollisionProfilingCounters::RecordWeaponComponentOpenCollisionWindow();
 
-	WeaponActor->CollisionEnabled(InCollisionName);
+	WeaponActor->CollisionEnabled(InCollisionName, InActionGeneration, InHitIndex);
 }
 
 void UCWeaponComponent::CloseCollisionWindow()

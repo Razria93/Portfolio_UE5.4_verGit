@@ -108,6 +108,12 @@ public:
 	UPROPERTY(Transient)
 	FHitImpactContext HitImpactContext = FHitImpactContext();
 
+	UPROPERTY(Transient)
+	uint64 SourceActionGeneration = 0;
+
+	UPROPERTY(Transient)
+	int32 HitIndex = 0;
+
 public:
 	FHitContext() = default;
 };

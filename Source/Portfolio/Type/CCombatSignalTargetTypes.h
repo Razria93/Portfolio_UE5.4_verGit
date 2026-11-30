@@ -60,6 +60,18 @@ public:
 	UPROPERTY(Transient)
 	float RequestedDamage = 0.f;
 
+	UPROPERTY(Transient)
+	class UNiagaraSystem* HitVFXOverride = nullptr;
+
+	UPROPERTY(Transient)
+	double HitVFXHeightOffset = 0.;
+
+	UPROPERTY(Transient)
+	uint64 SourceActionGeneration = 0;
+
+	UPROPERTY(Transient)
+	int32 HitIndex = 0;
+
 public:
 	FCombatSignalTargetPayload() = default;
 };
@@ -130,7 +142,13 @@ public:
 	float FinalTakenDamage = 0.f;		// Final damage decided by Take evaluation rules. (ex. [clamp max/min damage-limit] 70 -> 60)
 
 	UPROPERTY(Transient)
+	float FinalShieldDamage = 0.f;
+
+	UPROPERTY(Transient)
 	float CommittedDamage = 0.f;		// Actual HP loss committed to Health. (ex. [shield absorbs] 60 -> HP: -30 / SP: -30)
+
+	UPROPERTY(Transient)
+	FShieldDamageResult Shield;
 
 	UPROPERTY(Transient)
 	float HealthPointAfter = 0.f;
@@ -184,6 +202,9 @@ public:
 	float CommittedDamage = 0.f;
 
 	UPROPERTY(Transient)
+	FShieldDamageResult Shield;
+
+	UPROPERTY(Transient)
 	EDeadState DeadState_Before = EDeadState::Alive;
 
 	UPROPERTY(Transient)
@@ -191,6 +212,7 @@ public:
 
 public:
 	FCombatSignalTargetResult() = default;
+	bool HasAppliedDamage() const { return CommittedDamage > KINDA_SMALL_NUMBER || Shield.Absorbed > 0.f; }
 };
 
 // Packet

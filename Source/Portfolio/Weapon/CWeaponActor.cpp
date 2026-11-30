@@ -222,7 +222,7 @@ void ACWeaponActor::ResetPivotRotation()
 
 // Collision Notify Events
 
-void ACWeaponActor::CollisionEnabled(FName InName)
+void ACWeaponActor::CollisionEnabled(FName InName, uint64 InActionGeneration, int32 InHitIndex)
 {
 	TArray<UShapeComponent*> collisionsToEnable;
 
@@ -239,9 +239,10 @@ void ACWeaponActor::CollisionEnabled(FName InName)
 	}
 	else
 	{
+		static const FName namedHitWindowOnly(TEXT("NamedHitWindowOnly"));
 		for (UShapeComponent* collision : Collisions_Cached)
 		{
-			collisionsToEnable.Add(collision);
+			if (!collision->ComponentHasTag(namedHitWindowOnly)) collisionsToEnable.Add(collision);
 		}
 	}
 
@@ -262,6 +263,8 @@ void ACWeaponActor::CollisionEnabled(FName InName)
 	{
 		++CurrentHitWindowId;
 		bHitWindowOpened = true;
+		HitWindowActionGeneration = InActionGeneration;
+		HitWindowHitIndex = InHitIndex;
 
 		FCombatCollisionProfilingCounters::RecordHitWindowOpen();
 
@@ -322,6 +325,8 @@ void ACWeaponActor::CollisionDisabled()
 	}
 
 	bHitWindowOpened = false;
+	HitWindowActionGeneration = 0;
+	HitWindowHitIndex = 0;
 
 	if (IsValid(CombatSignalSourceComp_Injected) && CurrentHitWindowId != INDEX_NONE)
 	{
@@ -696,6 +701,8 @@ FHitContext ACWeaponActor::BuildHitContext(const FOverlapContext& InOverlapConte
 	hitContext.WeaponContext = LastWeaponContext_Cached;
 	hitContext.ActionDataKey = LastActionDataKey_Cached;
 	hitContext.HitImpactContext = BuildHitImpactContext(InOverlapContext);
+	hitContext.SourceActionGeneration = HitWindowActionGeneration;
+	hitContext.HitIndex = HitWindowHitIndex;
 
 	return hitContext;
 }
