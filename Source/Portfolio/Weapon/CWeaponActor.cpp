@@ -112,6 +112,34 @@ void ACWeaponActor::ChangeWeaponType(EWeaponType InWeaponType)
 	WeaponType = InWeaponType;
 }
 
+bool ACWeaponActor::TryResolveBladeContactPoint(const FHitResult& InHit, FVector& OutPoint) const
+{
+	static const FName bladeStartSocket(TEXT("TrailStart"));
+	static const FName bladeEndSocket(TEXT("TrailEnd"));
+	UPrimitiveComponent* hitComponent = InHit.GetComponent();
+	if (!IsValid(hitComponent) || !IsValid(WeaponMeshComponent)
+		|| !WeaponMeshComponent->DoesSocketExist(bladeStartSocket)
+		|| !WeaponMeshComponent->DoesSocketExist(bladeEndSocket)) return false;
+
+	const FVector bladeStart = WeaponMeshComponent->GetSocketLocation(bladeStartSocket);
+	const FVector bladeEnd = WeaponMeshComponent->GetSocketLocation(bladeEndSocket);
+	if (bladeStart.ContainsNaN() || bladeEnd.ContainsNaN() || bladeStart.Equals(bladeEnd)) return false;
+
+	const FCollisionQueryParams queryParams;
+	FHitResult startHit;
+	FHitResult endHit;
+	const bool bStartHit = hitComponent->LineTraceComponent(startHit, bladeStart, bladeEnd, queryParams)
+		&& !startHit.bStartPenetrating && !startHit.ImpactPoint.ContainsNaN();
+	const bool bEndHit = hitComponent->LineTraceComponent(endHit, bladeEnd, bladeStart, queryParams)
+		&& !endHit.bStartPenetrating && !endHit.ImpactPoint.ContainsNaN();
+	if (!bStartHit && !bEndHit) return false;
+
+	const bool bUseStartHit = bStartHit && (!bEndHit
+		|| FVector::DistSquared(startHit.ImpactPoint, InHit.ImpactPoint) <= FVector::DistSquared(endHit.ImpactPoint, InHit.ImpactPoint));
+	OutPoint = bUseStartHit ? startHit.ImpactPoint : endHit.ImpactPoint;
+	return true;
+}
+
 // Weapon Attachment
 
 void ACWeaponActor::AttachToHandSocket()

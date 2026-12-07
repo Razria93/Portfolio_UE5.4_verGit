@@ -130,6 +130,9 @@ public:
 	int32 DirectionalHitReactionIndex = INDEX_NONE;
 
 	UPROPERTY(Transient)
+	int32 DirectionalParryReactionIndex = INDEX_NONE;
+
+	UPROPERTY(Transient)
 	FCombatKnockbackContext Knockback;
 
 	UPROPERTY(Transient)
