@@ -130,6 +130,8 @@ public:
 	// Weapon State
 	void ChangeWeaponType(EWeaponType InWeaponType);
 
+	bool TryResolveBladeContactPoint(const FHitResult& InHit, FVector& OutPoint) const;
+
 public:
 	// Weapon Attachment
 	void AttachToHandSocket();

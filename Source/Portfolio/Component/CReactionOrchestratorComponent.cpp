@@ -296,6 +296,10 @@ bool UCReactionOrchestratorComponent::ResolveDamageReactionCandidate(const FDama
 	{
 		OutIncomingCandidate.ReactionDataKey.ReactionIndex = InIncomingRequest.CombatSignalTargetPacket.Context.DirectionalHitReactionIndex;
 	}
+	else if (reactionType == EReactionType::Parry)
+	{
+		OutIncomingCandidate.ReactionDataKey.ReactionIndex = InIncomingRequest.CombatSignalTargetPacket.Context.DirectionalParryReactionIndex;
+	}
 	OutIncomingCandidate.CombatSignalResultSerial = InIncomingRequest.CombatSignalTargetPacket.ResultSerial;
 	OutIncomingCandidate.Knockback = InIncomingRequest.CombatSignalTargetPacket.Context.Knockback;
 	return true;
@@ -419,7 +423,9 @@ bool UCReactionOrchestratorComponent::ResolveReactionContext(const FReactionCand
 	FReactionData incomingReactionData;
 	if (!ResolveReactionData(incomingReactionDataKey, incomingReactionData))
 	{
-		if (incomingReactionDataKey.ReactionType == EReactionType::Hit && incomingReactionDataKey.ReactionIndex != INDEX_NONE)
+		const bool bDirectionalReaction = incomingReactionDataKey.ReactionType == EReactionType::Hit
+			|| incomingReactionDataKey.ReactionType == EReactionType::Parry;
+		if (bDirectionalReaction && incomingReactionDataKey.ReactionIndex != INDEX_NONE)
 		{
 			incomingReactionDataKey.ReactionIndex = INDEX_NONE;
 		}

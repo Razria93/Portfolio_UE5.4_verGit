@@ -21,7 +21,9 @@
 #include "Type/CCombatResultTypes.h"
 #include "Type/CCombatSignalTargetTypes.h"
 #include "Weapon/CShockwaveProjectile.h"
+#include "Weapon/CWeaponActor.h"
 
+#include "Components/SkeletalMeshComponent.h"
 #include "GameFramework/Character.h"
 #include "GameFramework/CharacterMovementComponent.h"
 
@@ -32,6 +34,8 @@ namespace
 
 	constexpr double HitDirectionFrontHalfAngle = 45.;
 	constexpr double HitDirectionRearSectorStart = 135.;
+	const FName ParryPelvisBone(TEXT("pelvis"));
+	const FName ParryChestBone(TEXT("spine_02"));
 
 	enum class EDirectionalHitReactionIndex : int32
 	{
@@ -39,6 +43,14 @@ namespace
 		Right = 1,
 		Back = 2,
 		Left = 3,
+	};
+
+	enum class EDirectionalParryReactionIndex : int32
+	{
+		UpperRight = 1,
+		UpperLeft = 3,
+		LowerLeft = 4,
+		LowerRight = 5,
 	};
 }
 
@@ -255,6 +267,7 @@ float UCCombatSignalTargetComponent::HandleDefaultDamageEvent(float DamageAmount
 	CommitCombatSignalTarget(combatSignalTargetContext);
 	ResolveDamageReactionOutcome(combatSignalTargetContext);
 	ResolveDirectionalHitReaction(combatSignalTargetContext);
+	ResolveDirectionalParryReaction(combatSignalTargetContext);
 	ResolveDamageKnockback(combatSignalTargetPayload, combatSignalTargetContext);
 
 	// Packet: combine payload, context, and result for notify/debug consumers.
@@ -809,6 +822,39 @@ void UCCombatSignalTargetComponent::ResolveDirectionalHitReaction(FCombatSignalT
 	}
 
 	InOutContext.DirectionalHitReactionIndex = static_cast<int32>(direction);
+}
+
+void UCCombatSignalTargetComponent::ResolveDirectionalParryReaction(FCombatSignalTargetContext& InOutContext) const
+{
+	if (!bSelectParryByContactPoint || InOutContext.ReactionOutcome != EDamageReactionOutcome::Parry
+		|| !IsValid(OwnerCharacter_Injected)) return;
+
+	const FHitImpactContext& impact = InOutContext.HitImpactContext;
+	if (!impact.IsValidMinimal() || impact.HitResult.ImpactPoint.ContainsNaN()) return;
+
+	const USkeletalMeshComponent* mesh = OwnerCharacter_Injected->GetMesh();
+	if (!IsValid(mesh) || !mesh->DoesSocketExist(ParryPelvisBone) || !mesh->DoesSocketExist(ParryChestBone)) return;
+
+	FVector contactPoint = impact.HitResult.ImpactPoint;
+	if (impact.Source == EHitImpactContextSource::ClosestPoint || impact.HitResult.bStartPenetrating)
+	{
+		const ACWeaponActor* weapon = Cast<ACWeaponActor>(InOutContext.DamageCauser);
+		const bool bRefined = IsValid(weapon) && weapon->TryResolveBladeContactPoint(impact.HitResult, contactPoint);
+		if (!bRefined && impact.HitResult.bStartPenetrating) return;
+	}
+
+	const FTransform& defenderTransform = OwnerCharacter_Injected->GetActorTransform();
+	const FVector bodyMidpoint = (mesh->GetSocketLocation(ParryPelvisBone) + mesh->GetSocketLocation(ParryChestBone)) * 0.5;
+	const FVector localPoint = defenderTransform.InverseTransformPositionNoScale(contactPoint);
+	const double localHeight = defenderTransform.InverseTransformPositionNoScale(bodyMidpoint).Z;
+	if (localPoint.ContainsNaN() || !FMath::IsFinite(localHeight)) return;
+
+	const bool bLeft = localPoint.Y < 0.;
+	const bool bUpper = localPoint.Z >= localHeight;
+	const EDirectionalParryReactionIndex direction = bUpper
+		? (bLeft ? EDirectionalParryReactionIndex::UpperLeft : EDirectionalParryReactionIndex::UpperRight)
+		: (bLeft ? EDirectionalParryReactionIndex::LowerLeft : EDirectionalParryReactionIndex::LowerRight);
+	InOutContext.DirectionalParryReactionIndex = static_cast<int32>(direction);
 }
 
 void UCCombatSignalTargetComponent::ResolveDamageKnockback(const FCombatSignalTargetPayload& InPayload, FCombatSignalTargetContext& InOutContext) const

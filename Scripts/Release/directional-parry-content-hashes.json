@@ -1,0 +1,15 @@
+{
+  "Content/SciFi/AnnihilatorFinal/BP_CPlayer_Stellar_AnnihilatorFinal.uasset": "e38e91fe198e47f420c84e987283d59eb885968c103e4383b62b5cba3424c5e3",
+  "Content/SciFi/Combat/Player/Defense/DirectionalParry/Animations/AS_Parry_Lower_Left_Return_V09.uasset": "cc39208e24113521d3e43110dce37a01aadade6be77bf38d8349aca6b6da62a6",
+  "Content/SciFi/Combat/Player/Defense/DirectionalParry/Animations/AS_Parry_Lower_Left_Settle_V09.uasset": "27fe4fc723bd04c9df98b25d5da87b8e165f3cdfd3889fee79b2dca2923962c2",
+  "Content/SciFi/Combat/Player/Defense/DirectionalParry/Animations/AS_Parry_Lower_Right_Return3F_V07.uasset": "0dc161578b7bff8032151e243a978204ba052f419299920e7a9e310446636017",
+  "Content/SciFi/Combat/Player/Defense/DirectionalParry/Animations/AS_Parry_Lower_Right_Settle_V08.uasset": "bd37d17df11ddca1d6eb7a0fd01ab81bb06ae52bf497387f370463aa7fa82887",
+  "Content/SciFi/Combat/Player/Defense/DirectionalParry/Animations/AS_Parry_Upper_Left_Impact.uasset": "57307e2971f972c643f3bf3d77e0bb3c71587972fc8f4c29dc9632282cd7a9f5",
+  "Content/SciFi/Combat/Player/Defense/DirectionalParry/Animations/AS_Parry_Upper_Left_Recovery_V02.uasset": "eb954450a23a595f5bc1605ac5ac191ea28084f4be1fe5e123a8d84a52ae31e0",
+  "Content/SciFi/Combat/Player/Defense/DirectionalParry/Animations/AS_Parry_Upper_Right_Return_V09.uasset": "5e809ba438b15c7c8d2d9224c4a20ed14c40584dcc3f67dc5fd16f67190c97f3",
+  "Content/SciFi/Combat/Player/Defense/DirectionalParry/Animations/AS_Parry_Upper_Right_Settle_V09.uasset": "64abbbab95c4a2d2789a08155cf6dfb61fd4f35109b6328ff04b38926c251e34",
+  "Content/SciFi/Combat/Player/Defense/DirectionalParry/Montages/M_Parry_Lower_Left_Settle_V09.uasset": "6320c3ae453d5c1c2b122a48ccfa752107f0ab7f32f03e7fccce4870c6c52d35",
+  "Content/SciFi/Combat/Player/Defense/DirectionalParry/Montages/M_Parry_Lower_Right_Settle_V08.uasset": "52b3ced60ba524d08a2900d82bc48ca40dfb2c91ff4d72c253787b3a7303ae38",
+  "Content/SciFi/Combat/Player/Defense/DirectionalParry/Montages/M_Parry_Upper_Left_V02.uasset": "1a63768bdc5aebfba0cfa59b86c4aaef15bcdabd140099776c75cef4f28070e3",
+  "Content/SciFi/Combat/Player/Defense/DirectionalParry/Montages/M_Parry_Upper_Right_Settle_V09.uasset": "af91e550c3c1961f33380c80dc0dfbd1754719e23f98ef32ae2ac8ce87bcf1ba"
+}

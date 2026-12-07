@@ -34,6 +34,9 @@ private:
 	UPROPERTY(EditDefaultsOnly, Category = "Combat|Hit Reaction")
 	bool bUseDirectionalHitReactions = false;
 
+	UPROPERTY(EditDefaultsOnly, Category = "Combat|Parry Reaction")
+	bool bSelectParryByContactPoint = false;
+
 	// Component Reference
 	UPROPERTY(Transient)
 	class ACharacter* OwnerCharacter_Injected = nullptr;
@@ -135,6 +138,7 @@ private:
 	float ComputeFinalTakenDamage(FCombatSignalTargetContext& InOutCombatSignalTargetContext) const;
 	void ResolveDamageReactionOutcome(FCombatSignalTargetContext& InOutCombatSignalTargetContext) const;
 	void ResolveDirectionalHitReaction(FCombatSignalTargetContext& InOutContext) const;
+	void ResolveDirectionalParryReaction(FCombatSignalTargetContext& InOutContext) const;
 	void ResolveDamageKnockback(const FCombatSignalTargetPayload& InPayload, FCombatSignalTargetContext& InOutContext) const;
 	FCombatSignalTargetResult BuildResult(const FCombatSignalTargetContext& InCombatSignalTargetContext) const;
 
