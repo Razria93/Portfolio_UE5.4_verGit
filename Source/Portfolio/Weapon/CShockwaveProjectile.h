@@ -56,6 +56,7 @@ public:
 		const FVector& InStart, const FVector& InEnd, const FQuat& InRotation, const FVector& InHalfExtent, FHitResult& OutHit);
 	void Launch(const FShockwaveLaunchSettings& InSettings, const FVector& InDirection, AActor* InWeapon,
 		const FActionDataKey& InActionDataKey, uint64 InSourceGeneration);
+	const FVector& GetFlightDirection() const { return FlightDirection; }
 	bool SuppressesSourceHitStop() const { return bSuppressSourceHitStop; }
 
 protected:

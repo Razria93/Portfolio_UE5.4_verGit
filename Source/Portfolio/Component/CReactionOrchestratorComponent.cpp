@@ -292,6 +292,10 @@ bool UCReactionOrchestratorComponent::ResolveDamageReactionCandidate(const FDama
 	if (reactionType == EReactionType::PerfectDodge)
 		OutIncomingCandidate.ReactionDataKey.MatchMode = EReactionDataMatchMode::Global;
 	OutIncomingCandidate.ReactionDataKey.ReactionType = reactionType;
+	if (reactionType == EReactionType::Hit)
+	{
+		OutIncomingCandidate.ReactionDataKey.ReactionIndex = InIncomingRequest.CombatSignalTargetPacket.Context.DirectionalHitReactionIndex;
+	}
 	OutIncomingCandidate.CombatSignalResultSerial = InIncomingRequest.CombatSignalTargetPacket.ResultSerial;
 	OutIncomingCandidate.Knockback = InIncomingRequest.CombatSignalTargetPacket.Context.Knockback;
 	return true;
@@ -415,8 +419,18 @@ bool UCReactionOrchestratorComponent::ResolveReactionContext(const FReactionCand
 	FReactionData incomingReactionData;
 	if (!ResolveReactionData(incomingReactionDataKey, incomingReactionData))
 	{
-		OutRejectReason = EReactionRequestRejectReason::ReactionDataNotFound;
-		return false;
+		if (incomingReactionDataKey.ReactionType != EReactionType::Hit || incomingReactionDataKey.ReactionIndex == INDEX_NONE)
+		{
+			OutRejectReason = EReactionRequestRejectReason::ReactionDataNotFound;
+			return false;
+		}
+
+		incomingReactionDataKey.ReactionIndex = INDEX_NONE;
+		if (!ResolveReactionData(incomingReactionDataKey, incomingReactionData))
+		{
+			OutRejectReason = EReactionRequestRejectReason::ReactionDataNotFound;
+			return false;
+		}
 	}
 
 	UCReaction* incomingReactionExecutor = ResolveReactionExecutor(incomingReactionData);

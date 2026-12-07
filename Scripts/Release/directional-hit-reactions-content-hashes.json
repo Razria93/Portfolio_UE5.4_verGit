@@ -1,0 +1,11 @@
+{
+  "Content/SciFi/AnnihilatorFinal/BP_CPlayer_Stellar_AnnihilatorFinal.uasset": "3f764f9e9c3b453f4fad29e676a5a46070c0da12cace7cd4362a470f5af6b83b",
+  "Content/SciFi/Combat/Player/Reactions/DirectionalHit/Animations/AS_Hit_Back_SwordAnimset_Stellar.uasset": "df0ce0e2e6019300602c4cb99fcf981f2cf9745b6e0bcccfcb2f64cdfed7a2fb",
+  "Content/SciFi/Combat/Player/Reactions/DirectionalHit/Animations/AS_Hit_Front_SwordAnimset_Stellar.uasset": "74297596771840dd159bf39f42be56ead99da694950914d7b6c75f5fd45b3ab7",
+  "Content/SciFi/Combat/Player/Reactions/DirectionalHit/Animations/AS_Hit_Left_SwordAnimset_Stellar.uasset": "210e3d42e4ecb03530d46effd4feb52127eb1ee1e911896b6c8a3b41b05b397d",
+  "Content/SciFi/Combat/Player/Reactions/DirectionalHit/Animations/AS_Hit_Right_SwordAnimset_Stellar.uasset": "7e7c2278b8b7af9ec8cc8f857e8db5027540f3d324ee57fbad1f67e51a0c9254",
+  "Content/SciFi/Combat/Player/Reactions/DirectionalHit/Montages/M_Hit_Back_SwordAnimset_Stellar.uasset": "8ae3d433b6a69a67651cd781a83c05dd74378fc1e311db6566a0cb2bcd252883",
+  "Content/SciFi/Combat/Player/Reactions/DirectionalHit/Montages/M_Hit_Front_SwordAnimset_Stellar.uasset": "96e1ae547ad7dede78f8ded9825485fb7900a3d00d356433c053c3a3892b7464",
+  "Content/SciFi/Combat/Player/Reactions/DirectionalHit/Montages/M_Hit_Left_SwordAnimset_Stellar.uasset": "a81b86e8d19905a163bdf5bde6bc2075df019356b17ac97167870d0da30f2145",
+  "Content/SciFi/Combat/Player/Reactions/DirectionalHit/Montages/M_Hit_Right_SwordAnimset_Stellar.uasset": "9284cb94bee7184a1d5d08824f8548226e00b1d1a69815c2ca5feffade3fcf6a"
+}
