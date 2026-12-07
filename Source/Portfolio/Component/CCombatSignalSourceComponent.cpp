@@ -12,6 +12,7 @@
 #include "Type/CCombatHitTypes.h"
 #include "Type/CCombatDamageTypes.h"
 #include "Type/CCombatSignalSourceTypes.h"
+#include "Weapon/CRifleRound.h"
 
 #include "Components/ShapeComponent.h"
 #include "GameFramework/Character.h"
@@ -125,6 +126,11 @@ bool UCCombatSignalSourceComponent::RequestAICombatSignalCue(FName InCueTag)
 }
 
 // Entry
+
+bool UCCombatSignalSourceComponent::AreFriendlyCombatants(const AActor* InSource, const AActor* InTarget)
+{
+	return IsValid(InSource) && IsValid(InTarget) && InSource->IsA<ACEnemy>() && InTarget->IsA<ACEnemy>();
+}
 
 void UCCombatSignalSourceComponent::ProcessCombatSignalSource(const FHitContext& InHitContext)
 {
@@ -341,7 +347,7 @@ bool UCCombatSignalSourceComponent::CanSendCombatSignal(FCombatSignalSourceConte
 		return false;
 	}
 
-	if (IsFriendlyTarget(InOutCombatSignalSourceContext))
+	if (AreFriendlyCombatants(InOutCombatSignalSourceContext.SourceActor, InOutCombatSignalSourceContext.TargetActor))
 	{
 		InOutCombatSignalSourceContext.bAccepted = false;
 		InOutCombatSignalSourceContext.RejectReason = ECombatSignalSourceRejectReason::FriendlyTarget;
@@ -362,6 +368,15 @@ bool UCCombatSignalSourceComponent::CanSendCombatSignal(FCombatSignalSourceConte
 
 void UCCombatSignalSourceComponent::ResolveSourceDamageSpec(FCombatSignalSourceContext& InOutCombatSignalSourceContext) const
 {
+	const auto* rifleRound = Cast<ACRifleRound>(InOutCombatSignalSourceContext.DamageCauser);
+	if (rifleRound && rifleRound->IsReflectedHitAgainst(InOutCombatSignalSourceContext.TargetActor)
+		&& rifleRound->ResolveReflectionDamageSpec(InOutCombatSignalSourceContext.DamageSpec))
+	{
+		InOutCombatSignalSourceContext.bAccepted = true;
+		InOutCombatSignalSourceContext.RejectReason = ECombatSignalSourceRejectReason::None;
+		return;
+	}
+
 	const FDamageSpec* foundDamageSpec = DamageSpecContainer.Find(InOutCombatSignalSourceContext.DamageSpecKey);
 
 	if (!foundDamageSpec)
@@ -378,6 +393,9 @@ void UCCombatSignalSourceComponent::ResolveSourceDamageSpec(FCombatSignalSourceC
 		InOutCombatSignalSourceContext.DamageSpec.BaseDamage = foundDamageSpec->DamageByHitIndex[hitIndex - 1];
 	if (hitIndex > 0 && foundDamageSpec->ShieldDamageByHitIndex.IsValidIndex(hitIndex - 1))
 		InOutCombatSignalSourceContext.DamageSpec.ShieldDamage = foundDamageSpec->ShieldDamageByHitIndex[hitIndex - 1];
+	if (rifleRound && rifleRound->CanReflectOnParry())
+		InOutCombatSignalSourceContext.DamageSpec.bCanParry = true;
+
 	InOutCombatSignalSourceContext.bAccepted = true;
 	InOutCombatSignalSourceContext.RejectReason = ECombatSignalSourceRejectReason::None;
 }
@@ -591,19 +609,6 @@ bool UCCombatSignalSourceComponent::IsDuplicateHit(const FCombatSignalSourceCont
 	if (!foundTargets) return false;
 
 	return foundTargets->Contains(TWeakObjectPtr<AActor>(InCombatSignalSourceContext.TargetActor));
-}
-
-bool UCCombatSignalSourceComponent::IsFriendlyTarget(const FCombatSignalSourceContext& InCombatSignalSourceContext) const
-{
-	AActor* ownerActor = InCombatSignalSourceContext.SourceActor;
-	AActor* targetActor = InCombatSignalSourceContext.TargetActor;
-
-	if (!IsValid(ownerActor) || !IsValid(targetActor)) return false;
-
-	const bool bOwnerEnemy = ownerActor->IsA<ACEnemy>();
-	const bool bTargetEnemy = targetActor->IsA<ACEnemy>();
-
-	return bOwnerEnemy && bTargetEnemy;
 }
 
 // Cue Helper

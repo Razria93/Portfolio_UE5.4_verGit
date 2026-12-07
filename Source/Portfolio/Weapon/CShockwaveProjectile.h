@@ -3,6 +3,7 @@
 #include "CoreMinimal.h"
 #include "GameFramework/Actor.h"
 #include "Type/CActionKeyTypes.h"
+#include "Type/CWeaponTypes.h"
 #include "CShockwaveProjectile.generated.h"
 
 class UBoxComponent;
@@ -62,6 +63,9 @@ public:
 protected:
 	void EndPlay(const EEndPlayReason::Type InEndPlayReason) override;
 	void LifeSpanExpired() override;
+	virtual bool CanDamageActor(const AActor* InActor) const { return true; }
+	virtual void PlayBlockingImpact(const FHitResult& InHit, bool bCombatContact);
+	EWeaponType DamageWeaponType = EWeaponType::Sword;
 
 private:
 	UFUNCTION()

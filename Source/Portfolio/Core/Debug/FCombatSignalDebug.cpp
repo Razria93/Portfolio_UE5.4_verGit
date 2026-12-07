@@ -453,12 +453,12 @@ void FCombatSignalDebug::RecordCombatResultDispatchForAudit(const FCombatSignalT
 		InResultPacket.CommittedDamage));
 }
 
-void FCombatSignalDebug::RecordShockwaveForAudit(const AActor* InProjectile, const TCHAR* InEvent, uint64 InGeneration, const FHitResult* InHit)
+void FCombatSignalDebug::RecordProjectileForAudit(const AActor* InProjectile, EWeaponType InWeaponType, const TCHAR* InEvent, uint64 InGeneration, const FHitResult* InHit)
 {
 	if (!ShouldAuditCombatSignal() || !InProjectile) return;
 	const FVector location = InProjectile->GetActorLocation();
-	FLog::Log(FString::Printf(TEXT("[Combat|Shockwave|%s] Projectile=%s | Generation=%llu | Location=%s | Other=%s | Component=%s"),
-		InEvent, *GetNameSafe(InProjectile), InGeneration, *location.ToCompactString(),
+	FLog::Log(FString::Printf(TEXT("[Combat|%s|%s] Projectile=%s | Generation=%llu | Location=%s | Other=%s | Component=%s"),
+		InWeaponType == EWeaponType::Rifle ? TEXT("Rifle") : TEXT("Shockwave"), InEvent, *GetNameSafe(InProjectile), InGeneration, *location.ToCompactString(),
 		*GetNameSafe(InHit ? InHit->GetActor() : nullptr), *GetNameSafe(InHit ? InHit->GetComponent() : nullptr)));
 }
 

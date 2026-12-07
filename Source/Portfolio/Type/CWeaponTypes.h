@@ -16,6 +16,7 @@ enum class EWeaponType : uint8
 	All,
 
 	Max,
+	Rifle, // Keep the serialized values of All and Max.
 };
 
 UENUM(BlueprintType)

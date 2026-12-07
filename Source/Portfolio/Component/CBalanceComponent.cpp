@@ -6,6 +6,7 @@
 #include "Misc/ScopeExit.h"
 
 #include "Core/Debug/FBalanceDebug.h"
+#include "Weapon/CRifleRound.h"
 
 #include "Type/CReactionDataTypes.h"
 #include "Type/CReactionOrchestrationTypes.h"
@@ -143,6 +144,20 @@ FBalanceAdvanceResult UCBalanceComponent::AdvanceBalanceFromTripletHit(const FCo
 	LastAcceptedTripletGenerationBySource.Add(source, generation);
 	return AdvanceBalance(TEXT("TripletAccepted"), FString::Printf(TEXT("Source=%s | SourceGeneration=%llu | HitIndex=%d | ResultSerial=%llu"),
 		*GetNameSafe(source.Get()), generation, InPacket.Payload.HitIndex, InPacket.ResultSerial));
+}
+
+FBalanceAdvanceResult UCBalanceComponent::AdvanceBalanceFromReflectedRoundHit(const FCombatSignalTargetPacket& InPacket)
+{
+	const auto* round = Cast<ACRifleRound>(InPacket.Payload.DamageCauser);
+	if (!IsValid(round) || !round->IsReflectedHitAgainst(GetOwner()) || InPacket.ResultSerial == 0
+		|| BalanceLifecycleState != EBalanceLifecycleState::Accumulating
+		|| !InPacket.Result.bAccepted || !InPacket.Result.HasAppliedDamage()
+		|| InPacket.Result.DefenseOutcome != EDamageDefenseOutcome::None
+		|| InPacket.Result.DeadState_After != EDeadState::Alive
+		|| InPacket.Result.ExternalInputPolicy != EExternalCombatInputPolicy::Normal) return GetBalanceAdvanceResult();
+
+	return AdvanceBalance(TEXT("ReflectedRoundAccepted"), FString::Printf(TEXT("Round=%s | ResultSerial=%llu"),
+		*GetNameSafe(round), InPacket.ResultSerial));
 }
 
 FBalanceAdvanceResult UCBalanceComponent::GetBalanceAdvanceResult() const
