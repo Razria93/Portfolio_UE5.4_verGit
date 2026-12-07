@@ -1,0 +1,17 @@
+{
+  "Content/SciFi/SciFiMap_Annihilator_Final.umap": "110a4cd7e7bd542c9ddc9d34ac551560ef7070ee54fd37f76aa7c6284063c614",
+  "Content/01_Character/03_Boss/Annihilator/BP_CEnemy_Annihilator.uasset": "1a079bfae2935f512230076dcd4f9f665810ec5660026828de2d8fe487db5201",
+  "Content/SciFi/Combat/Bosses/Annihilator/Patterns/P000_Swing/Montages/M_Attack_Swing_Annihilator.uasset": "2008175ed15d855286792ebe153116268866985553ba0a1f5a10db9eacf01de9",
+  "Content/SciFi/Combat/Bosses/Annihilator/Patterns/P000_Swing/Animations/AS_Attack_Swing_RM_Annihilator.uasset": "9ac330d10c5c047b31ea3c680eb5d2a8491a39503b8810d4bec527cce3544ed5",
+  "Content/SciFi/Combat/Bosses/Annihilator/Patterns/P000_Swing/Montages/M_Attack_Swing_Annihilator_NoTrail.uasset": "152de76d58c6ebd79f7f569e05a4073dbbeef966c688c4448d69d640720aa24f",
+  "Content/SciFi/Combat/Bosses/Annihilator/Patterns/P100_HandAndSwordSwing/Montages/M_Attack_HandAndSwordSwing_Annihilator.uasset": "b66358a6499f05eb29d03078d521570d2ba73fcab24f9839aa8ba59f3f06c85e",
+  "Content/SciFi/Combat/Bosses/Annihilator/Patterns/P100_HandAndSwordSwing/Animations/AS_Attack_HandAndSwordSwing_RM_Annihilator.uasset": "cc63e2331ab8af40affca6a0ffaefa28827cc5f226364aee46475958c960229e",
+  "Content/SciFi/Combat/Bosses/Annihilator/Patterns/P100_HandAndSwordSwing/Montages/M_Attack_HandAndSwordSwing_Annihilator_NoTrail.uasset": "12040445c8ba43b977d786b75747a4014da7f68d20f392ca85be9996b53c81d1",
+  "Content/SciFi/Combat/Bosses/Annihilator/Patterns/P103_RunningDash/Montages/M_Attack_Running_Simple_Annihilator.uasset": "c6f8ab8e7f6406d735569d5c1f2b11323e9fe2bad5696186d71b25cb3fc2b9fe",
+  "Content/SciFi/Combat/Bosses/Annihilator/Patterns/P103_RunningDash/Animations/AS_Attack_Running_Simple_RM_Annihilator.uasset": "5904b024050d878ebb9e23fdc71c3d2ff28cb9978ac482558e007d0567875f17",
+  "Content/SciFi/Combat/Bosses/Annihilator/Patterns/P104_Uppercut/Montages/M_Attack_Uppercut_Annihilator.uasset": "89340f54e469a1c773039c9b9136c6f41082aec9b6da0a061432815448b878ec",
+  "Content/SciFi/Combat/Bosses/Annihilator/Patterns/P104_Uppercut/Animations/AS_Attack_Uppercut_RM_Annihilator.uasset": "dbe18d528e1545d48015d8d6e8647cf786e5c36c4334c3bab1fd7f40f79e7204",
+  "Content/SciFi/Combat/Bosses/Annihilator/Patterns/P103_RunningDash/SFX/SFX_Annihilator_DashFootPlant.uasset": "412cf708248af9991b4efc1857cbe62085c037e0c3af4f68c90e95344c71be1d",
+  "Content/SciFi/Combat/Bosses/Annihilator/Patterns/P104_Uppercut/VFX/NS_Annihilator_UppercutEyeFlash_Red.uasset": "b997640f70f7dd693310484778db5ce5f2f923266503f19bc941a5e29fa4d074",
+  "Content/SciFi/Combat/Bosses/Annihilator/Patterns/P104_Uppercut/SFX/SFX_Annihilator_UppercutCue.uasset": "3cd4f28b6d9012f6e3af06d55a6db4da1c75e8bf89a32dfb723ac278784b8238"
+}
