@@ -7,10 +7,10 @@
 먼저 [P18 최종 맵](FinalSciFiContent_KR.md)과 [카운터 러시 연출](FirstRCounterRush_KR.md)의 로컬 번들을 순서대로 설치합니다. 이어서 PowerShell 7에서 아래 명령을 실행합니다. `-VerifyOnly`를 추가하면 기존 파일과 설치 번들의 해시를 확인합니다.
 
 ```powershell
-$shieldBase = Get-Content -Raw ./Scripts/Release/shield-breaker-base-hashes.json | ConvertFrom-Json -AsHashtable
+$shieldBase = Get-Content -Raw ./Scripts/Release/shield-breaker-direct-launch-base-hashes.json | ConvertFrom-Json -AsHashtable
 ./Scripts/Release/Restore-StellarContent.ps1 `
   -BundleRoot '<local-shield-breaker-bundle 경로>' `
-  -ManifestPath ./Scripts/Release/shield-breaker-content-hashes.json `
+  -ManifestPath ./Scripts/Release/shield-breaker-direct-launch-content-hashes.json `
   -KnownBaseHashes $shieldBase
 ```
 
