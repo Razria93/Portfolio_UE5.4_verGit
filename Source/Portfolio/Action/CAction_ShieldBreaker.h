@@ -5,6 +5,7 @@
 #include "CAction_ShieldBreaker.generated.h"
 
 class ACShieldBreakerKick;
+class ACPlayer;
 struct FShieldBreakerKickSettings;
 
 UCLASS()
@@ -17,7 +18,11 @@ public:
 	void EndKick();
 
 protected:
+	bool CommitStarted(uint64 InGeneration) override;
 	void CleanupRuntimeEffects() override;
+
+private:
+	AActor* FindAdvanceTarget(const ACPlayer& InPlayer, float InMaxDistance) const;
 
 private:
 	UPROPERTY(Transient)

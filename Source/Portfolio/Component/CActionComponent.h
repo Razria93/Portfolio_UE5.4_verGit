@@ -45,12 +45,24 @@ private:
 	UPROPERTY(EditAnywhere, Category = "Action|GroundDash")
 	bool bGroundDashTargetsCombatTarget = false;
 
+	UPROPERTY(EditAnywhere, Category = "Action|ShieldBreaker", meta = (ClampMin = "0.0", Units = "cm"))
+	float ShieldBreakerAdvanceDistance = 0.f;
+
+	UPROPERTY(EditAnywhere, Category = "Action|ShieldBreaker", meta = (ClampMin = "0.0", Units = "cm"))
+	float ShieldBreakerAdvanceStopDistance = 110.f;
+
+	UPROPERTY(EditAnywhere, Category = "Action|ShieldBreaker", meta = (ClampMin = "0.01", Units = "s"))
+	float ShieldBreakerAdvanceDuration = .11f;
+
 public:
 	const FCounterRushTuning& GetCounterRushTuning() const { return CounterRushTuning; }
 	float GetGroundDashDistance() const { return GroundDashDistance; }
 	float GetGroundDashDuration() const { return GroundDashDuration; }
 	float GetGroundDashCooldown() const { return GroundDashCooldown; }
 	bool DoesGroundDashTargetCombatTarget() const { return bGroundDashTargetsCombatTarget; }
+	float GetShieldBreakerAdvanceDistance() const { return ShieldBreakerAdvanceDistance; }
+	float GetShieldBreakerAdvanceStopDistance() const { return ShieldBreakerAdvanceStopDistance; }
+	float GetShieldBreakerAdvanceDuration() const { return ShieldBreakerAdvanceDuration; }
 
 private:
 	// Runtime Map

@@ -129,14 +129,19 @@ void ACShieldBreakerKick::ScanContacts(const FVector& InFrom, const FVector& InT
 	TArray<FHitResult> hits;
 	GetWorld()->SweepMultiByObjectType(hits, InFrom, InTo, FQuat::Identity, FCollisionObjectQueryParams(ECC_Pawn),
 		StrikeShape->GetCollisionShape(), query);
+	const auto* actions = Actions.Get();
+	const bool bCheckOwnerObstruction = IsValid(actions) && actions->GetShieldBreakerAdvanceDistance() > 0.f;
+	const FCollisionObjectQueryParams levelGeometry(ECC_WorldStatic);
 	for (const FHitResult& hit : hits)
 	{
 		AActor* target = hit.GetActor();
 		if (!IsValid(target) || !IsValid(hit.GetComponent()) || Contacted.Contains(target)
 			|| !target->FindComponentByClass<UCCombatSignalTargetComponent>()) continue;
 
-		FCollisionObjectQueryParams levelGeometry(ECC_WorldStatic);
 		if (GetWorld()->LineTraceTestByObjectType(InFrom, hit.ImpactPoint, levelGeometry, query)) continue;
+		// A raised foot may already be across the wall when the hit window opens.
+		if (bCheckOwnerObstruction
+			&& GetWorld()->LineTraceTestByObjectType(InOwner.GetActorLocation(), hit.ImpactPoint, levelGeometry, query)) continue;
 
 		Contacted.Add(target);
 		FHitContext context;
