@@ -5,6 +5,9 @@
 // Shared visual geometry; cells never quantize gameplay resource values.
 namespace CombatHUDGauge
 {
+	constexpr float ReferenceWidth = 2560.f;
+	constexpr float ReferenceHeight = 1440.f;
+
 	// Cell Geometry
 	constexpr float CellSize = 5.f;
 	constexpr float CellGap = 2.5f;

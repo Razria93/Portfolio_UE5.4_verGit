@@ -5,6 +5,7 @@
 #include "Component/CHealthComponent.h"
 #include "Component/CBalanceComponent.h"
 #include "Component/CCombatTargetComponent.h"
+#include "Component/CEnemyOverheadHUDComponent.h"
 #include "Component/CDefenseComponent.h"
 #include "Component/CActionComponent.h"
 #include "Component/CActionOrchestratorComponent.h"
@@ -263,6 +264,8 @@ void UCCombatHUDPresenterComponent::RefreshView()
 
 		if (ViewData.bHasTarget)
 		{
+			const auto* overheadHUD = Target->FindComponentByClass<UCEnemyOverheadHUDComponent>();
+			ViewData.bTargetUsesOverheadGauges = IsValid(overheadHUD) && overheadHUD->IsShowingGauges();
 			ViewData.TargetHealth = ReadHealth(TargetHealth.Get());
 			ViewData.TargetShield = ReadShield(TargetHealth.Get());
 			ViewData.bTargetLethalHealth = ReadTargetLethalHealth();

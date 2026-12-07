@@ -99,6 +99,9 @@ private:
 	UPROPERTY(EditAnywhere, Category = "CombatHUD|Presentation")
 	FText CombatHUDDisplayName;
 
+	UPROPERTY(EditAnywhere, Category = "CombatHUD|Presentation")
+	bool bShowOverheadCombatHUD = false;
+
 private:
 	// AI Policy Config
 	UPROPERTY(EditInstanceOnly, Category = "AI|Patrol", meta = (ShowOnlyInnerProperties))

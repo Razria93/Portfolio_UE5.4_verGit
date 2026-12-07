@@ -17,6 +17,7 @@
 #include "Component/CEnemyCombatTargetFacingComponent.h"
 #include "Component/CEnemyCombatParticipationComponent.h"
 #include "Component/CEnemyHitReactiveComponent.h"
+#include "Component/CEnemyOverheadHUDComponent.h"
 #include "Component/CCombatSignalSourceComponent.h"
 #include "Component/CCombatSignalTargetComponent.h"
 #include "Component/CActionOrchestratorComponent.h"
@@ -177,6 +178,15 @@ void ACEnemy::BeginPlay()
 
 	UpdateRuntimeLODMeshMode();
 	UpdateRuntimeLODActorTickMode();
+
+	if (bShowOverheadCombatHUD && GetNetMode() != NM_DedicatedServer)
+	{
+		auto* overheadHUD = NewObject<UCEnemyOverheadHUDComponent>(this);
+		overheadHUD->InitializeReferences(HealthComponent, BalanceComponent);
+		overheadHUD->SetupAttachment(GetCapsuleComponent());
+		overheadHUD->SetRelativeLocation(FVector(0.f, 0.f, GetCapsuleComponent()->GetUnscaledCapsuleHalfHeight() + 27.f));
+		overheadHUD->RegisterComponent();
+	}
 
 	if (IsValid(ActionComponent))
 	{
