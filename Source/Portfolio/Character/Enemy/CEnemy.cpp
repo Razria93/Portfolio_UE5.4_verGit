@@ -218,7 +218,7 @@ void ACEnemy::BeginPlay()
 	{
 		BeginDeathLifecycle();
 	}
-	else
+	else if (IsValid(WeaponComponent) && WeaponComponent->CheckCurrentWeaponType(EWeaponType::Unarmed))
 	{
 		HandleAIEquipmentAction(EEquipmentActionIntent::Equip);
 	}

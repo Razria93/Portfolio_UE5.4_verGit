@@ -34,7 +34,11 @@ void UCWeaponComponent::InitializeReferences(const FCharacterComponentReferences
 		return;
 	}
 
-	CreateWeaponActor(OwnerCharacter_Injected, WeaponActorClassKey, WeaponActorClass);
+	if (CreateWeaponActor(OwnerCharacter_Injected, WeaponActorClassKey, WeaponActorClass)
+		&& bStartsEquipped && WeaponActor->AttachToSocketSlot(EWeaponSocketSlot::Hand))
+	{
+		CommitEquipWeapon();
+	}
 }
 
 bool UCWeaponComponent::ValidateRequiredComponentReferences() const

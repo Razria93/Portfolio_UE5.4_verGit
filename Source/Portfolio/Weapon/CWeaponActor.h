@@ -184,14 +184,17 @@ public:
 
 public:
 	// Feedback - Dissolve
-	UFUNCTION(BlueprintImplementableEvent, Category = "Weapon|Presentation|Dissolve")
+	UFUNCTION(BlueprintNativeEvent, Category = "Weapon|Presentation|Dissolve")
 	void ReceiveWeaponDissolveStarted();
+	virtual void ReceiveWeaponDissolveStarted_Implementation();
 
-	UFUNCTION(BlueprintImplementableEvent, Category = "Weapon|Presentation|Dissolve")
+	UFUNCTION(BlueprintNativeEvent, Category = "Weapon|Presentation|Dissolve")
 	void ReceiveWeaponDissolveAmount(float InAmount);
+	virtual void ReceiveWeaponDissolveAmount_Implementation(float InAmount);
 
-	UFUNCTION(BlueprintImplementableEvent, Category = "Weapon|Presentation|Dissolve")
+	UFUNCTION(BlueprintNativeEvent, Category = "Weapon|Presentation|Dissolve")
 	void ReceiveWeaponDissolveFinished();
+	virtual void ReceiveWeaponDissolveFinished_Implementation();
 
 private:
 	// Weapon Pivot Initialization
