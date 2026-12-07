@@ -536,6 +536,20 @@ void ACWeaponActor::DeactivateAllTrails()
 	}
 }
 
+// Feedback - Dissolve
+
+void ACWeaponActor::ReceiveWeaponDissolveStarted_Implementation()
+{
+}
+
+void ACWeaponActor::ReceiveWeaponDissolveAmount_Implementation(float InAmount)
+{
+}
+
+void ACWeaponActor::ReceiveWeaponDissolveFinished_Implementation()
+{
+}
+
 // Weapon Pivot Initialization
 
 bool ACWeaponActor::InitializePivotHierarchy()

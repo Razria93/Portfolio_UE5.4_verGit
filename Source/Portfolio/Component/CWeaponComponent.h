@@ -26,6 +26,9 @@ private:
 	UPROPERTY(EditAnywhere, Category = "Weapon")
 	TSubclassOf<class ACWeaponActor> WeaponActorClass;
 
+	UPROPERTY(EditAnywhere, Category = "Weapon")
+	bool bStartsEquipped = false;
+
 private:
 	// Weapon Actor Runtime State
 	UPROPERTY(Transient)
