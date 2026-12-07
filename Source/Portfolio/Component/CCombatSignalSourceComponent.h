@@ -55,6 +55,9 @@ public:
 	// AI Entry
 	bool RequestAICombatSignalCue(FName InCueTag);
 
+	// Affiliation
+	static bool AreFriendlyCombatants(const AActor* InSource, const AActor* InTarget);
+
 private:
 	void ProcessCombatSignalSource(const FHitContext& InHitContext);
 
@@ -92,7 +95,6 @@ private:
 	FDamageSpecKey BuildSpecKey(const FHitContext& InHitContext) const;
 	AController* ResolveInstigatorController(AActor* InAttacker, AActor* InDamageCauser) const;
 	bool IsDuplicateHit(const FCombatSignalSourceContext& InCombatSignalSourceContext) const;
-	bool IsFriendlyTarget(const FCombatSignalSourceContext& InCombatSignalSourceContext) const;
 
 private:
 	// Cue Helper

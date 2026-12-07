@@ -112,7 +112,7 @@ void ACShockwaveProjectile::Launch(const FShockwaveLaunchSettings& InSettings, c
 	Flight->Velocity = FlightDirection * FlightSpeed;
 	Flight->Activate();
 	SetLifeSpan(FlightRange / FlightSpeed + .25f);
-	FCombatSignalDebug::RecordShockwaveForAudit(this, TEXT("Launch"), SourceGeneration);
+	FCombatSignalDebug::RecordProjectileForAudit(this, DamageWeaponType, TEXT("Launch"), SourceGeneration);
 
 	if (IsValid(InSettings.FlightEffect))
 	{
@@ -132,25 +132,35 @@ void ACShockwaveProjectile::EndPlay(const EEndPlayReason::Type InEndPlayReason)
 
 void ACShockwaveProjectile::LifeSpanExpired()
 {
-	FCombatSignalDebug::RecordShockwaveForAudit(this, TEXT("Expired"), SourceGeneration);
+	FCombatSignalDebug::RecordProjectileForAudit(this, DamageWeaponType, TEXT("Expired"), SourceGeneration);
 	CloseHitWindow();
 	Super::LifeSpanExpired();
+}
+
+void ACShockwaveProjectile::PlayBlockingImpact(const FHitResult& InHit, bool bCombatContact)
+{
+	if (bCombatContact && IsValid(ImpactEffect))
+	{
+		UNiagaraFunctionLibrary::SpawnSystemAtLocation(this, ImpactEffect, InHit.ImpactPoint, InHit.ImpactNormal.Rotation());
+	}
 }
 
 void ACShockwaveProjectile::OnFlightStopped(const FHitResult& InHit)
 {
 	if (!bWindowOpen || IsActorBeingDestroyed()) return;
 	Collision->SetCollisionEnabled(ECollisionEnabled::NoCollision);
-	FCombatSignalDebug::RecordShockwaveForAudit(this, TEXT("Contact"), SourceGeneration, &InHit);
+	FCombatSignalDebug::RecordProjectileForAudit(this, DamageWeaponType, TEXT("Contact"), SourceGeneration, &InHit);
 
 	AActor* other = InHit.GetActor();
-	if (IsValid(other) && other != GetOwner() && IsValid(InHit.GetComponent()) && CombatSource.IsValid()
-		&& IsValid(other->FindComponentByClass<UCCombatSignalTargetComponent>()))
+	const bool bCombatContact = IsValid(other) && other != GetOwner() && CanDamageActor(other)
+		&& IsValid(InHit.GetComponent()) && CombatSource.IsValid()
+		&& IsValid(other->FindComponentByClass<UCCombatSignalTargetComponent>());
+	if (bCombatContact)
 	{
 		FHitContext context;
 		context.ActionDataKey = ActionDataKey;
 		context.SourceActionGeneration = SourceGeneration;
-		context.WeaponContext.WeaponType = EWeaponType::Sword;
+		context.WeaponContext.WeaponType = DamageWeaponType;
 		context.OverlapContext.OwnerActor = GetOwner();
 		context.OverlapContext.DamageCauser = this;
 		context.OverlapContext.OverlappedComponent = Collision;
@@ -165,15 +175,11 @@ void ACShockwaveProjectile::OnFlightStopped(const FHitResult& InHit)
 		context.HitImpactContext.Source = EHitImpactContextSource::SweepResult;
 		context.HitImpactContext.HitResult = InHit;
 		CombatSource->RequestCombatSignalSource(context);
-
-		if (!IsActorBeingDestroyed() && IsValid(ImpactEffect))
-		{
-			UNiagaraFunctionLibrary::SpawnSystemAtLocation(this, ImpactEffect, InHit.ImpactPoint, InHit.ImpactNormal.Rotation());
-		}
 	}
 
 	if (!IsActorBeingDestroyed())
 	{
+		PlayBlockingImpact(InHit, bCombatContact);
 		CloseHitWindow();
 		Destroy();
 	}

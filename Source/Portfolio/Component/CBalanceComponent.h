@@ -143,6 +143,7 @@ public:
 	// Balance Result Ingress
 	FBalanceAdvanceResult AdvanceBalanceFromParry(const struct FCombatResultPacket& InPacket);
 	FBalanceAdvanceResult AdvanceBalanceFromTripletHit(const struct FCombatSignalTargetPacket& InPacket);
+	FBalanceAdvanceResult AdvanceBalanceFromReflectedRoundHit(const struct FCombatSignalTargetPacket& InPacket);
 
 private:
 	FBalanceAdvanceResult GetBalanceAdvanceResult() const;

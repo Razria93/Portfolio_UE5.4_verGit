@@ -20,6 +20,7 @@
 #include "Type/CCombatDamageTypes.h"
 #include "Type/CCombatResultTypes.h"
 #include "Type/CCombatSignalTargetTypes.h"
+#include "Weapon/CRifleRound.h"
 #include "Weapon/CShockwaveProjectile.h"
 #include "Weapon/CWeaponActor.h"
 
@@ -964,7 +965,9 @@ void UCCombatSignalTargetComponent::DispatchAcceptedCombatResult(const FCombatSi
 	reactionResult.ResultType = EReactionRequestResultType::Ignored;
 	if (IsValid(BalanceComp_Injected))
 	{
-		const FBalanceAdvanceResult advance = BalanceComp_Injected->AdvanceBalanceFromTripletHit(InCombatSignalTargetPacket);
+		const FBalanceAdvanceResult advance = InCombatSignalTargetPacket.Payload.DamageSpecKey.WeaponType == EWeaponType::Rifle
+			? BalanceComp_Injected->AdvanceBalanceFromReflectedRoundHit(InCombatSignalTargetPacket)
+			: BalanceComp_Injected->AdvanceBalanceFromTripletHit(InCombatSignalTargetPacket);
 		if (advance.ShouldDispatchCollapseIn())
 		{
 			FBalanceLifecyclePacket collapse;
@@ -1098,6 +1101,9 @@ float UCCombatSignalTargetComponent::CommitDamageToHealth(const FCombatSignalTar
 
 AActor* UCCombatSignalTargetComponent::ResolveCombatResultReceiverActor(const FCombatSignalTargetPacket& InCombatSignalTargetPacket) const
 {
+	ACRifleRound* rifleRound = Cast<ACRifleRound>(InCombatSignalTargetPacket.Context.DamageCauser);
+	if (IsValid(rifleRound) && rifleRound->CanReflectOnParry()) return rifleRound;
+
 	if (IsValid(InCombatSignalTargetPacket.Context.SourceActor)) return InCombatSignalTargetPacket.Context.SourceActor;
 
 	if (IsValid(InCombatSignalTargetPacket.Context.DamageCauser))
