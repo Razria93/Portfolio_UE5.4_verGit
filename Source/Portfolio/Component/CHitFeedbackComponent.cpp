@@ -128,7 +128,9 @@ void UCHitFeedbackComponent::PlayHitFeedback(const FCombatSignalTargetPacket& In
 	const UCHitFeedbackComponent* source = defense == EDamageDefenseOutcome::None ? ResolveSourceFeedback(payload.SourceActor) : nullptr;
 	UNiagaraSystem* vfx = source && IsValid(source->OutgoingHitPresentation.VFX) ? source->OutgoingHitPresentation.VFX : HitVFX;
 	USoundBase* sfx = source && IsValid(source->OutgoingHitPresentation.SFX) ? source->OutgoingHitPresentation.SFX : HitSFX;
-	ACGroundDashPresentation* rush = IsValid(payload.SourceActor) && payload.DamageSpecKey.ActionType == EActionType::GroundDash
+	const EActionType action = payload.DamageSpecKey.ActionType;
+	ACGroundDashPresentation* rush = IsValid(payload.SourceActor)
+		&& (action == EActionType::GroundDash || action == EActionType::CounterRush)
 		&& defense == EDamageDefenseOutcome::None && InCombatSignalTargetPacket.Result.HasAppliedDamage()
 		? ACGroundDashPresentation::Find(*payload.SourceActor) : nullptr;
 	const ACShieldBreakerKick* kick = Cast<ACShieldBreakerKick>(payload.DamageCauser);
