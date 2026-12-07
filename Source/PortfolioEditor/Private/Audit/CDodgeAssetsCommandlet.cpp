@@ -596,7 +596,7 @@ int32 UCDodgeAssetsCommandlet::Main(const FString& Params)
 				if (!DodgeAssets::Save(sequence)) return 1;
 			}
 			if (!sequence->Notifies.IsEmpty()) return 1;
-			const FString rushPath = root + TEXT("Stellar/M_CounterRush_Stellar");
+			const FString rushPath = TEXT("/Game/SciFi/Combat/Player/CounterRush/Montages/M_CounterRush_Stellar");
 			UAnimMontage* rush = LoadObject<UAnimMontage>(nullptr, *rushPath, nullptr, LOAD_NoWarn);
 			if (!rush && bApply)
 			{

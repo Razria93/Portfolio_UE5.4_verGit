@@ -3,6 +3,7 @@
 #include "Component/CWeaponComponent.h"
 #include "Component/CWeaponTrailComponent.h"
 #include "DataAsset/CWeaponTrailDataAsset.h"
+#include "Notify/CAnimNotifyState_Collision.h"
 #include "Type/CCombatSignalTargetTypes.h"
 #include "Weapon/CWeaponActor.h"
 
@@ -11,12 +12,14 @@
 #include "Camera/CameraComponent.h"
 #include "Camera/PlayerCameraManager.h"
 #include "Components/CapsuleComponent.h"
+#include "Components/SkeletalMeshComponent.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
 #include "GameFramework/Character.h"
 #include "GameFramework/PlayerController.h"
 #include "MaterialShared.h"
 #include "Materials/MaterialInstanceDynamic.h"
+#include "NiagaraComponent.h"
 #include "NiagaraFunctionLibrary.h"
 #include "ProceduralMeshComponent.h"
 
@@ -27,6 +30,7 @@ namespace
 	constexpr float TailFadeSeconds = .20f;
 	constexpr float ImpactTravelSeconds = 16.f / 60.f;
 	constexpr float ImpactLifetime = 22.f / 60.f;
+	constexpr float CounterRushFocusLeadSeconds = 1.f / 60.f;
 	const FName FadeName(TEXT("Fade"));
 
 	struct FStripMesh
@@ -131,6 +135,7 @@ void ACGroundDashPresentation::Tick(float InDeltaTime)
 		}
 	}
 	if (Launch && now - LaunchTime > 1.08f) DestroyEffect(Launch);
+	if (PendingContactWeapon.IsValid()) TryPlayCounterRushContact();
 	if (ImpactTime >= 0.f) UpdateImpact(now);
 	if (!Generation && StopTime < 0.f && !Launch && ImpactTime < 0.f) Clear();
 }
@@ -156,8 +161,14 @@ UAnimMontage* ACGroundDashPresentation::ResolveMontage(const UAnimMontage* InMon
 		&& TailMaterial && ImpactMaterial && FocusMaterial ? ReviewMontage.Get() : nullptr;
 }
 
+bool ACGroundDashPresentation::SupportsCounterRush() const
+{
+	return bUseCounterRushPresentation && bUsePreparedFocusBlendable && LaunchSystem && ImpactRingSystem
+		&& TailMaterial && ImpactMaterial && FocusMaterial;
+}
+
 void ACGroundDashPresentation::Start(ACharacter& InOwner, AActor& InTarget, uint64 InGeneration,
-	int32 InMontageId, const FVector& InDirection, float InTravelSpeed)
+	int32 InMontageId, const FVector& InDirection, float InTravelSpeed, UAnimMontage* InCounterRushMontage)
 {
 	Clear();
 	Player = &InOwner;
@@ -169,6 +180,17 @@ void ACGroundDashPresentation::Start(ACharacter& InOwner, AActor& InTarget, uint
 	DistanceWeight = FVector::DistSquared(Origin, InTarget.GetActorLocation()) < FMath::Square(400.) ? .69f : 1.f;
 	TravelSpeed = InTravelSpeed;
 	bBladeStarted = bImpacted = false;
+	CounterRushMontage = InCounterRushMontage;
+	CounterRushStrikeStart = 0.f;
+	if (InCounterRushMontage)
+	{
+		CounterRushStrikeStart = InCounterRushMontage->GetPlayLength();
+		for (const FAnimNotifyEvent& notify : InCounterRushMontage->Notifies)
+		{
+			if (Cast<UCAnimNotifyState_Collision>(notify.NotifyStateClass))
+				CounterRushStrikeStart = FMath::Min(CounterRushStrikeStart, notify.GetTriggerTime());
+		}
+	}
 
 	ArmMaterial = UMaterialInstanceDynamic::Create(TailMaterial, this);
 	LegMaterial = UMaterialInstanceDynamic::Create(TailMaterial, this);
@@ -190,6 +212,8 @@ void ACGroundDashPresentation::Stop(uint64 InGeneration)
 {
 	if (!InGeneration || Generation != InGeneration) return;
 	Generation = 0;
+	PendingContactWeapon.Reset();
+	PendingContactTarget.Reset();
 	if (bUsePreparedFocusBlendable) ReleaseFocus(FocusCamera.Get(), FocusInstance);
 	else if (FocusInstance) FocusInstance->SetScalarParameterValue(TEXT("Focus"), 0.f);
 	DestroyEffect(Blade);
@@ -203,6 +227,8 @@ bool ACGroundDashPresentation::TryPlayImpact(const FCombatSignalTargetPacket& In
 	ACharacter* player = Player.Get();
 	if (!Generation || Generation != payload.SourceActionGeneration || !player || player != payload.SourceActor)
 		return false;
+	const EActionType action = CounterRushMontage.IsValid() ? EActionType::CounterRush : EActionType::GroundDash;
+	if (payload.DamageSpecKey.ActionType != action) return false;
 	if (bImpacted) return true;
 	const auto* targetCapsule = IsValid(payload.TargetActor) ? payload.TargetActor->FindComponentByClass<UCapsuleComponent>() : nullptr;
 	if (!targetCapsule) return false;
@@ -233,6 +259,19 @@ bool ACGroundDashPresentation::TryPlayImpact(const FCombatSignalTargetPacket& In
 		ImpactRing->SetEmitterEnable(TEXT("Large_Wave"), false);
 		ImpactRing->Activate(true);
 	}
+	if (action == EActionType::CounterRush && CounterRushContactSystem && InPacket.Context.HitImpactContext.IsValidMinimal())
+	{
+		const auto* weapon = Cast<ACWeaponActor>(payload.DamageCauser);
+		const auto* victim = Cast<ACharacter>(payload.TargetActor);
+		auto* mesh = weapon ? weapon->FindComponentByClass<USkeletalMeshComponent>() : nullptr;
+		if (victim && mesh && mesh->DoesSocketExist(TEXT("TrailStart")) && mesh->DoesSocketExist(TEXT("TrailEnd")))
+		{
+			PendingContactWeapon = mesh;
+			PendingContactTarget = victim->GetMesh();
+			TryPlayCounterRushContact();
+		}
+	}
+
 	UpdateImpact(ImpactTime);
 	return true;
 }
@@ -285,9 +324,12 @@ void ACGroundDashPresentation::Clear()
 	ArmTails->ClearAllMeshSections();
 	LegTails->ClearAllMeshSections();
 	ImpactSurface->ClearAllMeshSections();
+	PendingContactWeapon.Reset();
+	PendingContactTarget.Reset();
 	for (auto& path : LimbPaths) path.Reset();
 	Player.Reset();
 	Target.Reset();
+	CounterRushMontage.Reset();
 	LaunchTime = StopTime = ImpactTime = -1.f;
 	Generation = 0;
 	MontageId = INDEX_NONE;
@@ -299,7 +341,10 @@ void ACGroundDashPresentation::UpdateRush(const ACharacter& InOwner, APlayerCont
 {
 	UAnimInstance* anim = InOwner.GetMesh()->GetAnimInstance();
 	const FAnimMontageInstance* montage = anim ? anim->GetMontageInstanceForID(MontageId) : nullptr;
-	if (!montage || montage->Montage != ReviewMontage)
+	const UAnimMontage* counterMontage = CounterRushMontage.Get();
+	const bool bIsCounterRush = counterMontage != nullptr;
+	const UAnimMontage* expectedMontage = bIsCounterRush ? counterMontage : ReviewMontage.Get();
+	if (!montage || montage->Montage != expectedMontage)
 	{
 		Stop(Generation);
 		return;
@@ -312,7 +357,8 @@ void ACGroundDashPresentation::UpdateRush(const ACharacter& InOwner, APlayerCont
 	// A wall can consume part of the movement step before the capsule comes to a stop.
 	const double minimumAdvance = LaunchTime < 0.f ? AdvanceEpsilon
 		: FMath::Max(AdvanceEpsilon, TravelSpeed * InDeltaTime * BlockedTravelRatio);
-	const bool bAdvancing = position <= .23f && StopTime < 0.f && !LimbPaths[0].IsEmpty()
+	const bool bInTravelWindow = bIsCounterRush ? TravelSpeed > 0.f && position < CounterRushStrikeStart : position <= .23f;
+	const bool bAdvancing = bInTravelWindow && StopTime < 0.f && !LimbPaths[0].IsEmpty()
 		&& advance > minimumAdvance && !bImpacted;
 	if (bAdvancing)
 	{
@@ -326,15 +372,17 @@ void ACGroundDashPresentation::UpdateRush(const ACharacter& InOwner, APlayerCont
 	}
 
 	float focus = 0.f;
-	if (bAdvancing && position < .158f && LaunchTime >= 0.f)
+	const float focusEnd = bIsCounterRush ? CounterRushStrikeStart - CounterRushFocusLeadSeconds : .164f;
+	const float focusCutoff = bIsCounterRush ? focusEnd : .158f;
+	if (bAdvancing && position < focusCutoff && LaunchTime >= 0.f)
 	{
 		const float rampIn = .5f + (InTime - LaunchTime) * 30.f;
-		const float rampOut = FMath::Max(0.f, (.164f - position) / .036f);
+		const float rampOut = FMath::Max(0.f, (focusEnd - position) / .036f);
 		focus = FocusStrength * DistanceWeight * FMath::Min3(1.f, rampIn, rampOut);
 	}
 	SetFocus(InController, InOwner, focus);
 
-	if (!bBladeStarted && position >= BladeWindow.X && position <= BladeWindow.Y)
+	if (!bIsCounterRush && !bBladeStarted && position >= BladeWindow.X && position <= BladeWindow.Y)
 		StartBlade(InOwner);
 	if (Blade && position > BladeWindow.Y) DestroyEffect(Blade);
 }
@@ -450,6 +498,8 @@ void ACGroundDashPresentation::UpdateImpact(float InTime)
 	if (age >= ImpactLifetime)
 	{
 		ImpactSurface->ClearAllMeshSections();
+		PendingContactWeapon.Reset();
+		PendingContactTarget.Reset();
 		DestroyEffect(ImpactRing);
 		ImpactTime = -1.f;
 		return;
@@ -483,4 +533,24 @@ void ACGroundDashPresentation::UpdateImpact(float InTime)
 	}
 	surface.Draw(*ImpactSurface);
 	ImpactInstance->SetScalarParameterValue(FadeName, fade);
+}
+
+void ACGroundDashPresentation::TryPlayCounterRushContact()
+{
+	if (!PendingContactWeapon.IsValid() || !PendingContactTarget.IsValid()) return;
+
+	const FVector base = PendingContactWeapon->GetSocketLocation(TEXT("TrailStart"));
+	const FVector tip = PendingContactWeapon->GetSocketLocation(TEXT("TrailEnd"));
+	FHitResult bladeHit;
+	if (!PendingContactTarget->LineTraceComponent(bladeHit, tip, base, FCollisionQueryParams::DefaultQueryParam)) return;
+
+	PendingContactWeapon.Reset();
+	PendingContactTarget.Reset();
+	UNiagaraComponent* contact = UNiagaraFunctionLibrary::SpawnSystemAtLocation(this, CounterRushContactSystem,
+		bladeHit.ImpactPoint, bladeHit.ImpactNormal.Rotation(), FVector::OneVector, true, false);
+	if (!contact) return;
+
+	contact->SetVariableFloat(TEXT("User.ColorHue"), CounterRushContactHue);
+	contact->SetVariableBool(TEXT("User.AudioOn"), false);
+	contact->Activate(true);
 }

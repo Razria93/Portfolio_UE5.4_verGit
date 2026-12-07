@@ -13,6 +13,7 @@ class UMaterialInterface;
 class UNiagaraComponent;
 class UNiagaraSystem;
 class UProceduralMeshComponent;
+class USkeletalMeshComponent;
 class UWeaponTrailDataAsset;
 struct FCombatSignalTargetPacket;
 
@@ -30,8 +31,9 @@ public:
 	static ACGroundDashPresentation* Find(const AActor& InOwner);
 	UAnimMontage* ResolveMontage(const UAnimMontage* InMontage) const;
 	bool IsReviewMontage(const UAnimMontage* InMontage) const { return InMontage && InMontage == ReviewMontage; }
+	bool SupportsCounterRush() const;
 	void Start(ACharacter& InOwner, AActor& InTarget, uint64 InGeneration, int32 InMontageId,
-		const FVector& InDirection, float InTravelSpeed);
+		const FVector& InDirection, float InTravelSpeed, UAnimMontage* InCounterRushMontage = nullptr);
 	void Stop(uint64 InGeneration);
 	bool TryPlayImpact(const FCombatSignalTargetPacket& InPacket);
 
@@ -48,6 +50,7 @@ private:
 	void PlayLaunch();
 	void StartBlade(const ACharacter& InOwner);
 	void UpdateImpact(float InTime);
+	void TryPlayCounterRushContact();
 
 	UPROPERTY(EditAnywhere, Category = "Rush|Assets")
 	TObjectPtr<UAnimMontage> SourceMontage;
@@ -63,12 +66,18 @@ private:
 	TObjectPtr<UMaterialInterface> TailMaterial;
 	UPROPERTY(EditAnywhere, Category = "Rush|Assets")
 	TObjectPtr<UMaterialInterface> ImpactMaterial;
+	UPROPERTY(EditInstanceOnly, Category = "Rush|Counter Rush")
+	TObjectPtr<UNiagaraSystem> CounterRushContactSystem;
+	UPROPERTY(EditInstanceOnly, Category = "Rush|Counter Rush", meta = (ClampMin = "0.0", ClampMax = "1.0"))
+	float CounterRushContactHue = 1.f;
 	UPROPERTY(EditAnywhere, Category = "Rush|Assets")
 	TObjectPtr<UMaterialInterface> FocusMaterial;
 	UPROPERTY(EditAnywhere, Category = "Rush|Tuning")
 	float FocusStrength = .38f;
 	UPROPERTY(EditAnywhere, Category = "Rush|Tuning")
 	bool bUsePreparedFocusBlendable = false;
+	UPROPERTY(EditInstanceOnly, Category = "Rush|Tuning")
+	bool bUseCounterRushPresentation = false;
 	UPROPERTY(EditAnywhere, Category = "Rush|Tuning")
 	FVector2D BladeWindow = FVector2D(.123, .393);
 	UPROPERTY(EditAnywhere, Category = "Rush|Tuning")
@@ -86,6 +95,8 @@ private:
 	TObjectPtr<UMaterialInstanceDynamic> LegMaterial;
 	UPROPERTY(Transient)
 	TObjectPtr<UMaterialInstanceDynamic> ImpactInstance;
+	TWeakObjectPtr<USkeletalMeshComponent> PendingContactWeapon;
+	TWeakObjectPtr<USkeletalMeshComponent> PendingContactTarget;
 	UPROPERTY(VisibleInstanceOnly, Transient, Category = "Rush|Runtime")
 	TObjectPtr<UMaterialInstanceDynamic> FocusInstance;
 	UPROPERTY(VisibleInstanceOnly, Transient, Category = "Rush|Runtime")
@@ -100,6 +111,8 @@ private:
 	TWeakObjectPtr<AActor> Target;
 	UPROPERTY(Transient)
 	TWeakObjectPtr<UCameraComponent> FocusCamera;
+	UPROPERTY(Transient)
+	TWeakObjectPtr<UAnimMontage> CounterRushMontage;
 	TArray<FVector> LimbPaths[4];
 	FVector Direction = FVector::ForwardVector;
 	FVector LastLocation = FVector::ZeroVector;
@@ -114,6 +127,7 @@ private:
 	float ImpactTime = -1.f;
 	float DistanceWeight = 1.f;
 	float TravelSpeed = 0.f;
+	float CounterRushStrikeStart = 0.f;
 	uint64 Generation = 0;
 	int32 MontageId = INDEX_NONE;
 	bool bBladeStarted = false;

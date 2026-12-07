@@ -1,5 +1,6 @@
 #include "Action/CAction_CounterRush.h"
 
+#include "Action/CGroundDashPresentation.h"
 #include "Character/Player/CPlayer.h"
 #include "Component/CDefenseComponent.h"
 #include "Component/CActionComponent.h"
@@ -125,9 +126,15 @@ bool UCAction_CounterRush::CommitStarted(uint64 InGeneration)
 	const TWeakObjectPtr<UCReactionFeedbackComponent> feedback = ReactionFeedbackComp_Injected;
 	const TSharedPtr<FRootMotionSource_ConstantForce> source = RushSource;
 	const uint64 opportunitySerial = OpportunitySerial;
+	const TWeakObjectPtr<AActor> target = RushTarget;
+	ACGroundDashPresentation* candidate = owner.IsValid() && owner->IsLocallyControlled()
+		? ACGroundDashPresentation::Find(*owner.Get()) : nullptr;
+	const TWeakObjectPtr<ACGroundDashPresentation> presentation = candidate && candidate->SupportsCounterRush()
+		? candidate : nullptr;
 	if (!IsValid(ActionComp_Injected) || !ActionComp_Injected->RegisterActiveExecutionCleanup(this, InGeneration,
-		[owner, feedback, source, opportunitySerial](const TCHAR* InReason)
+		[owner, feedback, source, opportunitySerial, presentation, InGeneration](const TCHAR* InReason)
 		{
+			if (presentation.IsValid()) presentation->Stop(InGeneration);
 			if (feedback.IsValid())
 			{
 				feedback->EndRushPresentation(opportunitySerial);
@@ -163,9 +170,16 @@ bool UCAction_CounterRush::CommitStarted(uint64 InGeneration)
 	RushDebug.Begin(OwnerCharacter_Injected, RushPlan, OpportunitySerial, ActiveRushTuning.Duration);
 	bRushMovementActive = RushSource.IsValid();
 	LastPresentationLocation = OwnerCharacter_Injected->GetActorLocation();
-	if (bRushMovementActive)
-		if (IsValid(ReactionFeedbackComp_Injected))
-			ReactionFeedbackComp_Injected->BeginRushPresentation(OpportunitySerial);
+	if (!owner.IsValid() || !IsValid(ActionComp_Injected) || !ActionComp_Injected->IsCurrentActionExecution(this, InGeneration)) return false;
+	if (presentation.IsValid() && target.IsValid())
+	{
+		presentation->Start(*owner.Get(), *target.Get(), InGeneration, GetActiveMontageInstanceId(),
+			RushPlan.Direction, distance / ActiveRushTuning.Duration, ActiveMontage_Cached);
+	}
+	else if (bRushMovementActive && IsValid(ReactionFeedbackComp_Injected))
+	{
+		ReactionFeedbackComp_Injected->BeginRushPresentation(OpportunitySerial);
+	}
 	if (!bRushMovementActive) RushDebug.End(OwnerCharacter_Injected, TEXT("NoTravelNeeded"));
 	return true;
 }
