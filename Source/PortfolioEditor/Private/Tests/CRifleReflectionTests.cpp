@@ -225,7 +225,7 @@ namespace RifleReflectionTests
 			}
 
 			UClass* roundClass = LoadClass<ACRifleRound>(nullptr,
-				TEXT("/Game/00_UnitTest/Combat/DroidReview/Rifle/BP_Military_Round.BP_Military_Round_C"));
+				TEXT("/Game/06_Weapon/Droids/Military/BP_Military_Round.BP_Military_Round_C"));
 			if (!Test.TestNotNull(TEXT("Saved rifle round class"), roundClass)) return false;
 			FActorSpawnParameters params;
 			params.Owner = Shooter.Get();
