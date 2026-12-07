@@ -135,7 +135,6 @@ void ACGroundDashPresentation::Tick(float InDeltaTime)
 		}
 	}
 	if (Launch && now - LaunchTime > 1.08f) DestroyEffect(Launch);
-	if (PendingContactWeapon.IsValid()) TryPlayCounterRushContact();
 	if (ImpactTime >= 0.f) UpdateImpact(now);
 	if (!Generation && StopTime < 0.f && !Launch && ImpactTime < 0.f) Clear();
 }
@@ -212,8 +211,6 @@ void ACGroundDashPresentation::Stop(uint64 InGeneration)
 {
 	if (!InGeneration || Generation != InGeneration) return;
 	Generation = 0;
-	PendingContactWeapon.Reset();
-	PendingContactTarget.Reset();
 	if (bUsePreparedFocusBlendable) ReleaseFocus(FocusCamera.Get(), FocusInstance);
 	else if (FocusInstance) FocusInstance->SetScalarParameterValue(TEXT("Focus"), 0.f);
 	DestroyEffect(Blade);
@@ -259,20 +256,43 @@ bool ACGroundDashPresentation::TryPlayImpact(const FCombatSignalTargetPacket& In
 		ImpactRing->SetEmitterEnable(TEXT("Large_Wave"), false);
 		ImpactRing->Activate(true);
 	}
-	if (action == EActionType::CounterRush && CounterRushContactSystem && InPacket.Context.HitImpactContext.IsValidMinimal())
+	UpdateImpact(ImpactTime);
+	return true;
+}
+
+bool ACGroundDashPresentation::TryPlaySwordContact(const FCombatSignalTargetPacket& InPacket) const
+{
+	const FHitImpactContext& impact = InPacket.Context.HitImpactContext;
+	const auto& payload = InPacket.Payload;
+	const bool bGroundDash = payload.DamageSpecKey.ActionType == EActionType::GroundDash;
+	UNiagaraSystem* contactSystem = bGroundDash && IsValid(GroundDashContactSystem)
+		? GroundDashContactSystem.Get() : CounterRushContactSystem.Get();
+	if (!IsValid(contactSystem) || !impact.IsValidMinimal()) return false;
+
+	const auto* weapon = Cast<ACWeaponActor>(payload.DamageCauser);
+	const auto* target = Cast<ACharacter>(payload.TargetActor);
+	const auto* blade = IsValid(weapon) ? weapon->FindComponentByClass<USkeletalMeshComponent>() : nullptr;
+	auto* targetMesh = IsValid(target) ? target->GetMesh() : nullptr;
+	FHitResult contactHit = impact.HitResult;
+	if (IsValid(blade) && IsValid(targetMesh) && blade->DoesSocketExist(TEXT("TrailStart"))
+		&& blade->DoesSocketExist(TEXT("TrailEnd")))
 	{
-		const auto* weapon = Cast<ACWeaponActor>(payload.DamageCauser);
-		const auto* victim = Cast<ACharacter>(payload.TargetActor);
-		auto* mesh = weapon ? weapon->FindComponentByClass<USkeletalMeshComponent>() : nullptr;
-		if (victim && mesh && mesh->DoesSocketExist(TEXT("TrailStart")) && mesh->DoesSocketExist(TEXT("TrailEnd")))
+		FHitResult bladeHit;
+		if (targetMesh->LineTraceComponent(bladeHit, blade->GetSocketLocation(TEXT("TrailEnd")),
+			blade->GetSocketLocation(TEXT("TrailStart")), FCollisionQueryParams::DefaultQueryParam))
 		{
-			PendingContactWeapon = mesh;
-			PendingContactTarget = victim->GetMesh();
-			TryPlayCounterRushContact();
+			contactHit = bladeHit;
 		}
 	}
 
-	UpdateImpact(ImpactTime);
+	UNiagaraComponent* contact = UNiagaraFunctionLibrary::SpawnSystemAtLocation(this, contactSystem,
+		contactHit.ImpactPoint, contactHit.ImpactNormal.Rotation(), FVector::OneVector, true, false);
+	if (!contact) return false;
+
+	if (!bGroundDash)
+		contact->SetVariableFloat(TEXT("User.ColorHue"), CounterRushContactHue);
+	contact->SetVariableBool(TEXT("User.AudioOn"), false);
+	contact->Activate(true);
 	return true;
 }
 
@@ -324,8 +344,6 @@ void ACGroundDashPresentation::Clear()
 	ArmTails->ClearAllMeshSections();
 	LegTails->ClearAllMeshSections();
 	ImpactSurface->ClearAllMeshSections();
-	PendingContactWeapon.Reset();
-	PendingContactTarget.Reset();
 	for (auto& path : LimbPaths) path.Reset();
 	Player.Reset();
 	Target.Reset();
@@ -498,8 +516,6 @@ void ACGroundDashPresentation::UpdateImpact(float InTime)
 	if (age >= ImpactLifetime)
 	{
 		ImpactSurface->ClearAllMeshSections();
-		PendingContactWeapon.Reset();
-		PendingContactTarget.Reset();
 		DestroyEffect(ImpactRing);
 		ImpactTime = -1.f;
 		return;
@@ -533,24 +549,4 @@ void ACGroundDashPresentation::UpdateImpact(float InTime)
 	}
 	surface.Draw(*ImpactSurface);
 	ImpactInstance->SetScalarParameterValue(FadeName, fade);
-}
-
-void ACGroundDashPresentation::TryPlayCounterRushContact()
-{
-	if (!PendingContactWeapon.IsValid() || !PendingContactTarget.IsValid()) return;
-
-	const FVector base = PendingContactWeapon->GetSocketLocation(TEXT("TrailStart"));
-	const FVector tip = PendingContactWeapon->GetSocketLocation(TEXT("TrailEnd"));
-	FHitResult bladeHit;
-	if (!PendingContactTarget->LineTraceComponent(bladeHit, tip, base, FCollisionQueryParams::DefaultQueryParam)) return;
-
-	PendingContactWeapon.Reset();
-	PendingContactTarget.Reset();
-	UNiagaraComponent* contact = UNiagaraFunctionLibrary::SpawnSystemAtLocation(this, CounterRushContactSystem,
-		bladeHit.ImpactPoint, bladeHit.ImpactNormal.Rotation(), FVector::OneVector, true, false);
-	if (!contact) return;
-
-	contact->SetVariableFloat(TEXT("User.ColorHue"), CounterRushContactHue);
-	contact->SetVariableBool(TEXT("User.AudioOn"), false);
-	contact->Activate(true);
 }
