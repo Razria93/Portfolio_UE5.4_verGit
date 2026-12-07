@@ -642,6 +642,12 @@ bool FHUDLethalHealthTintTest::RunTest(const FString& Parameters)
 	widget->ApplyViewData(data);
 	const FLinearColor normal(.9f, .91f, .86f, 1.f);
 	TestEqual(TEXT("Initially normal"), widget->TargetCells[0]->GetColorAndOpacity(), normal);
+	data.bTargetUsesOverheadGauges = true;
+	widget->ApplyViewData(data);
+	TestTrue(TEXT("Overhead gauges suppress the duplicate target panel"), widget->TargetPanel->GetVisibility() == ESlateVisibility::Collapsed);
+	data.bTargetUsesOverheadGauges = false;
+	widget->ApplyViewData(data);
+	TestTrue(TEXT("Switching to an ordinary target restores its panel"), widget->TargetPanel->GetVisibility() == ESlateVisibility::HitTestInvisible);
 	data.bTargetLethalHealth = true;
 	widget->ApplyViewData(data);
 	TestEqual(TEXT("Transition starts without jump"), widget->TargetCells[0]->GetColorAndOpacity(), normal);

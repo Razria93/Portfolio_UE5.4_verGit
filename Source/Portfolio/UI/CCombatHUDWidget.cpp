@@ -86,8 +86,6 @@ private:
 namespace
 {
 	// Layout
-	constexpr float ReferenceWidth = 2560.f;
-	constexpr float ReferenceHeight = 1440.f;
 	constexpr float PlayerGaugeX = 182.f;
 	constexpr float ResourceValueGap = 16.f;
 	constexpr float ActionSlotSize = 72.f;
@@ -355,8 +353,8 @@ UCanvasPanel* UCCombatHUDWidget::BuildRootLayout()
 	scaleBox->SetStretch(EStretch::ScaleToFit);
 
 	USizeBox* sizeBox = WidgetTree->ConstructWidget<USizeBox>();
-	sizeBox->SetWidthOverride(ReferenceWidth);
-	sizeBox->SetHeightOverride(ReferenceHeight);
+	sizeBox->SetWidthOverride(CombatHUDGauge::ReferenceWidth);
+	sizeBox->SetHeightOverride(CombatHUDGauge::ReferenceHeight);
 	scaleBox->AddChild(sizeBox);
 
 	UCanvasPanel* canvasPanel = WidgetTree->ConstructWidget<UCanvasPanel>();
@@ -540,7 +538,8 @@ void UCCombatHUDWidget::UpdatePanelVisibility()
 {
 	PlayerPanel->SetVisibility(ViewData.bHasPlayer ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
 	SkillsPanel->SetVisibility(ViewData.bHasPlayer ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
-	TargetPanel->SetVisibility(ViewData.bHasTarget ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
+	TargetPanel->SetVisibility(ViewData.bHasTarget && !ViewData.bTargetUsesOverheadGauges
+		? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
 }
 
 void UCCombatHUDWidget::UpdatePlayerPresentation()

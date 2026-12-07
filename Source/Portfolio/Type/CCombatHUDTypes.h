@@ -191,6 +191,9 @@ struct FCombatHUDViewData
 	bool bHasTarget = false;
 
 	UPROPERTY(BlueprintReadOnly)
+	bool bTargetUsesOverheadGauges = false;
+
+	UPROPERTY(BlueprintReadOnly)
 	FText TargetName;
 
 	UPROPERTY(BlueprintReadOnly)
