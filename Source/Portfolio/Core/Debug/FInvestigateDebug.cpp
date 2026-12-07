@@ -29,7 +29,7 @@ namespace
 		double LastActiveTime = 0;
 	};
 	TMap<TWeakObjectPtr<UWorld>, FSearchRecord> Records;
-	FAutoConsoleCommandWithWorld ClearCommand(TEXT("Portfolio.DebugOverlay.Investigate.ClearTrail"), TEXT("Clear focused search visualization without changing AI state."),
+	FAutoConsoleCommandWithWorld ClearInvestigateCommand(TEXT("Portfolio.DebugOverlay.Investigate.ClearTrail"), TEXT("Clear focused search visualization without changing AI state."),
 		FConsoleCommandWithWorldDelegate::CreateStatic(&FInvestigateDebug::Clear));
 	const FColor SearchColor(220, 110, 255);
 	const FColor AnchorColor(255, 190, 60);
