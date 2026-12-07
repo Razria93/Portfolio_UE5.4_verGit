@@ -20,6 +20,7 @@
 #include "Type/CCombatDamageTypes.h"
 #include "Type/CCombatResultTypes.h"
 #include "Type/CCombatSignalTargetTypes.h"
+#include "Weapon/CShockwaveProjectile.h"
 
 #include "GameFramework/Character.h"
 #include "GameFramework/CharacterMovementComponent.h"
@@ -28,6 +29,17 @@ namespace
 {
 	const FName CombatCueBlinkTag(TEXT("Combat.Cue.Blink"));
 	const FName CombatCueRepulseTag(TEXT("Combat.Cue.Repulse"));
+
+	constexpr double HitDirectionFrontHalfAngle = 45.;
+	constexpr double HitDirectionRearSectorStart = 135.;
+
+	enum class EDirectionalHitReactionIndex : int32
+	{
+		Front = 0,
+		Right = 1,
+		Back = 2,
+		Left = 3,
+	};
 }
 
 UCCombatSignalTargetComponent::UCCombatSignalTargetComponent()
@@ -242,6 +254,7 @@ float UCCombatSignalTargetComponent::HandleDefaultDamageEvent(float DamageAmount
 	// Apply: commit accepted results to target-side state.
 	CommitCombatSignalTarget(combatSignalTargetContext);
 	ResolveDamageReactionOutcome(combatSignalTargetContext);
+	ResolveDirectionalHitReaction(combatSignalTargetContext);
 	ResolveDamageKnockback(combatSignalTargetPayload, combatSignalTargetContext);
 
 	// Packet: combine payload, context, and result for notify/debug consumers.
@@ -761,6 +774,41 @@ void UCCombatSignalTargetComponent::ResolveDamageReactionOutcome(FCombatSignalTa
 	}
 
 	InOutCombatSignalTargetContext.ReactionOutcome = EDamageReactionOutcome::Hit;
+}
+
+void UCCombatSignalTargetComponent::ResolveDirectionalHitReaction(FCombatSignalTargetContext& InOutContext) const
+{
+	if (!bUseDirectionalHitReactions || InOutContext.ReactionOutcome != EDamageReactionOutcome::Hit) return;
+
+	FVector towardsThreat = FVector::ZeroVector;
+	if (const ACShockwaveProjectile* projectile = Cast<ACShockwaveProjectile>(InOutContext.DamageCauser))
+	{
+		towardsThreat = -projectile->GetFlightDirection();
+	}
+	else if (IsValid(InOutContext.SourceActor))
+	{
+		towardsThreat = InOutContext.SourceActor->GetActorLocation() - InOutContext.TargetActor->GetActorLocation();
+	}
+
+	towardsThreat = towardsThreat.GetSafeNormal2D();
+	const FVector forward = InOutContext.TargetActor->GetActorForwardVector().GetSafeNormal2D();
+	if (towardsThreat.ContainsNaN() || towardsThreat.IsNearlyZero() || forward.ContainsNaN() || forward.IsNearlyZero()) return;
+
+	const FVector right = FVector::CrossProduct(FVector::UpVector, forward);
+	const double bearing = FMath::RadiansToDegrees(FMath::Atan2(
+		FVector::DotProduct(right, towardsThreat), FVector::DotProduct(forward, towardsThreat)));
+	const double absoluteBearing = FMath::Abs(bearing);
+	EDirectionalHitReactionIndex direction = EDirectionalHitReactionIndex::Front;
+	if (absoluteBearing >= HitDirectionRearSectorStart)
+	{
+		direction = EDirectionalHitReactionIndex::Back;
+	}
+	else if (absoluteBearing > HitDirectionFrontHalfAngle)
+	{
+		direction = bearing > 0. ? EDirectionalHitReactionIndex::Right : EDirectionalHitReactionIndex::Left;
+	}
+
+	InOutContext.DirectionalHitReactionIndex = static_cast<int32>(direction);
 }
 
 void UCCombatSignalTargetComponent::ResolveDamageKnockback(const FCombatSignalTargetPayload& InPayload, FCombatSignalTargetContext& InOutContext) const

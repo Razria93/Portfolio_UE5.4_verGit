@@ -1827,4 +1827,66 @@ bool FBetaSkillComboCancelTest::RunTest(const FString&)
 	return bPassed;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDirectionalHitReactionTest, "Portfolio.Combat.Hit.DirectionalSelection",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FDirectionalHitReactionTest::RunTest(const FString&)
+{
+	using namespace CombatDodgeTest;
+	FEditorScriptExecutionGuard scriptExecutionGuard;
+	FFixture f;
+	if (!TestNotNull(TEXT("Fixture montage"), f.Montage)) return false;
+
+	UCReactionComponent* reaction = f.References.ReactionComponent;
+	UCReaction_Hit* executor = NewObject<UCReaction_Hit>(reaction);
+	executor->InitializeReferences(f.References);
+	Field<TMap<UClass*, UCReaction*>>(reaction, TEXT("ReactionExecutorMap")).Add(executor->GetClass(), executor);
+
+	FDefaultDamageEvent damage = f.Damage();
+	damage.DamageSpec.bCanGuard = false;
+	damage.DamageSpec.bCanParry = false;
+	auto& rows = Field<TMap<FReactionDataKey, FReactionData>>(reaction, TEXT("ReactionDataMap"));
+	FReactionData hit;
+	hit.ReactionDataKey.DamageSpecKey = damage.DamageSpecKey;
+	hit.ReactionDataKey.ReactionType = EReactionType::Hit;
+	hit.ReactionExecutorKey = executor->GetClass();
+	hit.Montage = f.Montage;
+	constexpr int32 hitRows[] = { INDEX_NONE, 0, 1, 2, 3 };
+	for (const int32 index : hitRows)
+	{
+		hit.ReactionDataKey.ReactionIndex = index;
+		rows.Add(hit.ReactionDataKey, hit);
+	}
+
+	const auto checkHit = [this, &f, &damage, reaction](const TCHAR* InLabel, const FVector& InOffset,
+		int32 InExpectedDirection, int32 InExpectedRow)
+	{
+		reaction->CancelActiveReactionForSystem();
+		f.Player->SetActorRotation(FRotator::ZeroRotator);
+		f.References.HealthComponent->InitializeHealth(100.f, 100.f, EMaxHPUpdatePolicy::FillToMax);
+		f.Attacker->SetActorLocation(f.Player->GetActorLocation() + InOffset, false, nullptr, ETeleportType::TeleportPhysics);
+		const int32 acceptedBefore = f.AcceptedCount;
+		f.Target->RequestCombatDamageTarget(10.f, damage, f.Controller, f.Attacker);
+		TestEqual(FString::Printf(TEXT("%s accepts one hit"), InLabel), f.AcceptedCount, acceptedBefore + 1);
+		TestEqual(FString::Printf(TEXT("%s selects the direction"), InLabel), f.LastPacket.Context.DirectionalHitReactionIndex, InExpectedDirection);
+		FReactionExecutionContext active;
+		if (TestTrue(FString::Printf(TEXT("%s starts a hit reaction"), InLabel), reaction->GetActiveReactionContext(active)))
+		{
+			TestEqual(FString::Printf(TEXT("%s uses the resolved row"), InLabel), active.ReactionDataKey.ReactionIndex, InExpectedRow);
+		}
+	};
+
+	checkHit(TEXT("Feature disabled"), FVector(0., 150., 0.), INDEX_NONE, INDEX_NONE);
+	Field<bool>(f.Target, TEXT("bUseDirectionalHitReactions")) = true;
+	checkHit(TEXT("Front boundary"), FVector(150., 150., 0.), 0, 0);
+	checkHit(TEXT("Right"), FVector(0., 150., 0.), 1, 1);
+	checkHit(TEXT("Rear boundary"), FVector(-150., 150., 0.), 2, 2);
+	checkHit(TEXT("Left"), FVector(0., -150., 0.), 3, 3);
+	checkHit(TEXT("Overhead without planar bearing"), FVector(0., 0., 200.), INDEX_NONE, INDEX_NONE);
+	hit.ReactionDataKey.ReactionIndex = 1;
+	rows.Remove(hit.ReactionDataKey);
+	checkHit(TEXT("Missing directional row"), FVector(0., 150., 0.), 1, INDEX_NONE);
+	return true;
+}
+
 #endif

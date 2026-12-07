@@ -30,6 +30,10 @@ public:
 	UCCombatSignalTargetComponent();
 
 private:
+	// Hit Reaction Settings
+	UPROPERTY(EditDefaultsOnly, Category = "Combat|Hit Reaction")
+	bool bUseDirectionalHitReactions = false;
+
 	// Component Reference
 	UPROPERTY(Transient)
 	class ACharacter* OwnerCharacter_Injected = nullptr;
@@ -130,6 +134,7 @@ private:
 	float ComputeMitigatedDamage(FCombatSignalTargetContext& InOutCombatSignalTargetContext) const;
 	float ComputeFinalTakenDamage(FCombatSignalTargetContext& InOutCombatSignalTargetContext) const;
 	void ResolveDamageReactionOutcome(FCombatSignalTargetContext& InOutCombatSignalTargetContext) const;
+	void ResolveDirectionalHitReaction(FCombatSignalTargetContext& InOutContext) const;
 	void ResolveDamageKnockback(const FCombatSignalTargetPayload& InPayload, FCombatSignalTargetContext& InOutContext) const;
 	FCombatSignalTargetResult BuildResult(const FCombatSignalTargetContext& InCombatSignalTargetContext) const;
 
