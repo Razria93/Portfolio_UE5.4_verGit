@@ -79,6 +79,9 @@ FReactionRequestResult UCReactionOrchestratorComponent::RequestDamageReaction(co
 	if (!ResolveDamageReactionCandidate(InIncomingRequest, candidate, rejectReason))
 		return BuildReactionRequestResult(EReactionRequestResultType::Rejected, rejectReason);
 
+	if (bKeepCollapsePoseOnHit && candidate.ReactionDataKey.ReactionType == EReactionType::CollapseHit)
+		return BuildReactionRequestResult(EReactionRequestResultType::Ignored);
+
 	FReactionRequestResult resourceResult;
 	if (TryHandleResourceHit(InIncomingRequest.CombatSignalTargetPacket, candidate, resourceResult))
 		return resourceResult;
