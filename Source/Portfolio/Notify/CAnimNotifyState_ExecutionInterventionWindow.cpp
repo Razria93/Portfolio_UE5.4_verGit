@@ -4,6 +4,8 @@
 
 #include "Component/CActionComponent.h"
 #include "Component/CReactionComponent.h"
+#include "Notify/CCombatNotifyOwnership.h"
+#include "Reaction/CReaction.h"
 
 #include "GameFramework/Character.h"
 
@@ -30,17 +32,18 @@ void UCAnimNotifyState_ExecutionInterventionWindow::NotifyBegin(USkeletalMeshCom
 {
 	Super::NotifyBegin(MeshComp, Animation, TotalDuration, EventReference);
 
-	HandleWindow(MeshComp, true);
+	HandleWindow(MeshComp, EventReference, true);
 }
 
 void UCAnimNotifyState_ExecutionInterventionWindow::NotifyEnd(USkeletalMeshComponent* MeshComp, UAnimSequenceBase* Animation, const FAnimNotifyEventReference& EventReference)
 {
 	Super::NotifyEnd(MeshComp, Animation, EventReference);
 
-	HandleWindow(MeshComp, false);
+	HandleWindow(MeshComp, EventReference, false);
 }
 
-void UCAnimNotifyState_ExecutionInterventionWindow::HandleWindow(USkeletalMeshComponent* InMeshComp, bool bOpen) const
+void UCAnimNotifyState_ExecutionInterventionWindow::HandleWindow(USkeletalMeshComponent* InMeshComp,
+	const FAnimNotifyEventReference& InReference, bool bOpen) const
 {
 	if (WindowKey.IsNone()) return;
 	if (!IsValid(InMeshComp)) return;
@@ -48,20 +51,30 @@ void UCAnimNotifyState_ExecutionInterventionWindow::HandleWindow(USkeletalMeshCo
 	ACharacter* ownerCharacter = Cast<ACharacter>(InMeshComp->GetOwner());
 	if (!IsValid(ownerCharacter)) return;
 
-	if (UCActionComponent* actionComp = ownerCharacter->FindComponentByClass<UCActionComponent>())
+	if (!bReactionOnly)
 	{
-		if (bOpen)
+		if (UCActionComponent* actionComp = ownerCharacter->FindComponentByClass<UCActionComponent>())
 		{
-			actionComp->HandleActionAllowInterventionWindowBegin(WindowKey);
-		}
-		else
-		{
-			actionComp->HandleActionAllowInterventionWindowEnd(WindowKey);
+			if (bOpen)
+			{
+				actionComp->HandleActionAllowInterventionWindowBegin(WindowKey);
+			}
+			else
+			{
+				actionComp->HandleActionAllowInterventionWindowEnd(WindowKey);
+			}
 		}
 	}
 
 	if (UCReactionComponent* reactionComp = ownerCharacter->FindComponentByClass<UCReactionComponent>())
 	{
+		if (bReactionOnly)
+		{
+			const UCReaction* executor = reactionComp->GetActiveReactionExecutor();
+			if (!IsValid(executor) || !executor->IsActive()
+				|| !CCombatNotifyOwnership::MatchesMontageInstance(InReference, executor->GetActiveMontageInstanceId())) return;
+		}
+
 		if (bOpen)
 		{
 			reactionComp->HandleReactionAllowInterventionWindowBegin(WindowKey);

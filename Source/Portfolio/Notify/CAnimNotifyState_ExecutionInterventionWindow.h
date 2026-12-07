@@ -17,6 +17,9 @@ protected:
 	UPROPERTY(EditAnywhere, Category = "Window")
 	FName WindowKey = NAME_None;
 
+	UPROPERTY(EditAnywhere, Category = "Window")
+	bool bReactionOnly = false;
+
 public:
 	FString GetNotifyName_Implementation() const override;
 	FLinearColor GetEditorColor() override;
@@ -26,5 +29,5 @@ public:
 	void NotifyEnd(USkeletalMeshComponent* MeshComp, UAnimSequenceBase* Animation, const FAnimNotifyEventReference& EventReference) override;
 
 private:
-	void HandleWindow(USkeletalMeshComponent* InMeshComp, bool bOpen) const;
+	void HandleWindow(USkeletalMeshComponent* InMeshComp, const FAnimNotifyEventReference& InReference, bool bOpen) const;
 };

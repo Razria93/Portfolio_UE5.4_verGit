@@ -217,9 +217,12 @@ bool UCReactionOrchestratorComponent::TryHandleResourceHit(const FCombatSignalTa
 		return ignore(TEXT("OutsidePreparation"));
 
 	FReactionExecutionContext activeReaction;
-	if (ReactionComp_Injected->GetActiveReactionContext(activeReaction)
-		&& activeReaction.ReactionDataKey.ReactionType != EReactionType::Hit)
-		return ignore(TEXT("ProtectedReaction"));
+	if (ReactionComp_Injected->GetActiveReactionContext(activeReaction))
+	{
+		const EReactionType activeType = activeReaction.ReactionDataKey.ReactionType;
+		if (activeType != EReactionType::Hit && activeType != EReactionType::Stagger)
+			return ignore(TEXT("ProtectedReaction"));
+	}
 
 	const uint64 targetGeneration = bActionActive ? ActionComp_Injected->GetActiveActionGeneration() : 0;
 	FReactionCandidate resourceCandidate = InCandidate;
