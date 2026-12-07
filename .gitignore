@@ -31,5 +31,9 @@ Saved/
 # Generated portfolio PDF and static-site staging output
 /output/
 
+# Local production drafts and debug log
+/tmp/
+/debug.log
+
 # Local profiling raw evidence referenced by docs, not committed
 /Docs/07_Profiling/**/CSV/
