@@ -24,6 +24,9 @@ private:
 	UPROPERTY(EditAnywhere, Category = "Combat|Reaction", meta = (EditCondition = "bAllowTripletHitIntervention"))
 	bool bRestrictTripletHitInterventionToPreparation = false;
 
+	UPROPERTY(EditAnywhere, Category = "Combat|Reaction")
+	bool bKeepCollapsePoseOnHit = false;
+
 	UPROPERTY(Transient)
 	class ACharacter* OwnerCharacter_Injected = nullptr;
 
