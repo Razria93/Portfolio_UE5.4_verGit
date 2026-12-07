@@ -51,4 +51,7 @@ struct FPlayerCameraSetup
 
 	UPROPERTY(EditAnywhere, Category = "Camera")
 	FVector CameraRelativeLocation = FVector::ZeroVector;
+
+	UPROPERTY(EditAnywhere, Category = "Camera", meta = (ClampMin = "-15", ClampMax = "15", Units = "deg"))
+	float TargetLockOrbitYaw = 0.f;
 };

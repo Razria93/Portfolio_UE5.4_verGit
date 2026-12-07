@@ -25,7 +25,7 @@ class PORTFOLIO_API ACPlayer : public ACharacter, public ITargetContextProvider,
 public:
 	ACPlayer();
 	virtual void CalcCamera(float DeltaTime, FMinimalViewInfo& OutResult) override;
-	bool TryGetCaptureTrackingBaseView(FVector& OutLocation, FRotator& OutRotation) const;
+	bool TryGetUnframedTrackingView(FVector& OutLocation, FRotator& OutRotation) const;
 
 private:
 	UPROPERTY(EditAnywhere, Category = "Priority")
@@ -162,13 +162,15 @@ private:
 	uint32 NextCombatActionRequestSerial = 1;
 
 	// Capture framing state never changes gameplay camera component settings.
+	float TargetLockOrbitWeight = 0.f;
 	FCaptureCameraState CaptureCameraState;
-	FVector CaptureTrackingBaseLocation = FVector::ZeroVector;
-	FRotator CaptureTrackingBaseRotation = FRotator::ZeroRotator;
-	bool bHasCaptureTrackingBaseView = false;
+	FVector UnframedTrackingLocation = FVector::ZeroVector;
+	FRotator UnframedTrackingRotation = FRotator::ZeroRotator;
+	bool bHasUnframedTrackingView = false;
 
 	// Setup
 	void ApplyCharacterSetup();
+	void ApplyTargetLockCameraOrbit(bool bInTargetLocked, float InDeltaTime, FMinimalViewInfo& InOutView);
 	void HandleOwnerDeadStateChanged(EDeadState InPreviousDeadState, EDeadState InNewDeadState);
 
 private:

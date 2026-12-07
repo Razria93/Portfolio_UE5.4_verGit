@@ -248,7 +248,7 @@ bool UCPlayerTargetSelectionComponent::BuildTargetEvaluation(const ACEnemy* InTa
 	OwnerPlayerController_Injected->GetPlayerViewPoint(OutEvaluation.ViewLocation, viewRotation);
 	if (const ACPlayer* player = Cast<ACPlayer>(OwnerPlayerController_Injected->GetPawn()))
 	{
-		player->TryGetCaptureTrackingBaseView(OutEvaluation.ViewLocation, viewRotation);
+		player->TryGetUnframedTrackingView(OutEvaluation.ViewLocation, viewRotation);
 	}
 
 	OutEvaluation.ViewForward = viewRotation.Vector();

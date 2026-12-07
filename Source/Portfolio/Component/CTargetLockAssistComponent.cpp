@@ -167,7 +167,7 @@ void UCTargetLockAssistComponent::UpdateCameraTracking(float DeltaTime)
 	OwnerPlayerController_Injected->GetPlayerViewPoint(viewLocation, viewRotation);
 	if (const ACPlayer* player = ControlledPlayer.Get())
 	{
-		player->TryGetCaptureTrackingBaseView(viewLocation, viewRotation);
+		player->TryGetUnframedTrackingView(viewLocation, viewRotation);
 	}
 
 	const FVector targetFocusLocation = currentTarget->GetActorLocation() + TargetLockAssistTuning.TargetFocusOffset;

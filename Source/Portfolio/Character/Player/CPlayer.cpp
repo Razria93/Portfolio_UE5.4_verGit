@@ -28,6 +28,8 @@
 #include "Type/CStateTypes.h"
 #include "Type/CActionOrchestrationTypes.h"
 
+#include "CollisionQueryParams.h"
+#include "CollisionShape.h"
 #include "Components/CapsuleComponent.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "GameFramework/SpringArmComponent.h"
@@ -178,19 +180,26 @@ void ACPlayer::HandleOwnerDeadStateChanged(EDeadState InPreviousDeadState, EDead
 void ACPlayer::CalcCamera(float DeltaTime, FMinimalViewInfo& OutResult)
 {
 	Super::CalcCamera(DeltaTime, OutResult);
+
+	UnframedTrackingLocation = OutResult.Location;
+	UnframedTrackingRotation = OutResult.Rotation;
+	bHasUnframedTrackingView = true;
 #if !UE_BUILD_SHIPPING
-	CaptureTrackingBaseLocation = OutResult.Location;
-	CaptureTrackingBaseRotation = OutResult.Rotation;
-	bHasCaptureTrackingBaseView = true;
-	TOptional<FVector> targetLocation;
-	if (IsValid(CombatTargetComponent))
+	const FCaptureCameraSettings captureSettings = FCaptureCamera::ReadSettings();
+#endif
+	const bool bUseLockOrbit = !FMath::IsNearlyZero(CameraSetup.TargetLockOrbitYaw);
+	const AActor* target = IsValid(CombatTargetComponent) ? CombatTargetComponent->GetCombatTargetActor() : nullptr;
+	if (bUseLockOrbit)
 	{
-		const FCombatTargetSnapshot snapshot = CombatTargetComponent->GetCombatTargetSnapshot();
-		if (IsValid(snapshot.TargetActor)) targetLocation = snapshot.TargetActor->GetActorLocation();
+		ApplyTargetLockCameraOrbit(IsValid(target), DeltaTime, OutResult);
 	}
+
+#if !UE_BUILD_SHIPPING
+	TOptional<FVector> targetLocation;
+	if (IsValid(target)) targetLocation = target->GetActorLocation();
 	const FVector pivot = IsValid(SpringArmComponent)
 		? SpringArmComponent->GetComponentLocation() + SpringArmComponent->TargetOffset : GetActorLocation();
-	FCaptureCamera::Apply(FCaptureCamera::ReadSettings(), CaptureCameraState, GetActorLocation(), pivot,
+	FCaptureCamera::Apply(captureSettings, CaptureCameraState, GetActorLocation(), pivot,
 		targetLocation, DeltaTime, OutResult, GetWorld(), this,
 		IsValid(SpringArmComponent) && SpringArmComponent->bDoCollisionTest,
 		IsValid(SpringArmComponent) ? SpringArmComponent->ProbeSize : 12.f,
@@ -198,26 +207,56 @@ void ACPlayer::CalcCamera(float DeltaTime, FMinimalViewInfo& OutResult)
 #endif
 }
 
-bool ACPlayer::TryGetCaptureTrackingBaseView(FVector& OutLocation, FRotator& OutRotation) const
+bool ACPlayer::TryGetUnframedTrackingView(FVector& OutLocation, FRotator& OutRotation) const
 {
+	bool bUsesUnframedView = TargetLockOrbitWeight > 0.f;
 #if !UE_BUILD_SHIPPING
-	if (FCaptureCamera::ReadSettings().bEnabled || CaptureCameraState.IsTransitioning())
+	bUsesUnframedView |= FCaptureCamera::ReadSettings().bEnabled || CaptureCameraState.IsTransitioning();
+#endif
+	if (!bUsesUnframedView) return false;
+	if (bHasUnframedTrackingView)
 	{
-		if (bHasCaptureTrackingBaseView)
+		OutLocation = UnframedTrackingLocation;
+		OutRotation = UnframedTrackingRotation;
+		return true;
+	}
+	if (IsValid(CameraComponent))
+	{
+		OutLocation = CameraComponent->GetComponentLocation();
+		OutRotation = CameraComponent->GetComponentRotation();
+		return true;
+	}
+	return false;
+}
+
+void ACPlayer::ApplyTargetLockCameraOrbit(bool bInTargetLocked, float InDeltaTime, FMinimalViewInfo& InOutView)
+{
+	if (!IsValid(SpringArmComponent)) return;
+
+	constexpr float orbitBlendSeconds = 0.2f;
+	const float targetWeight = bInTargetLocked ? 1.f : 0.f;
+	TargetLockOrbitWeight = FMath::FInterpConstantTo(TargetLockOrbitWeight, targetWeight,
+		FMath::Max(0.f, InDeltaTime), 1.f / orbitBlendSeconds);
+	if (TargetLockOrbitWeight <= 0.f) return;
+
+	const float yaw = CameraSetup.TargetLockOrbitYaw * FMath::SmoothStep(0.f, 1.f, TargetLockOrbitWeight);
+	const FRotator orbitRotation(0.f, yaw, 0.f);
+	const FVector pivot = SpringArmComponent->GetComponentLocation() + SpringArmComponent->TargetOffset;
+	FVector orbitLocation = pivot + orbitRotation.RotateVector(InOutView.Location - pivot);
+	if (SpringArmComponent->bDoCollisionTest)
+	{
+		FHitResult hit;
+		FCollisionQueryParams queryParams(SCENE_QUERY_STAT(TargetLockCameraOrbit), false, this);
+		const FCollisionShape probe = FCollisionShape::MakeSphere(SpringArmComponent->ProbeSize);
+		if (GetWorld()->SweepSingleByChannel(hit, pivot, orbitLocation, FQuat::Identity,
+			SpringArmComponent->ProbeChannel, probe, queryParams))
 		{
-			OutLocation = CaptureTrackingBaseLocation;
-			OutRotation = CaptureTrackingBaseRotation;
-			return true;
-		}
-		if (IsValid(CameraComponent))
-		{
-			OutLocation = CameraComponent->GetComponentLocation();
-			OutRotation = CameraComponent->GetComponentRotation();
-			return true;
+			orbitLocation = hit.bStartPenetrating ? InOutView.Location : hit.Location;
 		}
 	}
-#endif
-	return false;
+
+	InOutView.Location = orbitLocation;
+	InOutView.Rotation.Yaw = FRotator::NormalizeAxis(InOutView.Rotation.Yaw + yaw);
 }
 
 // Setup
