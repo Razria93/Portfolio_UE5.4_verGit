@@ -13,7 +13,6 @@ class UMaterialInterface;
 class UNiagaraComponent;
 class UNiagaraSystem;
 class UProceduralMeshComponent;
-class USkeletalMeshComponent;
 class UWeaponTrailDataAsset;
 struct FCombatSignalTargetPacket;
 
@@ -36,6 +35,7 @@ public:
 		const FVector& InDirection, float InTravelSpeed, UAnimMontage* InCounterRushMontage = nullptr);
 	void Stop(uint64 InGeneration);
 	bool TryPlayImpact(const FCombatSignalTargetPacket& InPacket);
+	bool TryPlaySwordContact(const FCombatSignalTargetPacket& InPacket) const;
 
 	static void UpdatePreparedFocus(UCameraComponent* InCamera, UMaterialInterface* InMaterial,
 		TObjectPtr<UMaterialInstanceDynamic>& InOutInstance, float InStrength);
@@ -50,7 +50,6 @@ private:
 	void PlayLaunch();
 	void StartBlade(const ACharacter& InOwner);
 	void UpdateImpact(float InTime);
-	void TryPlayCounterRushContact();
 
 	UPROPERTY(EditAnywhere, Category = "Rush|Assets")
 	TObjectPtr<UAnimMontage> SourceMontage;
@@ -66,6 +65,8 @@ private:
 	TObjectPtr<UMaterialInterface> TailMaterial;
 	UPROPERTY(EditAnywhere, Category = "Rush|Assets")
 	TObjectPtr<UMaterialInterface> ImpactMaterial;
+	UPROPERTY(EditInstanceOnly, Category = "Rush|Ground Dash")
+	TObjectPtr<UNiagaraSystem> GroundDashContactSystem;
 	UPROPERTY(EditInstanceOnly, Category = "Rush|Counter Rush")
 	TObjectPtr<UNiagaraSystem> CounterRushContactSystem;
 	UPROPERTY(EditInstanceOnly, Category = "Rush|Counter Rush", meta = (ClampMin = "0.0", ClampMax = "1.0"))
@@ -95,8 +96,6 @@ private:
 	TObjectPtr<UMaterialInstanceDynamic> LegMaterial;
 	UPROPERTY(Transient)
 	TObjectPtr<UMaterialInstanceDynamic> ImpactInstance;
-	TWeakObjectPtr<USkeletalMeshComponent> PendingContactWeapon;
-	TWeakObjectPtr<USkeletalMeshComponent> PendingContactTarget;
 	UPROPERTY(VisibleInstanceOnly, Transient, Category = "Rush|Runtime")
 	TObjectPtr<UMaterialInstanceDynamic> FocusInstance;
 	UPROPERTY(VisibleInstanceOnly, Transient, Category = "Rush|Runtime")

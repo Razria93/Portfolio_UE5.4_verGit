@@ -129,16 +129,22 @@ void UCHitFeedbackComponent::PlayHitFeedback(const FCombatSignalTargetPacket& In
 	UNiagaraSystem* vfx = source && IsValid(source->OutgoingHitPresentation.VFX) ? source->OutgoingHitPresentation.VFX : HitVFX;
 	USoundBase* sfx = source && IsValid(source->OutgoingHitPresentation.SFX) ? source->OutgoingHitPresentation.SFX : HitSFX;
 	const EActionType action = payload.DamageSpecKey.ActionType;
-	ACGroundDashPresentation* rush = IsValid(payload.SourceActor)
-		&& (action == EActionType::GroundDash || action == EActionType::CounterRush)
+	const bool bRushAction = action == EActionType::GroundDash || action == EActionType::CounterRush;
+	const bool bCounterAttack = action == EActionType::CounterAttack;
+	const auto* attacker = Cast<ACharacter>(payload.SourceActor);
+	ACGroundDashPresentation* rush = IsValid(attacker) && attacker->IsPlayerControlled()
+		&& (bRushAction || bCounterAttack)
 		&& defense == EDamageDefenseOutcome::None && InCombatSignalTargetPacket.Result.HasAppliedDamage()
-		? ACGroundDashPresentation::Find(*payload.SourceActor) : nullptr;
+		? ACGroundDashPresentation::Find(*attacker) : nullptr;
+	const bool bSwordContactPlayed = rush
+		&& ((bRushAction && rush->TryPlayImpact(InCombatSignalTargetPacket)) || (bCounterAttack && rush->SupportsCounterRush()))
+		&& rush->TryPlaySwordContact(InCombatSignalTargetPacket);
 	const ACShieldBreakerKick* kick = Cast<ACShieldBreakerKick>(payload.DamageCauser);
 	const bool bHasKickContact = IsValid(kick) && payload.HitImpactContext.IsValidMinimal();
 	if (bHasKickContact && InCombatSignalTargetPacket.Result.Shield.IsBroken() && IsValid(kick->GetBreakEffect()))
 		PlayHitVFX(InCombatSignalTargetPacket, kick->GetBreakEffect(), 0., .8f);
 
-	if (!rush || !rush->TryPlayImpact(InCombatSignalTargetPacket))
+	if (!bSwordContactPlayed)
 	{
 		if (bHasKickContact && defense == EDamageDefenseOutcome::None && IsValid(kick->GetImpactEffect()))
 			PlayHitVFX(InCombatSignalTargetPacket, kick->GetImpactEffect(), 0., .72f);
