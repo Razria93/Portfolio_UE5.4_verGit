@@ -419,13 +419,21 @@ bool UCReactionOrchestratorComponent::ResolveReactionContext(const FReactionCand
 	FReactionData incomingReactionData;
 	if (!ResolveReactionData(incomingReactionDataKey, incomingReactionData))
 	{
-		if (incomingReactionDataKey.ReactionType != EReactionType::Hit || incomingReactionDataKey.ReactionIndex == INDEX_NONE)
+		if (incomingReactionDataKey.ReactionType == EReactionType::Hit && incomingReactionDataKey.ReactionIndex != INDEX_NONE)
+		{
+			incomingReactionDataKey.ReactionIndex = INDEX_NONE;
+		}
+		else if (incomingReactionDataKey.ReactionType == EReactionType::Stagger
+			&& incomingReactionDataKey.MatchMode == EReactionDataMatchMode::DamageSpec)
+		{
+			incomingReactionDataKey.MatchMode = EReactionDataMatchMode::Global;
+		}
+		else
 		{
 			OutRejectReason = EReactionRequestRejectReason::ReactionDataNotFound;
 			return false;
 		}
 
-		incomingReactionDataKey.ReactionIndex = INDEX_NONE;
 		if (!ResolveReactionData(incomingReactionDataKey, incomingReactionData))
 		{
 			OutRejectReason = EReactionRequestRejectReason::ReactionDataNotFound;
