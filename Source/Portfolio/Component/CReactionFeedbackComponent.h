@@ -47,6 +47,9 @@ private:
 	UPROPERTY(Transient)
 	FCombatOverlayPlayback WeaponOverlay;
 	UPROPERTY(Transient)
+	FCombatOverlayPlayback OverdriveWeaponOverlay;
+	TWeakObjectPtr<class ACWeaponActor> OverdriveWeapon;
+	UPROPERTY(Transient)
 	FCombatPresentationEnvelopeState BodyEnvelopeState;
 	uint64 BodyOwnerGeneration = 0;
 	int32 BodyOwnerMontageInstanceId = INDEX_NONE;
@@ -149,6 +152,7 @@ private:
 	void ClearPerfectDodgePresentation();
 	void RestorePerfectBody();
 	void RestoreCounterWeapon();
+	void UpdateOverdriveWeapon();
 	void RestorePerfectScreen();
 	void RestoreRushPresentation();
 	void TickRushPresentation(double InNow);

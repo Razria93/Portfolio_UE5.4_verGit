@@ -31,6 +31,9 @@
 #include "CollisionQueryParams.h"
 #include "CollisionShape.h"
 #include "Components/CapsuleComponent.h"
+#include "Animation/AnimInstance.h"
+#include "Animation/AnimMontage.h"
+#include "TimerManager.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "GameFramework/SpringArmComponent.h"
 #include "Camera/CameraComponent.h"
@@ -150,6 +153,9 @@ void ACPlayer::BeginPlay()
 
 void ACPlayer::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
+	GetWorldTimerManager().ClearTimer(OverdriveExpiryTimer);
+	OverdrivePendingReleaseSerial = 0;
+	OverdriveEndTime = 0.;
 	if (IsValid(CombatSignalSourceComponent)) CombatSignalSourceComponent->OnDamageCommitted.RemoveAll(this);
 	if (IsValid(CombatSignalTargetComponent)) CombatSignalTargetComponent->OnCombatSignalTargetAccepted.RemoveAll(this);
 	if (IsValid(ReactionComponent)) ReactionComponent->OnReactionExecutionLifecycleEvent.RemoveAll(this);
@@ -164,6 +170,10 @@ void ACPlayer::EndPlay(const EEndPlayReason::Type EndPlayReason)
 void ACPlayer::HandleOwnerDeadStateChanged(EDeadState InPreviousDeadState, EDeadState InNewDeadState)
 {
 	if (InNewDeadState != EDeadState::Dead) return;
+
+	GetWorldTimerManager().ClearTimer(OverdriveExpiryTimer);
+	OverdrivePendingReleaseSerial = 0;
+	OverdriveEndTime = 0.;
 
 	ClearCounterAttackReservation();
 
@@ -611,6 +621,61 @@ bool ACPlayer::TrySpendBetaEnergy(EActionType InActionType, uint32 InActionReque
 }
 
 // Counter Attack Opportunity
+
+void ACPlayer::HandleOverdriveExpired()
+{
+	OverdriveEndTime = 0.;
+	if (!IsValid(ActionComponent) || !ActionComponent->IsActiveActionType(EActionType::ComboAttack)) return;
+	const UCAction* action = ActionComponent->GetActiveActionExecutor();
+	UAnimInstance* anim = GetMesh() ? GetMesh()->GetAnimInstance() : nullptr;
+	if (!IsValid(action) || !IsValid(anim)) return;
+	FAnimMontageInstance* instance = anim->GetMontageInstanceForID(action->GetActiveMontageInstanceId());
+	if (instance && !instance->IsStopped()) instance->SetPlayRate(action->GetActiveData().PlayRate);
+}
+
+bool ACPlayer::CanActivateOverdrive() const
+{
+	return IsValid(HealthComponent) && HealthComponent->IsAlive() && OverdriveBurstCost > 0
+		&& CurrentBurstGauge >= OverdriveBurstCost && GetOverdriveSecondsRemaining() <= 0.f;
+}
+
+bool ACPlayer::TryActivateOverdrive(uint32 InRequestSerial)
+{
+	if (InRequestSerial == 0 || !CanActivateOverdrive()) return false;
+
+	OverdrivePendingReleaseSerial = InRequestSerial;
+	OverdriveEndTime = 0.;
+	CurrentBurstGauge -= OverdriveBurstCost;
+	OnBurstGaugeValuesChanged.Broadcast();
+	return true;
+}
+
+void ACPlayer::ReleaseOverdriveCast(uint32 InRequestSerial)
+{
+	if (!InRequestSerial || OverdrivePendingReleaseSerial != InRequestSerial) return;
+	OverdrivePendingReleaseSerial = 0;
+	if (GetWorld() && IsValid(HealthComponent) && HealthComponent->IsAlive())
+	{
+		OverdriveEndTime = GetWorld()->GetTimeSeconds() + OverdriveDuration;
+		GetWorldTimerManager().SetTimer(OverdriveExpiryTimer, this, &ThisClass::HandleOverdriveExpired, OverdriveDuration);
+	}
+}
+
+float ACPlayer::GetOverdriveSecondsRemaining() const
+{
+	if (OverdrivePendingReleaseSerial) return OverdriveDuration;
+	return GetWorld() ? static_cast<float>(FMath::Max(0., OverdriveEndTime - GetWorld()->GetTimeSeconds())) : 0.f;
+}
+
+float ACPlayer::GetOutgoingHPDamageMultiplier() const
+{
+	return GetOverdriveSecondsRemaining() > 0.f ? OverdriveHPDamageMultiplier : 1.f;
+}
+
+float ACPlayer::GetBasicAttackSpeedMultiplier() const
+{
+	return GetOverdriveSecondsRemaining() > 0.f ? OverdriveComboSpeedMultiplier : 1.f;
+}
 
 uint64 ACPlayer::GetReadyCounterAttackSerial() const
 {

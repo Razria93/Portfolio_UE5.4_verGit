@@ -140,6 +140,18 @@ struct FHUDActionViewData
 	UPROPERTY(BlueprintReadOnly)
 	bool bCounterAttackOpportunityOpen = false;
 
+	UPROPERTY(BlueprintReadOnly)
+	int32 OverdriveSeconds = 0;
+
+	UPROPERTY(BlueprintReadOnly)
+	int32 OverdriveDamagePercent = 0;
+
+	UPROPERTY(BlueprintReadOnly)
+	int32 OverdriveSpeedPercent = 0;
+
+	UPROPERTY(BlueprintReadOnly)
+	bool bOverdriveReady = false;
+
 	bool operator==(const FHUDActionViewData& Other) const
 	{
 		return Guard == Other.Guard
@@ -158,7 +170,9 @@ struct FHUDActionViewData
 			&& Shockwave == Other.Shockwave
 			&& ShieldBreaker == Other.ShieldBreaker
 			&& CounterAttack == Other.CounterAttack
-			&& bCounterAttackOpportunityOpen == Other.bCounterAttackOpportunityOpen;
+			&& bCounterAttackOpportunityOpen == Other.bCounterAttackOpportunityOpen
+			&& OverdriveSeconds == Other.OverdriveSeconds && OverdriveDamagePercent == Other.OverdriveDamagePercent
+			&& OverdriveSpeedPercent == Other.OverdriveSpeedPercent && bOverdriveReady == Other.bOverdriveReady;
 	}
 };
 

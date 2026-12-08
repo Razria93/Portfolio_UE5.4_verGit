@@ -239,6 +239,8 @@ UCCombatHUDWidget::UCCombatHUDWidget(const FObjectInitializer& ObjectInitializer
 	GuardBreakIcon = guardBreak.Object;
 	static ConstructorHelpers::FObjectFinder<UTexture2D> armorBreak(TEXT("/Game/08_UI/CombatHUD/T_HUDStatusArmorBreak"));
 	ArmorBreakIcon = armorBreak.Object;
+	static ConstructorHelpers::FObjectFinder<UTexture2D> overdrive(TEXT("/Game/08_UI/CombatHUD/T_HUDStatusOverdrive"));
+	OverdriveIcon = overdrive.Object;
 
 	static ConstructorHelpers::FObjectFinder<UTexture2D> counterAttack(TEXT("/Game/08_UI/CombatHUD/T_HUDActionCounterAttack"));
 	CounterAttackIcon = counterAttack.Object;
@@ -304,6 +306,8 @@ void UCCombatHUDWidget::ApplyActionViewData(const FHUDActionViewData& Data)
 void UCCombatHUDWidget::ResetWidgetRuntime()
 {
 	PlayerPanel = nullptr;
+	OverdriveStatus = nullptr;
+	OverdriveLabel = nullptr;
 	PlayerHealthGrid = nullptr;
 	PlayerHealthValue = nullptr;
 	PlayerShieldGrid = nullptr;
@@ -423,6 +427,12 @@ void UCCombatHUDWidget::BuildPlayerPanel(UCanvasPanel* Root, bool bShowSamples)
 	PlayerPanel = WidgetTree->ConstructWidget<UCanvasPanel>();
 
 	Place(Root, PlayerPanel, FVector2D(64, 1208), FVector2D(1000, 160));
+
+	OverdriveStatus = WidgetTree->ConstructWidget<UCanvasPanel>();
+	Place(PlayerPanel, OverdriveStatus, FVector2D(128, -40), FVector2D(800, 36));
+	UImage* overdriveIcon = AddImage(OverdriveStatus, FVector2D(0, 3), FVector2D(28, 28), FLinearColor(1.f, 0.28f, 0.12f));
+	overdriveIcon->SetBrushFromTexture(OverdriveIcon.Get());
+	OverdriveLabel = AddLabel(OverdriveStatus, TEXT(""), FVector2D(39, 0), FVector2D(740, 36), 19);
 
 	AddImage(PlayerPanel, FVector2D(108, 0), FVector2D(2.67f, 128), FLinearColor(0.62f, 0.67f, 0.69f, 0.6f));
 
@@ -592,6 +602,12 @@ void UCCombatHUDWidget::UpdateTargetPresentation()
 void UCCombatHUDWidget::UpdateActionPresentation()
 {
 	const FHUDActionViewData& actions = ViewData.Actions;
+	OverdriveStatus->SetVisibility(actions.OverdriveSeconds || actions.bOverdriveReady ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
+	if (actions.OverdriveSeconds)
+		OverdriveLabel->SetText(FText::Format(NSLOCTEXT("CombatHUD", "OverdriveActive", "오버드라이브 · 주는 피해 +{0}% · 기본 공속 +{1}% · {2}초"),
+			actions.OverdriveDamagePercent, actions.OverdriveSpeedPercent, actions.OverdriveSeconds));
+	else if (actions.bOverdriveReady)
+		OverdriveLabel->SetText(NSLOCTEXT("CombatHUD", "OverdriveReady", "T  오버드라이브"));
 	PaintActionSlot(GroundDashSlot, actions.GroundDash, ResolveActionTint(actions.GroundDash));
 	UpdateGroundDashCooldownPresentation();
 	PaintActionSlot(GuardSlot, actions.Guard, actions.bParrySuccess ? ParrySuccess : ResolveActionTint(actions.Guard));

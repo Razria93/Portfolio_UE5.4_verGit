@@ -30,6 +30,7 @@ enum class EActionType : uint8
 	CounterAttack = 14,
 	Shockwave = 15,
 	ShieldBreaker = 16,
+	Overdrive = 17,
 	Max = 9,
 };
 

@@ -298,6 +298,11 @@ void UCCombatHUDPresenterComponent::RefreshActions()
 	if (Player.IsValid() && !Player->IsActorBeingDestroyed() && PlayerHealth.IsValid() && PlayerHealth->IsAlive())
 	{
 		EActionRequestRejectReason reason;
+		next.OverdriveSeconds = FMath::CeilToInt(Player->GetOverdriveSecondsRemaining());
+		next.OverdriveDamagePercent = FMath::RoundToInt((Player->GetOutgoingHPDamageMultiplier() - 1.f) * 100.f);
+		next.OverdriveSpeedPercent = FMath::RoundToInt((Player->GetBasicAttackSpeedMultiplier() - 1.f) * 100.f);
+		next.bOverdriveReady = Player->CanActivateOverdrive() && ActionOrchestrator.IsValid()
+			&& ActionOrchestrator->QueryCombatActionAvailability(ECombatActionIntent::Overdrive, reason);
 		if (ActionOrchestrator.IsValid())
 		{
 			next.Guard = ActionOrchestrator->QueryCombatActionAvailability(ECombatActionIntent::Guard, reason) ? EHUDActionState::Ready : EHUDActionState::Unavailable;

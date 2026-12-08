@@ -77,6 +77,18 @@ private:
 	UPROPERTY(EditDefaultsOnly, Category = "Resource|Counter Attack", meta = (ClampMin = "1"))
 	int32 CounterAttackBurstCost = 800;
 
+	UPROPERTY(EditDefaultsOnly, Category = "Resource|Overdrive", meta = (ClampMin = "1"))
+	int32 OverdriveBurstCost = 600;
+
+	UPROPERTY(EditDefaultsOnly, Category = "Resource|Overdrive", meta = (ClampMin = "0.01", Units = "s"))
+	float OverdriveDuration = 14.f;
+
+	UPROPERTY(EditDefaultsOnly, Category = "Resource|Overdrive", meta = (ClampMin = "1.0"))
+	float OverdriveHPDamageMultiplier = 1.25f;
+
+	UPROPERTY(EditDefaultsOnly, Category = "Resource|Overdrive", meta = (ClampMin = "1.0"))
+	float OverdriveComboSpeedMultiplier = 1.10f;
+
 	UPROPERTY(EditDefaultsOnly, Category = "Resource|Counter Attack", meta = (ClampMin = "0.0", Units = "cm"))
 	float CounterAttackMaxDistance = 170.f;
 
@@ -154,6 +166,10 @@ private:
 
 	UPROPERTY(Transient)
 	int32 CurrentBurstGauge = 0;
+
+	uint32 OverdrivePendingReleaseSerial = 0;
+	double OverdriveEndTime = 0.;
+	FTimerHandle OverdriveExpiryTimer;
 	TWeakObjectPtr<AActor> CounterAttackAttacker;
 	uint64 CounterAttackOpportunitySerial = 0;
 	uint32 CounterAttackReservedRequestSerial = 0;
@@ -179,6 +195,7 @@ private:
 	void GrantBetaEnergy(int32 InAmount, uint64 InResultSerial, const TCHAR* InEvent);
 
 	void HandleIncomingCombatResult(const FCombatSignalTargetPacket& InPacket);
+	void HandleOverdriveExpired();
 	void HandleCounterAttackReactionLifecycle(const FReactionExecutionLifecycleEvent& InEvent);
 	void ClearCounterAttackReservation();
 	bool CanUseCounterAttackTarget(const AActor* InTarget) const;
@@ -252,6 +269,14 @@ public:
 	int32 GetMaxBurstGauge() const { return MaxBurstGauge; }
 
 	FBurstGaugeValuesChanged OnBurstGaugeValuesChanged;
+
+	// Overdrive
+	bool CanActivateOverdrive() const;
+	bool TryActivateOverdrive(uint32 InRequestSerial);
+	void ReleaseOverdriveCast(uint32 InRequestSerial);
+	float GetOverdriveSecondsRemaining() const;
+	float GetOutgoingHPDamageMultiplier() const;
+	float GetBasicAttackSpeedMultiplier() const;
 
 	// Counter Attack Opportunity
 	int32 GetCounterAttackBurstCost() const { return CounterAttackBurstCost; }

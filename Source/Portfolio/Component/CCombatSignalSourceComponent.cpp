@@ -4,6 +4,7 @@
 
 #include "Component/CCombatTargetComponent.h"
 #include "Character/Enemy/CEnemy.h"
+#include "Character/Player/CPlayer.h"
 #include "Component/CCombatSignalTargetComponent.h"
 #include "Core/Debug/FCombatSignalDebug.h"
 #include "Core/Profiling/CCombatCollisionProfiling.h"
@@ -409,9 +410,13 @@ void UCCombatSignalSourceComponent::ComputeSourceDamage(FCombatSignalSourceConte
 		return;
 	}
 
-	// Use base damage as the minimal sender-side request damage.
 	InOutCombatSignalSourceContext.DamageRequestAmount = FDamageRequestAmount();
 	InOutCombatSignalSourceContext.DamageRequestAmount.RequestDamage = InOutCombatSignalSourceContext.DamageSpec.BaseDamage;
+	if (InOutCombatSignalSourceContext.DamageSpecKey.ActionType != EActionType::Overdrive)
+	{
+		if (const ACPlayer* player = Cast<ACPlayer>(InOutCombatSignalSourceContext.SourceActor))
+			InOutCombatSignalSourceContext.DamageRequestAmount.RequestDamage *= player->GetOutgoingHPDamageMultiplier();
+	}
 
 	InOutCombatSignalSourceContext.bAccepted = true;
 	InOutCombatSignalSourceContext.RejectReason = ECombatSignalSourceRejectReason::None;

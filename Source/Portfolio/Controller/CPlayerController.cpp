@@ -215,6 +215,7 @@ void ACPlayerController::SetupInputComponent()
 	InputComponent->BindAction("Shockwave", EInputEvent::IE_Pressed, this, &ACPlayerController::PressShockwave);
 	InputComponent->BindAction("ShieldBreaker", EInputEvent::IE_Pressed, this, &ACPlayerController::PressShieldBreaker);
 	InputComponent->BindAction("Slash", EInputEvent::IE_Pressed, this, &ACPlayerController::PressSlash);
+	InputComponent->BindAction("Overdrive", EInputEvent::IE_Pressed, this, &ACPlayerController::PressOverdrive);
 	InputComponent->BindAction("Execution", EInputEvent::IE_Pressed, this, &ACPlayerController::PressExecution);
 
 	InputComponent->BindAction("TargetLock", EInputEvent::IE_Pressed, this, &ACPlayerController::PressTargetLock);
@@ -436,6 +437,12 @@ void ACPlayerController::PressShieldBreaker()
 	if (!IsValid(player)) return;
 
 	player->HandleCombatAction(ECombatActionIntent::ShieldBreaker);
+}
+
+void ACPlayerController::PressOverdrive()
+{
+	ACPlayer* player = ResolveControlledPlayer(this);
+	if (IsValid(player)) player->HandleCombatAction(ECombatActionIntent::Overdrive);
 }
 
 void ACPlayerController::PressExecution()

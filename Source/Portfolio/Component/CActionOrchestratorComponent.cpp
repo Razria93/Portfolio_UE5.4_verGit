@@ -456,6 +456,19 @@ bool UCActionOrchestratorComponent::ResolveCombatActionCandidate(const FCombatAc
 		break;
 	}
 
+	case ECombatActionIntent::Overdrive:
+	{
+		if (InIncomingRequest.IntentEvent != EActionIntentEvent::Started)
+		{
+			OutRejectReason = EActionRequestRejectReason::InvalidRequest;
+			return false;
+		}
+
+		incomingCandidate.ActionDataKey.ActionType = EActionType::Overdrive;
+		incomingCandidate.ActionDataKey.ActionIndex = CActionIndexConstants::FirstActionIndex;
+		break;
+	}
+
 	case ECombatActionIntent::Shockwave:
 	{
 		if (InIncomingRequest.IntentEvent != EActionIntentEvent::Started)

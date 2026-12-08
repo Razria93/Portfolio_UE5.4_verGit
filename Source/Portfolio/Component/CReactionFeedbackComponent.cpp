@@ -4,6 +4,7 @@
 #include "ProjectGlobal.h"
 
 #include "Action/CGroundDashPresentation.h"
+#include "Character/Player/CPlayer.h"
 
 #include "Core/Debug/FCombatFeedbackDebug.h"
 #include "Core/Profiling/CCombatFeedbackProfiling.h"
@@ -227,6 +228,7 @@ void UCReactionFeedbackComponent::TickComponent(float InDeltaTime, ELevelTick In
 			if (WeaponEnvelopeState.IsFinished(now)) RestoreCounterWeapon();
 		}
 	}
+	UpdateOverdriveWeapon();
 	if (PerfectCamera.IsValid())
 	{
 		auto& settings = PerfectCamera->PostProcessSettings;
@@ -292,6 +294,8 @@ void UCReactionFeedbackComponent::StartWeaponGlow(bool bInAction, uint64 InGener
 	if (!profile.IsValid() || !IsValid(CounterWeaponMaterial) || LastPerfectResultSerial == 0) return;
 	// Repeated Start in the same execution never extends the safety deadline.
 	if (WeaponOpportunitySerial && WeaponOwnerGeneration == InGeneration && bWeaponTransferredToAttack == bInAction) return;
+	OverdriveWeaponOverlay.Restore();
+	OverdriveWeapon.Reset();
 	RestoreCounterWeapon();
 	const auto* weapon = OwnerCharacter_Injected->FindComponentByClass<UCWeaponComponent>();
 	GlowWeapon = weapon ? weapon->GetWeaponActor() : nullptr;
@@ -354,6 +358,24 @@ void UCReactionFeedbackComponent::RestoreCounterWeapon()
 	WeaponPeakWeight = 1.f;
 }
 
+void UCReactionFeedbackComponent::UpdateOverdriveWeapon()
+{
+	const ACPlayer* player = Cast<ACPlayer>(OwnerCharacter_Injected);
+	ACWeaponActor* weapon = IsValid(player) && player->GetOverdriveSecondsRemaining() > 0.f && !WeaponOpportunitySerial
+		&& IsValid(player->GetWeaponComp()) && player->GetWeaponComp()->CheckCurrentWeaponType(EWeaponType::Sword)
+		? player->GetWeaponComp()->GetWeaponActor() : nullptr;
+	if (weapon == OverdriveWeapon.Get() && (weapon || OverdriveWeaponOverlay.Leases.IsEmpty())) return;
+
+	OverdriveWeaponOverlay.Restore();
+	OverdriveWeapon = weapon;
+	if (!IsValid(weapon) || !IsValid(CounterWeaponMaterial)) return;
+
+	TArray<UMeshComponent*> parts;
+	weapon->GetComponents(parts);
+	if (OverdriveWeaponOverlay.Start(this, parts, CounterWeaponMaterial, GlowWeightParameter))
+		OverdriveWeaponOverlay.SetWeight(1.f);
+}
+
 void UCReactionFeedbackComponent::RestorePerfectScreen()
 {
 	if (PerfectCamera.IsValid() && PerfectCamera->PostProcessSettings.bOverride_VignetteIntensity
@@ -368,6 +390,8 @@ void UCReactionFeedbackComponent::RestorePerfectScreen()
 
 void UCReactionFeedbackComponent::ClearPerfectDodgePresentation()
 {
+	OverdriveWeaponOverlay.Restore();
+	OverdriveWeapon.Reset();
 	RestoreRushPresentation();
 	RestorePerfectBody();
 	RestoreCounterWeapon();

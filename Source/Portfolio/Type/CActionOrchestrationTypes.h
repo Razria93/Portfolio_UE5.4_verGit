@@ -77,6 +77,7 @@ enum class ECombatActionIntent : uint8
 	Shockwave = 10,
 	ShieldBreaker = 11,
 	CounterAttack = 9,
+	Overdrive = 12,
 
 	Max = 5,
 };

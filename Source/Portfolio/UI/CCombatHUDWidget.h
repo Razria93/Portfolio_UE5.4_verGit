@@ -96,6 +96,9 @@ protected:
 	UPROPERTY(Transient)
 	TObjectPtr<UTexture2D> ArmorBreakIcon;
 
+	UPROPERTY(Transient)
+	TObjectPtr<UTexture2D> OverdriveIcon;
+
 	UPROPERTY(EditDefaultsOnly, Category="Combat HUD|Style")
 	TObjectPtr<UTexture2D> CounterAttackIcon;
 
@@ -115,6 +118,12 @@ private:
 	// Player Widget References
 	UPROPERTY(Transient)
 	TObjectPtr<UCanvasPanel> PlayerPanel;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UCanvasPanel> OverdriveStatus;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UTextBlock> OverdriveLabel;
 
 	UPROPERTY(Transient)
 	TObjectPtr<UCanvasPanel> PlayerHealthGrid;

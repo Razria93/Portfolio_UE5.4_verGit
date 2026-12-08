@@ -3,6 +3,7 @@
 #include "ProjectGlobal.h"
 
 #include "Component/CWeaponComponent.h"
+#include "Character/Player/CPlayer.h"
 #include "Component/CActionComponent.h"
 #include "Component/CActionFeedbackComponent.h"
 #include "Core/Debug/FActionComponentDebug.h"
@@ -460,7 +461,13 @@ bool UCAction::PlayMontage(const FActionData& InData)
 	ActiveMontageAnimInstance_Cached.Reset();
 	ActiveMontageInstanceId = INDEX_NONE;
 
-	const float duration = OwnerCharacter_Injected->PlayAnimMontage(actionData.Montage, actionData.PlayRate);
+	float playRate = actionData.PlayRate;
+	if (actionData.ActionDataKey.ActionType == EActionType::ComboAttack)
+	{
+		if (const ACPlayer* player = Cast<ACPlayer>(OwnerCharacter_Injected))
+			playRate *= player->GetBasicAttackSpeedMultiplier();
+	}
+	const float duration = OwnerCharacter_Injected->PlayAnimMontage(actionData.Montage, playRate);
 
 	if (!IsCurrentExecution(actionGeneration))
 	{
