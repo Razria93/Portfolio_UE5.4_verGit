@@ -14,8 +14,8 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMontageStartDeliveryTest,
 
 bool FMontageStartDeliveryTest::RunTest(const FString& Parameters)
 {
-	USkeletalMesh* Mesh = LoadObject<USkeletalMesh>(nullptr, TEXT("/Game/01_Character/Regacy/Mesh/SK_Mannequin.SK_Mannequin"));
-	UAnimMontage* Source = LoadObject<UAnimMontage>(nullptr, TEXT("/Game/04_Montage/Damaged/Default/M_HitReact.M_HitReact"));
+	USkeletalMesh* Mesh = LoadObject<USkeletalMesh>(nullptr, TEXT("/Game/01_Character/Asset/Mannequin/Legacy/SKM_Mannequin.SKM_Mannequin"));
+	UAnimMontage* Source = LoadObject<UAnimMontage>(nullptr, TEXT("/Game/04_Montage/Quinn/Damage/Hit/AM_Quinn_HitReact.AM_Quinn_HitReact"));
 	if (!TestNotNull(TEXT("Fixture mesh"), Mesh) || !TestNotNull(TEXT("Fixture montage"), Source)) return false;
 	const UWorld::InitializationValues Values = UWorld::InitializationValues().AllowAudioPlayback(false).CreatePhysicsScene(false).CreateNavigation(false).CreateAISystem(false);
 	UWorld* World = UWorld::CreateWorld(EWorldType::Game, false, NAME_None, nullptr, true, ERHIFeatureLevel::Num, &Values);

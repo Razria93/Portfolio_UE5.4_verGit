@@ -114,10 +114,10 @@ namespace RifleReflectionTests
 					if (auto* brain = ai->GetBrainComponent()) brain->StopLogic(TEXT("Isolate rifle reflection"));
 					ai->StopMovement();
 				}
-				if (it->ActorHasTag(TEXT("RifleReviewShooter"))) Shooter = *it;
-				if (it->ActorHasTag(TEXT("WhiteMeleeReview"))) White = *it;
+				if (it->ActorHasTag(TEXT("Ranger"))) Shooter = *it;
+				if (it->ActorHasTag(TEXT("Striker"))) Striker = *it;
 			}
-			if (!Test.TestTrue(TEXT("Both placed review enemies exist"), Shooter.IsValid() && White.IsValid())) return false;
+			if (!Test.TestTrue(TEXT("Both placed review enemies exist"), Shooter.IsValid() && Striker.IsValid())) return false;
 
 			const FVector origin = Shooter->GetActorLocation();
 			ShotStart = origin + FVector(25., 0., 30.);
@@ -126,10 +126,10 @@ namespace RifleReflectionTests
 			InController.SetControlRotation(FRotator(0., 180., 0.));
 			InPlayer.SetActorRotation(FRotator(0., 180., 0.));
 			const FVector whiteOffset = Case == ECase::WhiteInLane ? FVector(345., 0., 0.) : FVector(345., 200., 0.);
-			White->SetActorLocation(origin + whiteOffset, false, nullptr, ETeleportType::TeleportPhysics);
-			WhiteHP = White->GetHealthComp()->GetCurrentHP();
-			WhiteShield = White->GetHealthComp()->GetCurrentShield();
-			WhiteBalance = White->GetBalanceComp()->GetCurrentBalanceCount();
+			Striker->SetActorLocation(origin + whiteOffset, false, nullptr, ETeleportType::TeleportPhysics);
+			WhiteHP = Striker->GetHealthComp()->GetCurrentHP();
+			WhiteShield = Striker->GetHealthComp()->GetCurrentShield();
+			WhiteBalance = Striker->GetBalanceComp()->GetCurrentBalanceCount();
 			PlayerHP = InPlayer.GetHealthComp()->GetCurrentHP();
 			PlayerShield = InPlayer.GetHealthComp()->GetCurrentShield();
 			Beta = InPlayer.GetCurrentBetaEnergy();
@@ -225,7 +225,7 @@ namespace RifleReflectionTests
 			}
 
 			UClass* roundClass = LoadClass<ACRifleRound>(nullptr,
-				TEXT("/Game/06_Weapon/Droids/Military/BP_Military_Round.BP_Military_Round_C"));
+				TEXT("/Game/06_Weapon/Rifle/Projectiles/BP_Ranger_Round.BP_Ranger_Round_C"));
 			if (!Test.TestNotNull(TEXT("Saved rifle round class"), roundClass)) return false;
 			FActorSpawnParameters params;
 			params.Owner = Shooter.Get();
@@ -251,7 +251,7 @@ namespace RifleReflectionTests
 			Test.TestTrue(TEXT("Accepted contact reports Parry"), PlayerDefense == EDamageDefenseOutcome::Parry);
 			Test.TestEqual(TEXT("Balance preserved during flight"), Shooter->GetBalanceComp()->GetCurrentBalanceCount(), ShooterBalance);
 			Test.TestTrue(TEXT("Rifleman is the only eligible target"), Reflected->IsReflectedHitAgainst(Shooter.Get())
-				&& !Reflected->IsReflectedHitAgainst(White.Get()));
+				&& !Reflected->IsReflectedHitAgainst(Striker.Get()));
 			Test.TestTrue(TEXT("Return flies in the opposite direction"), Reflected->GetActorForwardVector().Equals(-IncomingAxis));
 			BetaAfterParry = InPlayer.GetCurrentBetaEnergy();
 			Test.TestTrue(TEXT("Parry grants BE before the return hits"), BetaAfterParry > Beta);
@@ -286,9 +286,9 @@ namespace RifleReflectionTests
 			Test.TestEqual(TEXT("One applied damage result only on original shooter"), ReflectedHits, ExpectsShooterHit() ? 1 : 0);
 			Test.TestEqual(TEXT("Balance changes only on a damaging return"), Shooter->GetBalanceComp()->GetCurrentBalanceCount(),
 				ShooterBalance + (ExpectsShooterHit() ? 1 : 0));
-			Test.TestEqual(TEXT("White HP preserved"), White->GetHealthComp()->GetCurrentHP(), WhiteHP);
-			Test.TestEqual(TEXT("White shield preserved"), White->GetHealthComp()->GetCurrentShield(), WhiteShield);
-			Test.TestEqual(TEXT("White Balance preserved"), White->GetBalanceComp()->GetCurrentBalanceCount(), WhiteBalance);
+			Test.TestEqual(TEXT("Striker HP preserved"), Striker->GetHealthComp()->GetCurrentHP(), WhiteHP);
+			Test.TestEqual(TEXT("Striker shield preserved"), Striker->GetHealthComp()->GetCurrentShield(), WhiteShield);
+			Test.TestEqual(TEXT("Striker Balance preserved"), Striker->GetBalanceComp()->GetCurrentBalanceCount(), WhiteBalance);
 			if (ExpectsReflection())
 			{
 				Test.TestTrue(TEXT("Observed the return while it was in flight"), bMeasuredReflection);
@@ -339,7 +339,7 @@ namespace RifleReflectionTests
 		ECase Case;
 		const TCHAR* Name;
 		TWeakObjectPtr<UWorld> World;
-		TWeakObjectPtr<ACEnemy> Shooter, White;
+		TWeakObjectPtr<ACEnemy> Shooter, Striker;
 		TWeakObjectPtr<ACRifleRound> Incoming, Reflected;
 		TWeakObjectPtr<UCCombatSignalTargetComponent> PlayerReceiver, ShooterReceiver;
 		FDelegateHandle Spawned, Destroyed, PlayerAccepted, ShooterAccepted;

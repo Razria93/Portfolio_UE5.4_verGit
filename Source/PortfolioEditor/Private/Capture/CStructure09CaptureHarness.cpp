@@ -226,7 +226,7 @@ static bool CreateFixture()
 {
     FSession& S = *Session;
     ACPlayer* Player = S.Player.Get();
-    UClass* EnemyClass = LoadClass<ACEnemy>(nullptr, TEXT("/Game/01_Character/02_Enemy/BP_CEnemy.BP_CEnemy_C"));
+    UClass* EnemyClass = LoadClass<ACEnemy>(nullptr, TEXT("/Game/01_Character/02_Enemy/Quinn/BP_Enemy_Quinn.BP_Enemy_Quinn_C"));
     if (!EnemyClass) { S.Log(TEXT("FAIL EnemyClassMissing")); return false; }
     float Distance = S.Mode == TEXT("execution") ? 180.f : 135.f;
     if (S.Mode == TEXT("execution"))

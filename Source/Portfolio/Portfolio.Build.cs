@@ -19,6 +19,7 @@ public class Portfolio : ModuleRules
             "EnhancedInput",
             "AIModule",
             "Niagara",
+            "NiagaraAnimNotifies",
             "UMG",
         });
 

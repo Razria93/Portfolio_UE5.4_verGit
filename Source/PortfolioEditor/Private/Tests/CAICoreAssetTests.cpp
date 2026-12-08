@@ -49,7 +49,7 @@ bool FAICoreAssetContractTest::RunTest(const FString&)
 	TestNotNull(TEXT("Unconditional wait prevents service starvation"), Cast<UBTTask_Wait>(fallback.ChildTask));
 	TestEqual(TEXT("Fallback is not gated by a decorator"), fallback.Decorators.Num(), 0);
 
-	UClass* enemyClass = LoadClass<ACEnemy>(nullptr, TEXT("/Game/01_Character/02_Enemy/BP_CEnemy.BP_CEnemy_C"));
+	UClass* enemyClass = LoadClass<ACEnemy>(nullptr, TEXT("/Game/01_Character/02_Enemy/Quinn/BP_Enemy_Quinn.BP_Enemy_Quinn_C"));
 	if (!TestNotNull(TEXT("Enemy Blueprint loads"), enemyClass)) return false;
 	UCActionComponent* action = enemyClass->GetDefaultObject<ACEnemy>()->FindComponentByClass<UCActionComponent>();
 	if (!TestNotNull(TEXT("Enemy action template"), action)) return false;

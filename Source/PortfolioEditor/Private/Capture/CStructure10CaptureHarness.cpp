@@ -262,7 +262,7 @@ static bool CreateFixture()
 {
     FSession& S = *Session;
     ACPlayer* Player = S.Player.Get();
-    UClass* EnemyClass = LoadClass<ACEnemy>(nullptr, TEXT("/Game/01_Character/02_Enemy/BP_CEnemy.BP_CEnemy_C"));
+    UClass* EnemyClass = LoadClass<ACEnemy>(nullptr, TEXT("/Game/01_Character/02_Enemy/Quinn/BP_Enemy_Quinn.BP_Enemy_Quinn_C"));
     if (!EnemyClass) { S.Log(TEXT("FAIL EnemyClassMissing")); return false; }
     float Distance = S.Mode == TEXT("execution") ? 180.f : 135.f;
     if (S.Mode == TEXT("execution"))
@@ -516,7 +516,7 @@ static void TickPatrol()
         P->SetActorHiddenInGame(false);P->GetCharacterMovement()->StopMovementImmediately();P->GetCharacterMovement()->SetMovementMode(MOVE_Walking);
         P->FindComponentByClass<UCHealthComponent>()->InitializeHealth(5000.f,5000.f,EMaxHPUpdatePolicy::ClampCurrent);
         S.Log(FString::Printf(TEXT("PLAYER_PRESET Offscreen=%s Goal=%s; movement-input entrance only"),*P->GetActorLocation().ToString(),*S.RunGoal.ToString()));
-        UClass* Cls=LoadClass<ACEnemy>(nullptr,TEXT("/Game/01_Character/02_Enemy/BP_CEnemy.BP_CEnemy_C"));
+        UClass* Cls=LoadClass<ACEnemy>(nullptr,TEXT("/Game/01_Character/02_Enemy/Quinn/BP_Enemy_Quinn.BP_Enemy_Quinn_C"));
         FTransform T(FRotator::ZeroRotator,First.Location+FVector(0,0,100));
         ACEnemy* Enemy=World->SpawnActorDeferred<ACEnemy>(Cls,T,nullptr,nullptr,ESpawnActorCollisionHandlingMethod::AdjustIfPossibleButAlwaysSpawn);
         if(!Enemy){Stop();return;} S.Fixture=Enemy;Enemy->SetFlags(RF_Transient);

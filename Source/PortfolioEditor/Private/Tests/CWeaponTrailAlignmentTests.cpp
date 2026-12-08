@@ -16,8 +16,8 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FWeaponTrailSocketAttachmentTest, "Portfolio.We
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 bool FWeaponTrailSocketAttachmentTest::RunTest(const FString& Parameters)
 {
-	auto* asset = LoadObject<UWeaponTrailDataAsset>(nullptr, TEXT("/Game/09_DataAsset/DA_WeaponTrail_SciFiSword"));
-	auto* sword = LoadObject<USkeletalMesh>(nullptr, TEXT("/Game/06_Weapon/Asset/SciFi_Sword/scifi_sword"));
+	auto* asset = LoadObject<UWeaponTrailDataAsset>(nullptr, TEXT("/Game/09_DataAsset/Stellar/WeaponTrail/DA_WeaponTrail_SciFiSword"));
+	auto* sword = LoadObject<USkeletalMesh>(nullptr, TEXT("/Game/06_Weapon/SciFiSword/Meshes/SKM_Scifi_Sword"));
 	if (!TestNotNull(TEXT("Trail data"), asset) || !TestNotNull(TEXT("Sword"), sword)) return false;
 	const auto* definition = asset->FindTrailDefinition(TEXT("CounterRush_Trail"));
 	if (!TestNotNull(TEXT("Counter entry"), definition)) return false;
@@ -68,7 +68,7 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FWeaponTrailFeedbackLifecycleTest, "Portfolio.W
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 bool FWeaponTrailFeedbackLifecycleTest::RunTest(const FString& Parameters)
 {
-	auto* weaponClass = LoadClass<ACWeaponActor>(nullptr, TEXT("/Game/06_Weapon/BP_CWeaponActor_SciFi_Sword.BP_CWeaponActor_SciFi_Sword_C"));
+	auto* weaponClass = LoadClass<ACWeaponActor>(nullptr, TEXT("/Game/06_Weapon/SciFiSword/BP_Weapon_SciFiSword.BP_Weapon_SciFiSword_C"));
 	if (!TestNotNull(TEXT("Actual weapon BP"), weaponClass)) return false;
 	const auto* dataProperty = FindFProperty<FObjectPropertyBase>(weaponClass, TEXT("WeaponTrailDataAsset"));
 	if (!TestNotNull(TEXT("Weapon trail data property"), dataProperty)) return false;

@@ -123,6 +123,7 @@ protected:
 public:
 	// Query
 	FORCEINLINE EWeaponType GetWeaponType() const { return WeaponType; }
+	FORCEINLINE USkeletalMeshComponent* GetWeaponMeshComponent() const { return WeaponMeshComponent; }
 	FORCEINLINE bool IsHitWindowOpened() const { return bHitWindowOpened; }
 	FORCEINLINE int32 GetCurrentHitWindowId() const { return CurrentHitWindowId; }
 
