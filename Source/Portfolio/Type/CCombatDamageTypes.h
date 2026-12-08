@@ -116,6 +116,10 @@ public:
 	UPROPERTY(EditAnywhere)
 	FCombatKnockbackSpec Knockback;
 
+	// Zero applies the knockback to every hit. Positive values select an authored hit window.
+	UPROPERTY(EditAnywhere, Category = "Knockback", meta = (ClampMin = "0"))
+	int32 KnockbackHitIndex = 0;
+
 	UPROPERTY(EditAnywhere, Category = "Defense")
 	bool bCanGuard = true;
 

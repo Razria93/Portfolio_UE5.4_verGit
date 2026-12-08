@@ -654,6 +654,13 @@ void UCActionComponent::HandleActionCollisionWindowBegin(FName InCollisionName, 
 	const uint64 sourceGeneration = InNotify
 		&& CCombatNotifyOwnership::MatchesMontageInstance(*InNotify, activeExecutor->GetActiveMontageInstanceId())
 		? ActiveActionGeneration : 0;
+	if (sourceGeneration != 0 && ActiveActionType == EActionType::Triplet && InHitIndex > 0)
+	{
+		// A branching state can re-enter at its end while hit-stop holds the montage position.
+		if (InHitIndex <= LastTripletCollisionHitIndex) return;
+		LastTripletCollisionHitIndex = InHitIndex;
+	}
+
 	WeaponComp_Injected->OpenCollisionWindow(InCollisionName, sourceGeneration, sourceGeneration != 0 ? InHitIndex : 0);
 }
 
@@ -1129,6 +1136,7 @@ void UCActionComponent::AdvanceActionGeneration()
 		++NextActionGeneration;
 
 	ActiveActionGeneration = NextActionGeneration;
+	LastTripletCollisionHitIndex = 0;
 }
 
 uint64 UCActionComponent::SetActiveActionContext(const FActionExecutionContext& InContext)

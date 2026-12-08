@@ -873,6 +873,11 @@ void UCCombatSignalTargetComponent::ResolveDamageKnockback(const FCombatSignalTa
 	if (!InOutContext.bAccepted || !bCanApplyKnockback) { excluded(TEXT("NotAcceptedHit")); return; }
 	if (InOutContext.ExternalInputPolicy != EExternalCombatInputPolicy::Normal) { excluded(TEXT("ExternalInputPolicy")); return; }
 	if (!InPayload.DamageSpec.Knockback.IsValid()) { excluded(TEXT("InvalidSpec")); return; }
+	if (InPayload.DamageSpec.KnockbackHitIndex > 0 && InPayload.HitIndex != InPayload.DamageSpec.KnockbackHitIndex)
+	{
+		excluded(TEXT("DifferentHitIndex"));
+		return;
+	}
 	if (!IsValid(OwnerCharacter_Injected) || !IsValid(InOutContext.SourceActor)) { excluded(TEXT("ActorUnavailable")); return; }
 
 	const UCharacterMovementComponent* movement = OwnerCharacter_Injected->GetCharacterMovement();

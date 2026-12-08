@@ -328,6 +328,17 @@ bool FCombatKnockbackPipelineTest::RunTest(const FString& Parameters)
 	TestFalse(TEXT("Airborne damage has no knockback context"), accepted.Context.Knockback.IsValid());
 	TestFalse(TEXT("Airborne damage has no movement"), fixture.Movement->IsKnockbackActive());
 	probe->Complete();
+	fixture.CharacterMovement->SetMovementMode(MOVE_Walking);
+	damage.DamageSpec.KnockbackHitIndex = 2;
+	for (const int32 hitIndex : { 2, 1, 2 })
+	{
+		damage.HitIndex = hitIndex;
+		TestEqual(TEXT("Each authored hit still deals damage"), target->RequestCombatDamageTarget(1.f, damage, controller, source), 1.f);
+		TestEqual(TEXT("Only the selected window resolves knockback"), accepted.Context.Knockback.IsValid(), hitIndex == 2);
+		TestEqual(TEXT("Only the selected window moves the target"), fixture.Movement->IsKnockbackActive(), hitIndex == 2);
+		probe->Complete();
+	}
+	damage.DamageSpec.KnockbackHitIndex = 0;
 	target->OnCombatSignalTargetAccepted.Clear();
 	return true;
 }

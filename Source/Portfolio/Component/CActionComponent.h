@@ -95,6 +95,7 @@ private:
 	// Execution Generation
 	uint64 ActiveActionGeneration = 0;
 	uint64 NextActionGeneration = 0;
+	int32 LastTripletCollisionHitIndex = 0;
 
 	// Execution Cleanup
 	TUniqueFunction<void(const TCHAR*)> ActiveExecutionCleanup;
