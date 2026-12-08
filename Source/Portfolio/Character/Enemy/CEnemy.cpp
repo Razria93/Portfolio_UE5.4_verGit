@@ -741,6 +741,10 @@ void ACEnemy::OnActionEvent(ACharacter* InOwnerCharacter, EActionType InActionTy
 		{
 			return;
 		}
+		if (IsCombatActionType(InActionType) && IsValid(ReactionComponent))
+		{
+			ReactionComponent->ResetNormalHitRecovery(TEXT("AttackStarted"));
+		}
 		break;
 	}
 
@@ -899,6 +903,10 @@ void ACEnemy::BeginDeathLifecycle()
 	if (bDeathLifecycleActive || bDeathFinalized) return;
 
 	bDeathLifecycleActive = true;
+	if (IsValid(ReactionComponent))
+	{
+		ReactionComponent->ResetNormalHitRecovery(TEXT("Death"));
+	}
 	bDeathPresentationRequested = false;
 	bDeathFinalizationRequested = false;
 	ApplyDeathPawnCollisionPolicy();

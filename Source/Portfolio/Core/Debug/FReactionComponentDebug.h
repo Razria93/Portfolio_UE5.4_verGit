@@ -28,6 +28,7 @@ public:
 	static void RecordReactionDecisionRejectedForAudit(const AActor* InOwnerActor, const FReactionExecutionResult& InResult, const TCHAR* InEvent, const TCHAR* InReason);
 	static void RecordReactionRuntimeAcceptedForAudit(const AActor* InOwnerActor, const FReactionExecutionContext& InContext, const TCHAR* InEvent);
 	static void RecordReactionRuntimeRejectedForAudit(const AActor* InOwnerActor, const FReactionExecutionContext& InContext, const TCHAR* InEvent, const TCHAR* InReason);
+	static void RecordNormalHitRecoveryForAudit(const AActor* InOwner, const TCHAR* InEvent, uint64 InResultSerial, double InTime, double InDeadline);
 
 public:
 	// Notify Diagnostic Hook

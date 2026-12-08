@@ -332,6 +332,135 @@ bool FCombatKnockbackPipelineTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBossNormalHitRecoveryTest, "Portfolio.Combat.Boss.NormalHitRecovery",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FBossNormalHitRecoveryTest::RunTest(const FString&)
+{
+	using namespace CombatKnockbackTest;
+	FFixture f(true);
+	GEngine->CreateNewWorldContext(EWorldType::Game).SetCurrentWorld(f.World);
+	ON_SCOPE_EXIT { GEngine->DestroyWorldContext(f.World); };
+	f.AddBox(FVector(0, 0, -20), FVector(2000, 2000, 20));
+	f.Player->SetActorLocation(FVector(0, 0, 100));
+	auto* controller = f.World->SpawnActor<APlayerController>();
+	controller->Possess(f.Player);
+	f.World->InitializeActorsForPlay(FURL());
+	f.World->GetWorldSettings()->NotifyBeginPlay();
+
+	auto* target = f.Player->FindComponentByClass<UCCombatSignalTargetComponent>();
+	auto* orchestrator = f.Player->FindComponentByClass<UCReactionOrchestratorComponent>();
+	f.References.ReactionOrchestratorComponent = orchestrator;
+	f.References.HitFeedbackComponent = f.Player->FindComponentByClass<UCHitFeedbackComponent>();
+	f.References.DefenseComponent = f.Player->FindComponentByClass<UCDefenseComponent>();
+	f.Movement->InitializeReferences(f.References);
+	f.Reaction->InitializeReferences(f.References);
+	f.References.ObservableOverlayComponent->InitializeReferences(f.References);
+	orchestrator->InitializeReferences(f.References);
+	target->InitializeReferences(f.References);
+
+	auto* health = f.Player->GetHealthComp();
+	Field<float>(health, TEXT("InitMaxShield")) = 20.f;
+	health->InitializeHealth(100.f, 100.f, EMaxHPUpdatePolicy::ClampCurrent);
+
+	auto* probe = NewObject<UCCombatKnockbackProbe>(f.Reaction);
+	probe->InitializeReferences(f.References);
+	FReactionData hit = f.MakeResult(probe).ResolvedContext.ReactionData;
+	hit.ReactionDataKey.MatchMode = EReactionDataMatchMode::DamageSpec;
+	hit.ReactionDataKey.DamageSpecKey.WeaponType = EWeaponType::Sword;
+	hit.ReactionDataKey.DamageSpecKey.ActionType = EActionType::ComboAttack;
+	hit.ReactionDataKey.DamageSpecKey.ActionIndex = 0;
+	FExecutionInterventionParticipantFilter filter;
+	filter.Domain = EExecutionDomain::Reaction;
+	filter.ReactionType = EReactionType::Hit;
+	hit.WantInterventionRules.AddDefaulted_GetRef().ParticipantFilters.Add(filter);
+	hit.AllowInterventionRules.AddDefaulted_GetRef().ParticipantFilters.Add(filter);
+
+	auto& data = Field<TMap<FReactionDataKey, FReactionData>>(f.Reaction, TEXT("ReactionDataMap"));
+	data.Add(hit.ReactionDataKey, hit);
+	FReactionData counter = hit;
+	counter.ReactionDataKey.DamageSpecKey.ActionType = EActionType::CounterAttack;
+	data.Add(counter.ReactionDataKey, counter);
+	FReactionData stagger = hit;
+	stagger.ReactionDataKey.MatchMode = EReactionDataMatchMode::Global;
+	stagger.ReactionDataKey.ReactionType = EReactionType::Stagger;
+	data.Add(stagger.ReactionDataKey, stagger);
+	Field<TMap<UClass*, UCReaction*>>(f.Reaction, TEXT("ReactionExecutorMap")).Add(probe->GetClass(), probe);
+
+	auto* source = f.World->SpawnActor<ACharacter>();
+	source->SetActorLocation(FVector(-200, 0, 100));
+	EReactionRequestResultType resultType = EReactionRequestResultType::None;
+	const FDelegateHandle reactionResolved = target->OnCombatSignalTargetReactionResolved.AddLambda(
+		[&](const FCombatSignalTargetPacket&, const FReactionRequestResult& InResult) { resultType = InResult.ResultType; });
+	ON_SCOPE_EXIT { target->OnCombatSignalTargetReactionResolved.Remove(reactionResolved); };
+	const auto deliver = [&](float InAmount, EActionType InSourceAction = EActionType::ComboAttack)
+	{
+		FDefaultDamageEvent damage;
+		damage.SourceActor = source;
+		damage.TargetActor = f.Player;
+		damage.DamageSpecKey = hit.ReactionDataKey.DamageSpecKey;
+		damage.DamageSpecKey.ActionType = InSourceAction;
+		damage.DamageSpec.BaseDamage = InAmount;
+		damage.DamageRequestAmount.RequestDamage = InAmount;
+		damage.DamageSpec.Knockback = Context().Spec;
+		target->RequestCombatDamageTarget(InAmount, damage, controller, source);
+	};
+	const auto advance = [&](int32 InFrames)
+	{
+		for (int32 frame = 0; frame < InFrames; ++frame)
+		{
+			++GFrameCounter;
+			f.World->Tick(LEVELTICK_All, .02f);
+		}
+	};
+
+	advance(12);
+	auto& limit = Field<float>(f.Reaction, TEXT("NormalHitRecoveryLimit"));
+	deliver(1.f);
+	TestEqual(TEXT("Unconfigured target starts Hit"), resultType, EReactionRequestResultType::Started);
+	advance(85);
+	TestTrue(TEXT("Unconfigured target still owns its Hit"), f.Reaction->IsActive());
+	probe->Complete();
+
+	limit = 1.60f;
+	deliver(1.f);
+	TestEqual(TEXT("First ordinary Hit starts"), resultType, EReactionRequestResultType::Started);
+	const double firstDeadline = f.World->GetTimeSeconds() + limit;
+	advance(12);
+	probe->Complete();
+	advance(64);
+	TestTrue(TEXT("Replacement is delivered before the deadline"), f.World->GetTimeSeconds() < firstDeadline);
+	deliver(1.f);
+	TestEqual(TEXT("Hit can start near the boundary"), resultType, EReactionRequestResultType::Started);
+	const uint64 previousGeneration = f.Reaction->GetActiveReactionGeneration();
+	// The probe skips montage setup, including the active data normally cached by Start.
+	Field<FReactionData>(probe, TEXT("ActiveData_Cached")) = hit;
+	deliver(1.f);
+	TestEqual(TEXT("New Hit can replace the active Hit before the deadline"), resultType, EReactionRequestResultType::Intervened);
+	TestTrue(TEXT("Replacement owns a new generation"), f.Reaction->GetActiveReactionGeneration() != previousGeneration);
+	advance(6);
+	TestTrue(TEXT("World clock crossed the first deadline"), f.World->GetTimeSeconds() >= firstDeadline);
+	TestFalse(TEXT("Deadline closes the replacement execution"), f.Reaction->IsActive());
+	TestFalse(TEXT("Deadline cleans owned knockback"), f.Movement->IsKnockbackActive());
+
+	const float shieldBefore = health->GetCurrentShield();
+	deliver(1.f);
+	TestEqual(TEXT("Ordinary Hit is ignored after the deadline"), resultType, EReactionRequestResultType::Ignored);
+	TestEqual(TEXT("Ignored Hit still commits shield damage"), health->GetCurrentShield(), shieldBefore - 1.f);
+	deliver(1.f, EActionType::CounterAttack);
+	TestEqual(TEXT("Existing CounterAttack exception still starts Hit"), resultType, EReactionRequestResultType::Started);
+	probe->Complete();
+	const float hpBefore = health->GetCurrentHP();
+	deliver(20.f);
+	TestEqual(TEXT("Shield depletion still starts Stagger"), f.Reaction->GetActiveReactionType(), EReactionType::Stagger);
+	TestTrue(TEXT("Shield overflow still commits HP damage"), health->GetCurrentHP() < hpBefore);
+	probe->Complete();
+	f.Reaction->ResetNormalHitRecovery(TEXT("AttackStarted"));
+	deliver(1.f);
+	TestEqual(TEXT("Confirmed attack reset reopens Hit"), resultType, EReactionRequestResultType::Started);
+	probe->Complete();
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCombatKnockbackLaunchTest, "Portfolio.Combat.Knockback.ExternalLaunch",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 bool FCombatKnockbackLaunchTest::RunTest(const FString& Parameters)

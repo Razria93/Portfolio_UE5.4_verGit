@@ -24,6 +24,17 @@
 #include "GameFramework/Character.h"
 #include "Animation/AnimMontage.h"
 
+#include "Engine/World.h"
+#include "TimerManager.h"
+
+namespace
+{
+	bool IsNormalHit(const FReactionDataKey& InKey)
+	{
+		return InKey.ReactionType == EReactionType::Hit && InKey.DamageSpecKey.ActionType != EActionType::CounterAttack;
+	}
+}
+
 // Construction
 
 UCReactionComponent::UCReactionComponent()
@@ -34,6 +45,7 @@ UCReactionComponent::UCReactionComponent()
 
 void UCReactionComponent::InitializeReferences(const FCharacterComponentReferences& InReferences)
 {
+	ResetNormalHitRecovery(TEXT("ReferenceReset"));
 	RunActiveExecutionCleanup(TEXT("ReferenceReset"), false);
 	DefenseComp_Injected = InReferences.DefenseComponent;
 	StopReactionKnockback(ActiveReactionGeneration);
@@ -60,6 +72,7 @@ void UCReactionComponent::BeginPlay()
 
 void UCReactionComponent::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
+	ResetNormalHitRecovery(TEXT("EndPlay"));
 	RunActiveExecutionCleanup(TEXT("ReferenceReset"), false);
 	UninitializeReactionRuntime();
 
@@ -280,6 +293,33 @@ bool UCReactionComponent::CancelActiveReactionForSystem()
 
 	activeExecutor->Stop(EReactionStopReason::Interrupted);
 	return !IsActive();
+}
+
+// Normal Hit Recovery
+
+bool UCReactionComponent::ShouldSuppressNormalHit(const FReactionDataKey& InKey, uint64 InResultSerial) const
+{
+	if (NormalHitRecoveryDeadline <= 0. || !IsNormalHit(InKey)) return false;
+
+	const UWorld* world = GetWorld();
+	if (!IsValid(world) || world->GetTimeSeconds() < NormalHitRecoveryDeadline) return false;
+
+	FReactionComponentDebug::RecordNormalHitRecoveryForAudit(GetOwner(), TEXT("Suppressed"),
+		InResultSerial, world->GetTimeSeconds(), NormalHitRecoveryDeadline);
+	return true;
+}
+
+void UCReactionComponent::ResetNormalHitRecovery(const TCHAR* InReason)
+{
+	if (NormalHitRecoveryDeadline <= 0.) return;
+
+	if (UWorld* world = GetWorld())
+	{
+		world->GetTimerManager().ClearTimer(NormalHitRecoveryTimer);
+		FReactionComponentDebug::RecordNormalHitRecoveryForAudit(GetOwner(), InReason, 0,
+			world->GetTimeSeconds(), NormalHitRecoveryDeadline);
+	}
+	NormalHitRecoveryDeadline = 0.;
 }
 
 // Execution Result Hooks
@@ -891,6 +931,7 @@ bool UCReactionComponent::StartReaction(const FReactionExecutionContext& InConte
 		return false;
 	}
 
+	StartNormalHitRecovery(incomingContext);
 	BroadcastReactionExecutionLifecycleEvent(EReactionExecutionLifecycleEventType::Started, EReactionFinishReason::None, incomingContext);
 	if (!IsCurrentReactionExecution(incomingExecutor, reactionGeneration)) return false;
 
@@ -959,6 +1000,48 @@ bool UCReactionComponent::EndActiveReaction(EReactionFinishReason InFinishReason
 	FReactionComponentDebug::RecordReactionRuntimeAcceptedForAudit(OwnerCharacter_Injected, activeContext, TEXT("End"));
 
 	return !IsActive();
+}
+
+// Normal Hit Recovery
+
+void UCReactionComponent::StartNormalHitRecovery(const FReactionExecutionContext& InContext)
+{
+	if (InContext.bResourceSkillHit || NormalHitRecoveryDeadline > 0. || !FMath::IsFinite(NormalHitRecoveryLimit)
+		|| NormalHitRecoveryLimit <= 0.f || !IsNormalHit(InContext.ReactionDataKey)) return;
+
+	UWorld* world = GetWorld();
+	if (!IsValid(world)) return;
+
+	const double now = world->GetTimeSeconds();
+	NormalHitRecoveryDeadline = now + NormalHitRecoveryLimit;
+	world->GetTimerManager().SetTimer(NormalHitRecoveryTimer, this,
+		&UCReactionComponent::HandleNormalHitRecoveryExpired, NormalHitRecoveryLimit, false);
+	FReactionComponentDebug::RecordNormalHitRecoveryForAudit(GetOwner(), TEXT("Started"),
+		InContext.CombatSignalResultSerial, now, NormalHitRecoveryDeadline);
+}
+
+void UCReactionComponent::HandleNormalHitRecoveryExpired()
+{
+	UWorld* world = GetWorld();
+	if (!IsValid(world) || NormalHitRecoveryDeadline <= 0.) return;
+
+	const double now = world->GetTimeSeconds();
+	const double remaining = NormalHitRecoveryDeadline - now;
+	if (remaining > 0.)
+	{
+		world->GetTimerManager().SetTimer(NormalHitRecoveryTimer, this,
+			&UCReactionComponent::HandleNormalHitRecoveryExpired, static_cast<float>(remaining), false);
+		return;
+	}
+
+	const bool bEndHit = IsActive() && !ActiveReactionContext.bResourceSkillHit
+		&& IsNormalHit(ActiveReactionContext.ReactionDataKey);
+	FReactionComponentDebug::RecordNormalHitRecoveryForAudit(GetOwner(), bEndHit ? TEXT("ExpiringHit") : TEXT("Expired"),
+		bEndHit ? ActiveReactionContext.CombatSignalResultSerial : 0, now, NormalHitRecoveryDeadline);
+	if (bEndHit)
+	{
+		CancelActiveReactionForSystem();
+	}
 }
 
 // Active Context

@@ -35,6 +35,13 @@ private:
 	UPROPERTY(EditAnywhere, Category = "Reaction|Data")
 	TArray<FReactionData> ReactionDatas;
 
+	UPROPERTY(EditAnywhere, Category = "Reaction|Hit", meta = (ClampMin = "0", Units = "s"))
+	float NormalHitRecoveryLimit = 0.f;
+
+	// Normal Hit Recovery
+	double NormalHitRecoveryDeadline = 0.;
+	FTimerHandle NormalHitRecoveryTimer;
+
 private:
 	// Runtime Map
 	UPROPERTY(Transient)
@@ -131,6 +138,10 @@ public:
 	bool RequestInterruptActiveReaction(const FExecutionInterventionDirective& InDirective);
 	bool CancelActiveReactionForSystem();
 
+	// Normal Hit Recovery
+	bool ShouldSuppressNormalHit(const FReactionDataKey& InKey, uint64 InResultSerial) const;
+	void ResetNormalHitRecovery(const TCHAR* InReason);
+
 public:
 	// Execution Result Hooks
 	void HandleApplyReactionFinished(const UCReaction* InReaction, uint64 InGeneration, EReactionFinishReason InFinishReason);
@@ -205,6 +216,10 @@ private:
 	bool StartReaction(const FReactionExecutionContext& InContext);
 	bool InterruptActiveReaction(const FExecutionInterventionDirective& InDirective);
 	bool EndActiveReaction(EReactionFinishReason InFinishReason);
+
+	// Normal Hit Recovery
+	void StartNormalHitRecovery(const FReactionExecutionContext& InContext);
+	void HandleNormalHitRecoveryExpired();
 
 private:
 	// Active Context

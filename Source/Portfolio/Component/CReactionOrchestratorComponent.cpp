@@ -86,6 +86,9 @@ FReactionRequestResult UCReactionOrchestratorComponent::RequestDamageReaction(co
 	if (TryHandleResourceHit(InIncomingRequest.CombatSignalTargetPacket, candidate, resourceResult))
 		return resourceResult;
 
+	if (ReactionComp_Injected->ShouldSuppressNormalHit(candidate.ReactionDataKey, candidate.CombatSignalResultSerial))
+		return BuildReactionRequestResult(EReactionRequestResultType::Ignored);
+
 	return ProcessReactionCandidate(candidate);
 }
 
