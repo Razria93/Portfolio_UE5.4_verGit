@@ -45,6 +45,15 @@ private:
 	UPROPERTY(EditAnywhere, Category = "Health|Shield", meta = (ClampMin = "0.0"))
 	float ShieldRecoveryPerSecond = 0.f;
 
+	UPROPERTY(EditAnywhere, Category = "Health|Boss Break")
+	bool bUseBossBreakRules = false;
+
+	UPROPERTY(EditAnywhere, Category = "Health|Boss Break", meta = (EditCondition = "bUseBossBreakRules", ClampMin = "1.0"))
+	float ArmorBreakDamageMultiplier = 1.30f;
+
+	UPROPERTY(EditAnywhere, Category = "Health|Boss Break", meta = (EditCondition = "bUseBossBreakRules", Units = "s", ClampMin = "0.0"))
+	float ArmorBreakDuration = 18.f;
+
 private:
 	UPROPERTY(Transient)
 	float MaxHP = 0.f;
@@ -62,6 +71,8 @@ private:
 	float CurrentShield = 0.f;
 
 	double LastShieldRecoveryTime = 0.;
+	double ArmorBreakEndTime = 0.;
+	bool bArmorBreakAwaitingRelease = false;
 
 private:
 	UPROPERTY(Transient)
@@ -98,6 +109,9 @@ public:
 	FHealthDamageCommit CommitSeparatedCombatDamage(float InHPDamage, float InShieldDamage);
 	float TakeHeal(float InTakeHealAmount);
 
+	void ApplyExecutionArmorBreak();
+	void StartArmorBreakCountdown();
+
 public:
 	bool IsAlive() const;
 	bool IsDead() const;
@@ -112,6 +126,9 @@ public:
 	float GetCurrentShield() const { return CurrentShield; }
 	bool UsesSegmentedShield() const { return ShieldSegmentCount > 0; }
 	float GetShieldHPDamageMultiplier() const;
+	bool UsesBossBreakRules() const { return bUseBossBreakRules; }
+	float GetArmorBreakSecondsRemaining() const;
+	float GetIncomingHPDamageMultiplier() const;
 	EDeadState GetDeadState() const { return DeadState; }
 
 private:

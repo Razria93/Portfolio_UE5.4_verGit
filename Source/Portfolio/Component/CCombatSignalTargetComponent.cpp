@@ -413,6 +413,7 @@ bool UCCombatSignalTargetComponent::ProcessExecutionOutcomeTarget(const FExecuti
 	const float committedDamage = HealthComp_Injected->TakeDamage(appliedDamage);
 	if (committedDamage > KINDA_SMALL_NUMBER)
 	{
+		if (!bIsLethal) HealthComp_Injected->ApplyExecutionArmorBreak();
 		FExecutionCollaborationDebug::RecordOutcomeDamageApplied(ExecutionCollaborationComp_Injected, committedDamage, bIsLethal);
 	}
 	return committedDamage > KINDA_SMALL_NUMBER && (!bIsLethal || HealthComp_Injected->IsDead());
@@ -661,12 +662,18 @@ bool UCCombatSignalTargetComponent::CanReceiveCombatSignal(FCombatSignalTargetCo
 	return true;
 }
 
+bool UCCombatSignalTargetComponent::UsesShieldForPolicy(EExternalCombatInputPolicy InPolicy) const
+{
+	return InPolicy == EExternalCombatInputPolicy::Normal
+		|| (InPolicy == EExternalCombatInputPolicy::DamageOnly && HealthComp_Injected->UsesBossBreakRules());
+}
+
 void UCCombatSignalTargetComponent::ComputeTargetDamage(FCombatSignalTargetContext& InOutCombatSignalTargetContext) const
 {
 	auto& context = InOutCombatSignalTargetContext;
 	context.MitigatedDamage = ComputeMitigatedDamage(context);
 	const bool bSegmentedShield = IsValid(HealthComp_Injected) && HealthComp_Injected->UsesSegmentedShield()
-		&& context.ExternalInputPolicy == EExternalCombatInputPolicy::Normal;
+		&& UsesShieldForPolicy(context.ExternalInputPolicy);
 	if (context.bShouldCommitDamage && bSegmentedShield)
 	{
 		const float shieldDamage = context.DamageSpec.ShieldDamage;
@@ -689,6 +696,7 @@ void UCCombatSignalTargetComponent::ComputeTargetDamage(FCombatSignalTargetConte
 
 	context.FinalTakenDamage = ComputeFinalTakenDamage(context);
 	if (bSegmentedShield) context.FinalTakenDamage *= HealthComp_Injected->GetShieldHPDamageMultiplier();
+	if (IsValid(HealthComp_Injected)) context.FinalTakenDamage *= HealthComp_Injected->GetIncomingHPDamageMultiplier();
 }
 
 float UCCombatSignalTargetComponent::ComputeMitigatedDamage(FCombatSignalTargetContext& InOutCombatSignalTargetContext) const
@@ -931,7 +939,7 @@ void UCCombatSignalTargetComponent::CommitCombatSignalTarget(FCombatSignalTarget
 	}
 
 	const float damage = InOutCombatSignalTargetContext.bShouldCommitDamage ? InOutCombatSignalTargetContext.FinalTakenDamage : 0.f;
-	const bool bUseShield = InOutCombatSignalTargetContext.ExternalInputPolicy == EExternalCombatInputPolicy::Normal;
+	const bool bUseShield = UsesShieldForPolicy(InOutCombatSignalTargetContext.ExternalInputPolicy);
 	const FHealthDamageCommit commit = bUseShield && HealthComp_Injected->UsesSegmentedShield()
 		? HealthComp_Injected->CommitSeparatedCombatDamage(damage, InOutCombatSignalTargetContext.FinalShieldDamage)
 		: HealthComp_Injected->CommitCombatDamage(damage, bUseShield);

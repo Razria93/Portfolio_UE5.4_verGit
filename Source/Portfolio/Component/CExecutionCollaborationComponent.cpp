@@ -1256,6 +1256,9 @@ uint32 UCExecutionCollaborationComponent::AllocateSessionSerial()
 
 void UCExecutionCollaborationComponent::ResetActiveExecutionSession()
 {
+	if (!bIsSourceRole && CollaborationState == EExecutionCollaborationState::Committed && IsValid(HealthComp_Injected))
+		HealthComp_Injected->StartArmorBreakCountdown();
+
 	RestoreExecutionParticipantMovementIgnore();
 	ActiveContext = FExecutionCollaborationContext();
 	CollaborationState = EExecutionCollaborationState::None;

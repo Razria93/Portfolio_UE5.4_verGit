@@ -79,6 +79,8 @@ void UCHealthComponent::InitializeHealth(float InInitMaxHP, float InInitCurrentH
 	MaxShield = FMath::IsFinite(InitMaxShield) ? FMath::Max(0.f, InitMaxShield) : 0.f;
 	CurrentShield = MaxShield;
 	LastShieldRecoveryTime = 0.;
+	ArmorBreakEndTime = 0.;
+	bArmorBreakAwaitingRelease = false;
 	SetComponentTickEnabled(false);
 
 	if (InInitMaxHP <= 0.f)
@@ -202,6 +204,25 @@ float UCHealthComponent::TakeHeal(float InTakeHealAmount)
 	return takenHeal;
 }
 
+void UCHealthComponent::ApplyExecutionArmorBreak()
+{
+	if (!bUseBossBreakRules || !IsAlive() || ArmorBreakDuration <= 0.f) return;
+
+	ArmorBreakEndTime = 0.;
+	bArmorBreakAwaitingRelease = true;
+	OnHealthValuesChanged.Broadcast();
+}
+
+void UCHealthComponent::StartArmorBreakCountdown()
+{
+	if (!bArmorBreakAwaitingRelease) return;
+
+	bArmorBreakAwaitingRelease = false;
+	const UWorld* world = GetWorld();
+	if (IsValid(world) && IsAlive())
+		ArmorBreakEndTime = world->GetTimeSeconds() + ArmorBreakDuration;
+}
+
 // Query
 
 bool UCHealthComponent::IsAlive() const
@@ -226,6 +247,20 @@ float UCHealthComponent::GetShieldHPDamageMultiplier() const
 
 	const int32 segments = FMath::Clamp(FMath::CeilToInt(CurrentShield / MaxShield * ShieldSegmentCount), 1, ShieldSegmentCount);
 	return 1.f - FMath::Clamp(segments * HPDamageReductionPerShieldSegment, 0.f, 1.f);
+}
+
+float UCHealthComponent::GetArmorBreakSecondsRemaining() const
+{
+	if (!bUseBossBreakRules || !IsAlive()) return 0.f;
+	if (bArmorBreakAwaitingRelease) return ArmorBreakDuration;
+
+	const UWorld* world = GetWorld();
+	return IsValid(world) ? static_cast<float>(FMath::Max(0., ArmorBreakEndTime - world->GetTimeSeconds())) : 0.f;
+}
+
+float UCHealthComponent::GetIncomingHPDamageMultiplier() const
+{
+	return GetArmorBreakSecondsRemaining() > 0.f ? ArmorBreakDamageMultiplier : 1.f;
 }
 
 FHealthDamageCommit UCHealthComponent::CommitDamage(float InHPDamage, float InShieldDamage, bool bInApplyShieldBreakBonus)
@@ -269,7 +304,7 @@ FHealthDamageCommit UCHealthComponent::CommitDamage(float InHPDamage, float InSh
 void UCHealthComponent::ScheduleShieldRecovery()
 {
 	const UWorld* world = GetWorld();
-	if (!IsValid(world) || !UsesSegmentedShield() || CurrentHP <= 0.f || CurrentShield >= MaxShield
+	if (!IsValid(world) || bUseBossBreakRules || !UsesSegmentedShield() || CurrentHP <= 0.f || CurrentShield >= MaxShield
 		|| !FMath::IsFinite(ShieldRecoveryDelay) || !FMath::IsFinite(ShieldRecoveryPerSecond)
 		|| ShieldRecoveryPerSecond <= 0.f) return;
 
@@ -293,7 +328,12 @@ void UCHealthComponent::ChangeDeadState(EDeadState InNewDeadState)
 
 	const EDeadState prevDeadState = DeadState;
 	DeadState = InNewDeadState;
-	if (DeadState == EDeadState::Dead) SetComponentTickEnabled(false);
+	if (DeadState == EDeadState::Dead)
+	{
+		bArmorBreakAwaitingRelease = false;
+		ArmorBreakEndTime = 0.;
+		SetComponentTickEnabled(false);
+	}
 
 	if (OnDeadStateChanged.IsBound())
 	{

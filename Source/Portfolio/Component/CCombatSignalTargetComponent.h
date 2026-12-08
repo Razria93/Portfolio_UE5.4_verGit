@@ -133,6 +133,7 @@ private:
 	// Combat Damage Pipeline - Evaluate
 	bool ValidateContext(FCombatSignalTargetContext& InOutCombatSignalTargetContext);
 	bool CanReceiveCombatSignal(FCombatSignalTargetContext& InOutCombatSignalTargetContext) const;
+	bool UsesShieldForPolicy(EExternalCombatInputPolicy InPolicy) const;
 	void ComputeTargetDamage(FCombatSignalTargetContext& InOutCombatSignalTargetContext) const;
 	float ComputeMitigatedDamage(FCombatSignalTargetContext& InOutCombatSignalTargetContext) const;
 	float ComputeFinalTakenDamage(FCombatSignalTargetContext& InOutCombatSignalTargetContext) const;
