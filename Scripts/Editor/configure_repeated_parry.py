@@ -20,12 +20,10 @@ def add_filter(row, field, rule_type, participant):
     return True
 
 
-pawn_path = os.environ.get("STELLAR_PARRY_PAWN", "/Game/01_Character/01_Player/BP_CPlayer_Stellar")
+stellar_pawn = "/Game/01_Character/01_Player/Stellar/BP_Player_Stellar"
+pawn_path = os.environ.get("STELLAR_PARRY_PAWN", stellar_pawn)
 verify_only = os.environ.get("STELLAR_PARRY_VERIFY", "0") == "1"
-assert pawn_path in (
-    "/Game/01_Character/01_Player/BP_CPlayer_Stellar",
-    "/Game/01_Character/01_Player/Stellar/BP_CPlayer_Stellar",
-), pawn_path
+assert pawn_path == stellar_pawn, pawn_path
 blueprint = u.EditorAssetLibrary.load_asset(pawn_path)
 assert blueprint and blueprint.get_path_name().split(".")[0] == pawn_path
 pawn = u.get_default_object(blueprint.generated_class())
