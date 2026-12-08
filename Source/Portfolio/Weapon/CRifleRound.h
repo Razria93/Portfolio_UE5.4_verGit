@@ -19,7 +19,7 @@ public:
 	ACRifleRound();
 
 	void LaunchRound(const FShockwaveLaunchSettings& InSettings, const FVector& InDirection, AActor* InWeapon,
-		const FActionDataKey& InActionDataKey, uint64 InSourceGeneration);
+		const FActionDataKey& InActionDataKey, uint64 InSourceGeneration, bool bInBurstRound = false);
 	void ReceiveCombatResultPacket(const FCombatResultPacket& InCombatResultPacket) override;
 
 	bool CanReflectOnParry() const { return bReflectableShot; }

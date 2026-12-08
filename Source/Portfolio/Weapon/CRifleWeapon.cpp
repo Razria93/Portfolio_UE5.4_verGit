@@ -62,7 +62,7 @@ void ACRifleWeapon::GetWeaponBodyMeshes(TArray<UMeshComponent*>& OutMeshes) cons
 void ACRifleWeapon::BeginAim(uint64 InGeneration)
 {
 	ACharacter* shooter = Cast<ACharacter>(GetOwner());
-	if (!IsValid(shooter) || !InGeneration || !RifleMesh->DoesSocketExist(MuzzleSocket)) return;
+	if (!IsValid(shooter) || !InGeneration || LastAimGeneration == InGeneration || !RifleMesh->DoesSocketExist(MuzzleSocket)) return;
 	auto* health = shooter->FindComponentByClass<UCHealthComponent>();
 	if (health && health->IsDead()) return;
 	auto* targets = shooter->FindComponentByClass<UCCombatTargetComponent>();
@@ -71,6 +71,8 @@ void ACRifleWeapon::BeginAim(uint64 InGeneration)
 	EndAim();
 	AimTarget = target;
 	AimGeneration = InGeneration;
+	LastAimGeneration = InGeneration;
+	NextRoundNumber = 1;
 	shooter->GetCharacterMovement()->StopMovementImmediately();
 	SetActorTickEnabled(true);
 	UpdateAim();
@@ -86,16 +88,18 @@ void ACRifleWeapon::LockAim(uint64 InGeneration)
 	if (LockCue) UGameplayStatics::PlaySoundAtLocation(this, LockCue, RifleMesh->GetSocketLocation(MuzzleSocket));
 }
 
-void ACRifleWeapon::ReleaseRound(const FActionDataKey& InKey, uint64 InGeneration)
+void ACRifleWeapon::ReleaseRound(const FActionDataKey& InKey, uint64 InGeneration, int32 InRoundNumber, bool bInFinalRound)
 {
 	ACharacter* shooter = Cast<ACharacter>(GetOwner());
-	if (!IsValid(shooter) || !RoundClass || !bLocked || AimGeneration != InGeneration || ReleasedGeneration == InGeneration) return;
+	if (!IsValid(shooter) || !RoundClass || !bLocked || AimGeneration != InGeneration
+		|| ReleasedGeneration == InGeneration || NextRoundNumber != InRoundNumber) return;
 	UpdateAim();
 	if (!AimGeneration) return;
 	const FTransform socket = RifleMesh->GetSocketTransform(MuzzleSocket);
 	const FVector muzzle = socket.GetLocation();
 	const FVector direction = socket.GetRotation().GetForwardVector();
-	ReleasedGeneration = InGeneration;
+	++NextRoundNumber;
+	if (bInFinalRound) ReleasedGeneration = InGeneration;
 	FShockwaveLaunchSettings flight;
 	flight.Speed = RoundSpeed;
 	flight.Range = RoundRange;
@@ -105,7 +109,7 @@ void ACRifleWeapon::ReleaseRound(const FActionDataKey& InKey, uint64 InGeneratio
 	FVector start = shooter->GetActorLocation();
 	start.Z = muzzle.Z;
 	FHitResult obstruction;
-	EndAim();
+	if (bInFinalRound) EndAim();
 	if (ACShockwaveProjectile::FindLaunchObstruction(shooter, this, start, muzzle,
 		rotation.Quaternion(), flight.CollisionHalfExtent, obstruction)) return;
 
@@ -116,7 +120,7 @@ void ACRifleWeapon::ReleaseRound(const FActionDataKey& InKey, uint64 InGeneratio
 	ACRifleRound* round = GetWorld()->SpawnActor<ACRifleRound>(RoundClass, muzzle, rotation, params);
 	if (!IsValid(round)) return;
 
-	round->LaunchRound(flight, direction, this, InKey, InGeneration);
+	round->LaunchRound(flight, direction, this, InKey, InGeneration, !bInFinalRound || InRoundNumber > 1);
 	GlintEndTime = GetWorld()->GetTimeSeconds() + MuzzleGlintSeconds;
 	SetActorTickEnabled(true);
 	MuzzleGlint->SetHiddenInGame(false);
@@ -143,11 +147,13 @@ void ACRifleWeapon::BeginPlay()
 void ACRifleWeapon::Tick(float InDeltaSeconds)
 {
 	Super::Tick(InDeltaSeconds);
-	if (GlintEndTime >= 0.)
+	if (GlintEndTime >= 0. && GetWorld()->GetTimeSeconds() >= GlintEndTime)
 	{
-		if (GetWorld()->GetTimeSeconds() >= GlintEndTime) EndAim();
-		return;
+		GlintEndTime = -1.;
+		MuzzleGlint->SetHiddenInGame(true);
+		if (!AimGeneration) SetActorTickEnabled(false);
 	}
+	if (!AimGeneration) return;
 	auto* actions = IsValid(GetOwner()) ? GetOwner()->FindComponentByClass<UCActionComponent>() : nullptr;
 	if (!actions || !AimGeneration || actions->GetActiveActionGeneration() != AimGeneration)
 	{
@@ -192,7 +198,10 @@ void ACRifleWeapon::ReceiveWeaponDissolveFinished_Implementation()
 
 void ACRifleWeapon::UpdateAim()
 {
-	if (!AimTarget.IsValid() || AimTarget->IsActorBeingDestroyed())
+	const UCCombatTargetComponent* targeting = IsValid(GetOwner()) ? GetOwner()->FindComponentByClass<UCCombatTargetComponent>() : nullptr;
+	const UCHealthComponent* targetHealth = AimTarget.IsValid() ? AimTarget->FindComponentByClass<UCHealthComponent>() : nullptr;
+	if (!AimTarget.IsValid() || AimTarget->IsActorBeingDestroyed() || (targetHealth && !targetHealth->IsAlive())
+		|| !targeting || targeting->GetCombatTargetSnapshot().TargetActor != AimTarget.Get())
 	{
 		EndAim();
 		return;

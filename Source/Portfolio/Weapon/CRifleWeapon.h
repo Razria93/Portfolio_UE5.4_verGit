@@ -25,7 +25,7 @@ public:
 	void GetWeaponBodyMeshes(TArray<class UMeshComponent*>& OutMeshes) const override;
 	void BeginAim(uint64 InGeneration);
 	void LockAim(uint64 InGeneration);
-	void ReleaseRound(const FActionDataKey& InKey, uint64 InGeneration);
+	void ReleaseRound(const FActionDataKey& InKey, uint64 InGeneration, int32 InRoundNumber, bool bInFinalRound);
 
 protected:
 	void BeginPlay() override;
@@ -83,6 +83,8 @@ private:
 	double GlintEndTime = -1.;
 	TWeakObjectPtr<AActor> AimTarget;
 	uint64 AimGeneration = 0;
+	uint64 LastAimGeneration = 0;
+	int32 NextRoundNumber = 1;
 	uint64 ReleasedGeneration = 0;
 	bool bLocked = false;
 };

@@ -27,10 +27,10 @@ ACRifleRound::ACRifleRound()
 }
 
 void ACRifleRound::LaunchRound(const FShockwaveLaunchSettings& InSettings, const FVector& InDirection, AActor* InWeapon,
-	const FActionDataKey& InActionDataKey, uint64 InSourceGeneration)
+	const FActionDataKey& InActionDataKey, uint64 InSourceGeneration, bool bInBurstRound)
 {
 	bReflectableShot = bEnableParryReflection && InActionDataKey.ActionType == EActionType::ComboAttack
-		&& InActionDataKey.ActionIndex == CActionIndexConstants::FirstActionIndex;
+		&& (InActionDataKey.ActionIndex == CActionIndexConstants::FirstActionIndex || bInBurstRound);
 	if (bReflectableShot)
 	{
 		IncomingFlight.Speed = InSettings.Speed;
