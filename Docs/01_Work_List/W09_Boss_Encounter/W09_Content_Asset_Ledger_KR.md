@@ -20,6 +20,8 @@
 
 원본의 이전 경로 1,764개는 D: 복원본 해시 및 최종 참조를 확인한 뒤 정리했다. 정리된 Content의 패키지 수는 1,573개다. 정리본과의 패키지별 참조 차이는 0개다. 아래 표는 기능별 경로를 확인할 때 사용한다.
 
+원본 패키지 2,099개 중 335개는 같은 경로에 남았고, 843개는 이동 기록을 최종 도착 경로까지 연결했다. 나머지 921개는 복원 목록에 출발 경로와 SHA-256을 기록했다. 각 원본의 실제 D: 복원 파일과 기존 참조자는 `checkpoints/branch-alignment/original-content-routes.json`에서 찾을 수 있다.
+
 ## 무기·FX·몽타주 최종 배치
 
 작업 위치는 `w09-encounters-fresh/Portfolio`, 기준 커밋은 `acd6ad24`다. 사용자가 먼저 옮긴 시퀀스 13개를 포함해 2,245개 파일의 변경 전 복원을 확인했다. Git 기준점 이후의 로컬 편집을 포함한다. [파일 해시와 증분 백업 위치](</D:/UE5_Archive/ProjectStellar/2026-12-08-W09-Weapon-FX-Final/before/checkpoint.json>)
