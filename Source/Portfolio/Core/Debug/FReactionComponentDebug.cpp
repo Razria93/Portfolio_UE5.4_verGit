@@ -199,6 +199,16 @@ void FReactionComponentDebug::RecordReactionRuntimeRejectedForAudit(const AActor
 		*GetNameSafe(InContext.ReactionExecutor)));
 }
 
+void FReactionComponentDebug::RecordNormalHitRecoveryForAudit(const AActor* InOwner, const TCHAR* InEvent,
+	uint64 InResultSerial, double InTime, double InDeadline)
+{
+	if (!ShouldAuditReactionComponent()) return;
+
+	FLog::Log(FString::Printf(
+		TEXT("[Reaction|NormalHitRecovery|%s] Owner=%s | ResultSerial=%llu | Time=%.3f | Deadline=%.3f"),
+		InEvent, *GetNameSafe(InOwner), InResultSerial, InTime, InDeadline));
+}
+
 // Notify Diagnostic Hook
 
 void FReactionComponentDebug::RecordReactionNotifyIgnoredForAudit(const AActor* InOwnerActor, const UObject* InReactionExecutor, const TCHAR* InEvent, FName InKey, const TCHAR* InReason)
