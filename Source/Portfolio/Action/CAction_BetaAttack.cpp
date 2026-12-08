@@ -8,6 +8,7 @@
 #include "Weapon/CShockwaveProjectile.h"
 
 #include "Character/Player/CPlayer.h"
+#include "Component/CActionComponent.h"
 #include "Component/CWeaponComponent.h"
 #include "Core/Debug/FCombatSignalDebug.h"
 
