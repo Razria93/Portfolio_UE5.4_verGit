@@ -15,6 +15,7 @@
 #include "GameFramework/Character.h"
 #include "Components/ShapeComponent.h"
 #include "Components/SkeletalMeshComponent.h"
+#include "Components/StaticMeshComponent.h"
 #include "NiagaraSystem.h"
 
 ACWeaponActor::ACWeaponActor()
@@ -103,6 +104,16 @@ void ACWeaponActor::EndPlay(const EEndPlayReason::Type EndPlayReason)
 	CombatSignalSourceComp_Injected = nullptr;
 
 	Super::EndPlay(EndPlayReason);
+}
+
+void ACWeaponActor::GetWeaponBodyMeshes(TArray<UMeshComponent*>& OutMeshes) const
+{
+	OutMeshes.Reset();
+	if (IsValid(WeaponMeshComponent) && WeaponMeshComponent->GetSkeletalMeshAsset())
+		OutMeshes.Add(WeaponMeshComponent);
+	TInlineComponentArray<UStaticMeshComponent*> staticParts(this);
+	for (UStaticMeshComponent* part : staticParts)
+		if (part->GetStaticMesh()) OutMeshes.Add(part);
 }
 
 // Weapon State

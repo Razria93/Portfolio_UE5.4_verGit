@@ -8,6 +8,7 @@
 #include "Blueprint/WidgetTree.h"
 #include "Components/CanvasPanel.h"
 #include "Components/CanvasPanelSlot.h"
+#include "Components/TextBlock.h"
 #include "Styling/CoreStyle.h"
 
 namespace
@@ -56,6 +57,13 @@ void UCEnemyOverheadHUDWidget::ApplyGauges(float InHealthFraction, TOptional<flo
 	RefreshCells();
 }
 
+void UCEnemyOverheadHUDWidget::SetIsolationVisible(bool bInIsolated)
+{
+	bIsolated = bInIsolated;
+	if (IsolationLabel)
+		IsolationLabel->SetVisibility(bIsolated ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
+}
+
 TSharedRef<SWidget> UCEnemyOverheadHUDWidget::RebuildWidget()
 {
 	if (!GaugePanel)
@@ -70,6 +78,15 @@ TSharedRef<SWidget> UCEnemyOverheadHUDWidget::RebuildWidget()
 		shieldSlot->SetSize(FVector2D(GaugeWidth, CombatHUDGauge::CellSize));
 		BuildResourceRow(GaugePanel, TEXT("EnemyHealthCell"), OverheadHealthRows, HealthInk, HealthFillCells);
 		BuildResourceRow(ShieldPanel, TEXT("EnemyShieldCell"), OverheadShieldRows, ShieldInk, ShieldFillCells);
+		IsolationLabel = WidgetTree->ConstructWidget<UTextBlock>(UTextBlock::StaticClass(), TEXT("EnemyIsolation"));
+		IsolationLabel->SetText(NSLOCTEXT("CombatHUD", "DroidIsolation", "◇ 고립"));
+		IsolationLabel->SetFont(FCoreStyle::GetDefaultFontStyle("Bold", 11));
+		IsolationLabel->SetColorAndOpacity(FLinearColor(1.f, .78f, .43f));
+		IsolationLabel->SetShadowOffset(FVector2D(1, 1));
+		auto* isolationSlot = GaugePanel->AddChildToCanvas(IsolationLabel);
+		isolationSlot->SetPosition(FVector2D(GaugeWidth * .57f, 15.f));
+		isolationSlot->SetAutoSize(true);
+		SetIsolationVisible(bIsolated);
 		LayoutBalanceRow();
 	}
 

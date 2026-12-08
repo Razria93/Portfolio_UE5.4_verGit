@@ -53,6 +53,12 @@ ACRifleWeapon::ACRifleWeapon()
 	RifleDissolveParticles->SetAutoActivate(false);
 }
 
+void ACRifleWeapon::GetWeaponBodyMeshes(TArray<UMeshComponent*>& OutMeshes) const
+{
+	OutMeshes.Reset();
+	if (IsValid(RifleMesh) && RifleMesh->GetStaticMesh()) OutMeshes.Add(RifleMesh);
+}
+
 void ACRifleWeapon::BeginAim(uint64 InGeneration)
 {
 	ACharacter* shooter = Cast<ACharacter>(GetOwner());

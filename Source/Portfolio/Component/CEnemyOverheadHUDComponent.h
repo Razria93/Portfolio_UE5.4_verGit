@@ -3,6 +3,7 @@
 #include "CoreMinimal.h"
 #include "Components/WidgetComponent.h"
 #include "Type/CHealthTypes.h"
+#include "Type/CCombatOverlayPlayback.h"
 #include "CEnemyOverheadHUDComponent.generated.h"
 
 class UCBalanceComponent;
@@ -24,6 +25,7 @@ protected:
 
 private:
 	void RefreshGauges();
+	void RefreshIsolation();
 	void HandleDeadStateChanged(EDeadState InPreviousState, EDeadState InCurrentState);
 
 	UPROPERTY(Transient)
@@ -31,4 +33,11 @@ private:
 
 	UPROPERTY(Transient)
 	TObjectPtr<UCBalanceComponent> Balance_Injected;
+
+	UPROPERTY(Transient)
+	FCombatOverlayPlayback IsolationOverlay;
+
+	TWeakObjectPtr<class ACWeaponActor> LitWeapon;
+	FTimerHandle IsolationPresentationTimer;
+	double IsolationFlashUntil = 0.;
 };

@@ -387,6 +387,24 @@ FEngageAssignmentContext UCWorldSubsystem_CombatParticipation::GetAssignment(con
 	return *found;
 }
 
+bool UCWorldSubsystem_CombatParticipation::IsSoleEngagedParticipant(const ACAIController* InParticipant) const
+{
+	const FEngageAssignmentContext assignment = GetAssignment(InParticipant);
+	const APawn* target = Cast<APawn>(assignment.TargetActor);
+	if (assignment.CombatRole != ECombatRole::Engage || !IsValid(target) || !target->IsPlayerControlled()
+		|| !IsCombatParticipationPairValid(InParticipant, target)) return false;
+
+	for (const auto& pair : AssignmentByParticipant)
+	{
+		if (pair.Key == InParticipant || pair.Value.TargetActor != target || pair.Value.CombatRole != ECombatRole::Engage) continue;
+		const APawn* peer = IsValid(pair.Key) ? pair.Key->GetPawn() : nullptr;
+		if (!IsValid(peer) || peer->IsActorBeingDestroyed()) continue;
+		const UCHealthComponent* health = peer->FindComponentByClass<UCHealthComponent>();
+		if (!health || health->IsAlive()) return false;
+	}
+	return true;
+}
+
 FCombatParticipationDebugSnapshot UCWorldSubsystem_CombatParticipation::BuildDebugSnapshot() const
 {
 	FCombatParticipationDebugSnapshot snapshot;

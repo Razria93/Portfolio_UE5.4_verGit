@@ -28,6 +28,7 @@
 #include "Component/CActionFeedbackComponent.h"
 #include "Component/CReactionFeedbackComponent.h"
 #include "Component/CCharacterFeedbackComponent.h"
+#include "System/Combat/CWorldSubsystem_CombatParticipation.h"
 #include "Type/CActionTypes.h"
 #include "Type/CReactionTypes.h"
 #include "Type/CCombatResultTypes.h"
@@ -613,6 +614,13 @@ FActionRequestResult ACEnemy::HandleAIEquipmentAction(EEquipmentActionIntent InE
 
 // AI Combat Action Intent
 
+bool ACEnemy::IsIsolatedInCombat() const
+{
+	if (!HasIsolatedAttack() || !IsValid(HealthComponent) || !HealthComponent->IsAlive()) return false;
+	const auto* participation = GetWorld()->GetSubsystem<UCWorldSubsystem_CombatParticipation>();
+	return participation && participation->IsSoleEngagedParticipant(Cast<ACAIController>(GetController()));
+}
+
 int32 ACEnemy::ResolveAIApproachAttackOpeningIndex(const AActor* InTarget, bool* OutNeedsFacing) const
 {
 	if (OutNeedsFacing) *OutNeedsFacing = false;
@@ -686,7 +694,8 @@ FActionRequestResult ACEnemy::HandleAICombatAction(ECombatActionIntent InCombatA
 	request.IntentType = InCombatActionIntent;
 	request.IntentEvent = EActionIntentEvent::Started;
 	request.ActionRequestSerial = actionRequestSerial;
-	request.AIComboOpeningIndex = InComboOpeningIndex;
+	request.AIComboOpeningIndex = InCombatActionIntent == ECombatActionIntent::ComboAttack && IsIsolatedInCombat()
+		? IsolatedComboOpeningIndex : InComboOpeningIndex;
 
 	CombatActionAuthorityRuntime.PendingTargetSnapshot = targetSnapshot;
 	CombatActionAuthorityRuntime.PendingParticipationRevision = participationRevision;

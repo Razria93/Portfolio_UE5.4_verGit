@@ -124,6 +124,7 @@ public:
 	// Query
 	FORCEINLINE EWeaponType GetWeaponType() const { return WeaponType; }
 	FORCEINLINE USkeletalMeshComponent* GetWeaponMeshComponent() const { return WeaponMeshComponent; }
+	virtual void GetWeaponBodyMeshes(TArray<class UMeshComponent*>& OutMeshes) const;
 	FORCEINLINE bool IsHitWindowOpened() const { return bHitWindowOpened; }
 	FORCEINLINE int32 GetCurrentHitWindowId() const { return CurrentHitWindowId; }
 

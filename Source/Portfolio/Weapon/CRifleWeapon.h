@@ -22,6 +22,7 @@ class PORTFOLIO_API ACRifleWeapon : public ACWeaponActor
 
 public:
 	ACRifleWeapon();
+	void GetWeaponBodyMeshes(TArray<class UMeshComponent*>& OutMeshes) const override;
 	void BeginAim(uint64 InGeneration);
 	void LockAim(uint64 InGeneration);
 	void ReleaseRound(const FActionDataKey& InKey, uint64 InGeneration);

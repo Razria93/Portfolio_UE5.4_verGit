@@ -6,6 +6,7 @@
 
 class UCanvasPanel;
 class UImage;
+class UTextBlock;
 
 UCLASS()
 class PORTFOLIO_API UCEnemyOverheadHUDWidget : public UUserWidget
@@ -18,6 +19,7 @@ public:
 
 	void ApplyGauges(float InHealthFraction, TOptional<float> InShieldFraction,
 		int32 InBalanceRemaining, int32 InBalanceMaximum);
+	void SetIsolationVisible(bool bInIsolated);
 
 protected:
 	TSharedRef<SWidget> RebuildWidget() override;
@@ -35,6 +37,11 @@ private:
 
 	UPROPERTY(Transient)
 	TObjectPtr<UCanvasPanel> ShieldPanel;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UTextBlock> IsolationLabel;
+
+	bool bIsolated = false;
 
 	UPROPERTY(Transient)
 	TArray<TObjectPtr<UImage>> HealthFillCells;

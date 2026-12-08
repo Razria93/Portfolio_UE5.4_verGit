@@ -140,6 +140,7 @@ public:
 
 	// Query
 	FEngageAssignmentContext GetAssignment(const class ACAIController* InCAIController) const;
+	bool IsSoleEngagedParticipant(const class ACAIController* InParticipant) const;
 	bool HasActiveEvidenceForParticipationPair(const class ACAIController* InParticipant, const class AActor* InTarget) const;
 	FCombatParticipationDebugSnapshot BuildDebugSnapshot() const;
 	bool TryGetLastKnownTargetContext(const ACAIController* InParticipant, const AActor* InTarget, FCombatParticipationLastKnownTargetContext& OutContext) const;
