@@ -28,7 +28,7 @@ UE 5.4와 Win64 Development Editor로 Annihilator 보스전과 드로이드 일�
 | 1배속 전투 | 145cm 거리의 보스 101 다섯 타격을 모두 패링하고 회수 후 첫 평타를 재생했다. 일반전 단발과 탄 반사 테스트도 통과했다. |
 | 회귀 | 피격 기한, 처형 체력 경계, 처치 후 결과 화면 전환, 러시 거리 계획, 러시 FOV 5개 테스트가 통과했다. 공용 플레이어의 가드 진입과 패링 데이터 5행을 읽기 전용으로 확인했다. |
 | 프로파일링·Cook | 프로파일링 맵 26개의 GameMode·배치 액터 수·라벨이 기준 기록과 일치했다. 원본 main에서 Windows Cook을 다시 실행해 두 맵 산출물과 오류·경고 0건을 확인했다. |
-| 외부 참조 | Celeste 메시와 Miyoko 계열 텍스처 등 8개 경로에 기존 소프트 참조 9개가 남아 있다. 소유자는 공급사 재질, IK Rig, 애니메이션이다. 해당 경로에 대한 하드 참조는 0개다. 외부 에셋의 공개 재배포 권한은 미확인이므로 라이선스 보유자용 로컬 번들에 보관했다. |
+| 외부 참조 | 원본 전체에서 확인한 미해결 소프트 경로는 9개다. 재질의 텍스처 7개, IK Rig의 옛 Quinn 메시 1개, 뒤회피 시퀀스의 옛 Celeste 메시 1개이며 이관 전에도 같은 경로를 해석할 수 없었다. 소유자는 공급사 재질, IK Rig, 애니메이션이다. 해당 경로에 대한 하드 참조는 0개다. 외부 에셋의 공개 재배포 권한은 미확인이므로 라이선스 보유자용 로컬 번들에 보관했다. |
 
 **기능별 병합 기록**
 
@@ -36,6 +36,9 @@ UE 5.4와 Win64 Development Editor로 Annihilator 보스전과 드로이드 일�
 | --- | --- | --- |
 | [#178 일반 피격 회복 기한](https://github.com/Razria93/Portfolio_UE5.4_verGit/pull/178) | `d778700ce639b61018f3e3172fd6cdcc27a43a09` | 독립 빌드에서 베타 공격의 누락 헤더를 찾아 수정했다. 해당 PR 소스로 Win64 에디터 빌드와 피격 회귀를 통과했다. |
 | [#179 정식 에셋 이관](https://github.com/Razria93/Portfolio_UE5.4_verGit/pull/179) | `5003421e85ab2387b549e03cde1fb936dff8a443` | 이전 원격 패키지 554개의 실제 내용을 보관했다. 복원된 1,573개 패키지로 보스 1.6초와 일반전 단발·반사 PIE를 독립 확인했다. |
+| [#180 촬영본 검증 및 실행 경로](https://github.com/Razria93/Portfolio_UE5.4_verGit/pull/180) | `20fc9a6cc24fd61cab48212d9abf923b01c36cb0` | 공용 플레이어 편집 경로와 두 정식 맵의 실행 안내를 검증했다. |
+
+최종 원본의 커밋과 근거 파일 해시는 로컬 `output/w09-original-final/filming-release.json`과 D: 백업의 `after/verification/filming-release.json`에 기록한다.
 
 로컬 복원 루트는 `D:/UE5_Archive/ProjectStellar/2026-12-08-W09-Original-Capture`다. 초기 파일은 `checkpoints/initial`, 에셋 복원 번들은 `after/EncounterContent`, 기존 소스·설정 편집의 증분 사본은 `after/FilmingOriginalOverlay`에 있다. 원본의 기존 미커밋 작업은 작업 폴더에 보존했다. 두 기능 PR의 실제 diff와 재검증 로그는 각각 `output/code-review/w09-original-integration`와 `output/w09-original-final`에서 확인할 수 있다.
 
