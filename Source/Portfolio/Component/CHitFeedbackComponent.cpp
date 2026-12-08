@@ -1,4 +1,5 @@
 #include "Component/CHitFeedbackComponent.h"
+#include "Component/CHealthComponent.h"
 #include "NiagaraComponent.h"
 #include "Core/Debug/FWeaponPresentationDebug.h"
 
@@ -17,6 +18,7 @@
 #include "Animation/AnimInstance.h"
 #include "Animation/AnimMontage.h"
 #include "Components/SkeletalMeshComponent.h"
+#include "Materials/MaterialInstanceDynamic.h"
 #include "GameFramework/Character.h"
 #include "Kismet/GameplayStatics.h"
 #include "NiagaraFunctionLibrary.h"
@@ -26,6 +28,8 @@
 
 UCHitFeedbackComponent::UCHitFeedbackComponent()
 {
+	PrimaryComponentTick.bCanEverTick = true;
+	PrimaryComponentTick.bStartWithTickEnabled = false;
 }
 
 // Component Reference
@@ -33,6 +37,9 @@ UCHitFeedbackComponent::UCHitFeedbackComponent()
 void UCHitFeedbackComponent::InitializeReferences(const FCharacterComponentReferences& InReferences)
 {
 	OwnerCharacter_Injected = InReferences.OwnerCharacter;
+	HealthComp_Injected = InReferences.HealthComponent;
+	BreakOverlayPlayback.Restore();
+	SetComponentTickEnabled(false);
 
 	ValidateRequiredComponentReferences();
 }
@@ -52,6 +59,18 @@ bool UCHitFeedbackComponent::ValidateRequiredComponentReferences() const
 	}
 
 	return bValid;
+}
+
+void UCHitFeedbackComponent::TickComponent(float InDeltaTime, ELevelTick InTickType, FActorComponentTickFunction* InTickFunction)
+{
+	Super::TickComponent(InDeltaTime, InTickType, InTickFunction);
+	UpdateBreakOverlay();
+}
+
+void UCHitFeedbackComponent::EndPlay(const EEndPlayReason::Type InReason)
+{
+	BreakOverlayPlayback.Restore();
+	Super::EndPlay(InReason);
 }
 
 // Entry
@@ -98,6 +117,8 @@ void UCHitFeedbackComponent::PlayHitFeedback(const FCombatSignalTargetPacket& In
 
 	const FCombatSignalTargetPayload& payload = InCombatSignalTargetPacket.Payload;
 	const EDamageDefenseOutcome defense = InCombatSignalTargetPacket.Result.DefenseOutcome;
+	if (InCombatSignalTargetPacket.Result.Shield.IsBroken() && IsValid(ShieldBreakOverlay))
+		StartBreakOverlay(false, ResolveHitFeedbackLocation(InCombatSignalTargetPacket));
 	if (!InCombatSignalTargetPacket.Result.bShouldCommitDamage)
 	{
 		if (defense != EDamageDefenseOutcome::Parry) return;
@@ -159,6 +180,63 @@ void UCHitFeedbackComponent::PlayHitFeedback(const FCombatSignalTargetPacket& In
 }
 
 // Playback
+
+void UCHitFeedbackComponent::PlayExecutionArmorBreak()
+{
+	if (!IsValid(ArmorBreakOverlay) || !IsValid(OwnerCharacter_Injected) || !IsValid(OwnerCharacter_Injected->GetMesh())) return;
+	StartBreakOverlay(true, OwnerCharacter_Injected->GetMesh()->GetSocketLocation(TEXT("spine_03")));
+}
+
+void UCHitFeedbackComponent::StartBreakOverlay(bool bInArmorBreak, const FVector& InContact)
+{
+	if (!IsValid(OwnerCharacter_Injected) || !IsValid(HealthComp_Injected) || !HealthComp_Injected->IsAlive()) return;
+	USkeletalMeshComponent* mesh = OwnerCharacter_Injected->GetMesh();
+	if (!mesh || !GetWorld()) return;
+
+	const FName parameter = bInArmorBreak ? TEXT("ArmorBreakPulse") : TEXT("CollapseProgress");
+	if (!BreakOverlayPlayback.Start(this, {mesh}, bInArmorBreak ? ArmorBreakOverlay.Get() : ShieldBreakOverlay.Get(), parameter)) return;
+
+	UMaterialInstanceDynamic* instance = BreakOverlayPlayback.Leases[0].Instance;
+	const FVector local = mesh->GetComponentTransform().InverseTransformPosition(InContact);
+	instance->SetVectorParameterValue(TEXT("Impact Location"), FLinearColor(InContact.X, InContact.Y, InContact.Z));
+	if (!bInArmorBreak)
+		instance->SetVectorParameterValue(TEXT("BreakContactLocal"), FLinearColor(local.X, local.Y, local.Z));
+	bPlayingArmorBreak = bInArmorBreak;
+	BreakOverlayStartTime = GetWorld()->GetTimeSeconds();
+	SetComponentTickEnabled(true);
+	UpdateBreakOverlay();
+}
+
+void UCHitFeedbackComponent::UpdateBreakOverlay()
+{
+	const float duration = bPlayingArmorBreak ? ArmorBreakOverlayDuration : ShieldBreakOverlayDuration;
+	const float age = GetWorld() ? static_cast<float>(GetWorld()->GetTimeSeconds() - BreakOverlayStartTime) : duration;
+	if (age >= duration || !IsValid(HealthComp_Injected) || !HealthComp_Injected->IsAlive() || BreakOverlayPlayback.Leases.IsEmpty())
+	{
+		BreakOverlayPlayback.Restore();
+		SetComponentTickEnabled(false);
+		return;
+	}
+
+	const float progress = FMath::Clamp(age / duration, 0.f, 1.f);
+	const float flash = FMath::Pow(1.f - progress, 1.25f);
+	BreakOverlayPlayback.SetWeight(bPlayingArmorBreak ? flash : progress);
+	for (const FCombatOverlayLease& lease : BreakOverlayPlayback.Leases)
+	{
+		if (bPlayingArmorBreak)
+		{
+			lease.Instance->SetScalarParameterValue(TEXT("ArmorBreakProgress"), progress);
+			lease.Instance->SetScalarParameterValue(TEXT("Effect 1 AnimationVisibility"), flash);
+			lease.Instance->SetScalarParameterValue(TEXT("Impact Glow"), 1900.f * flash);
+			lease.Instance->SetScalarParameterValue(TEXT("Dissolve Glow"), 5200.f * flash);
+			lease.Instance->SetScalarParameterValue(TEXT("DissolveAmount_1"), 0.19f + progress * 0.96f);
+		}
+		else
+		{
+			lease.Instance->SetScalarParameterValue(TEXT("CollapseShock"), FMath::Max(0.f, 1.f - progress * 11.f / 3.f));
+		}
+	}
+}
 
 void UCHitFeedbackComponent::PlayHitStop(const FCombatSignalTargetPacket& InCombatSignalTargetPacket)
 {

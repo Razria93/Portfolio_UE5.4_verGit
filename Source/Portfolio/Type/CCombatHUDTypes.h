@@ -207,6 +207,15 @@ struct FCombatHUDViewData
 	bool bTargetLethalHealth = false;
 
 	UPROPERTY(BlueprintReadOnly)
+	bool bTargetShieldBroken = false;
+
+	UPROPERTY(BlueprintReadOnly)
+	int32 ArmorBreakSeconds = 0;
+
+	UPROPERTY(BlueprintReadOnly)
+	int32 ArmorBreakDamagePercent = 0;
+
+	UPROPERTY(BlueprintReadOnly)
 	int32 BalanceRemaining = 0;
 
 	UPROPERTY(BlueprintReadOnly)

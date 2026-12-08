@@ -5,6 +5,7 @@
 #include "Type/CCharacterComponentReferenceTypes.h"
 #include "Type/CCombatSignalTargetTypes.h"
 #include "Type/CCombatFeedbackTypes.h"
+#include "Type/CCombatOverlayPlayback.h"
 #include "CHitFeedbackComponent.generated.h"
 
 USTRUCT()
@@ -106,9 +107,30 @@ private:
 	UPROPERTY(EditAnywhere, Category = "Feedback|Outgoing Contact")
 	FOutgoingContactPresentation OutgoingParryPresentation;
 
+	UPROPERTY(EditAnywhere, Category = "Feedback|Boss Break")
+	TObjectPtr<class UMaterialInterface> ShieldBreakOverlay;
+
+	UPROPERTY(EditAnywhere, Category = "Feedback|Boss Break")
+	TObjectPtr<class UMaterialInterface> ArmorBreakOverlay;
+
+	UPROPERTY(EditAnywhere, Category = "Feedback|Boss Break", meta = (ClampMin = "0.01", Units = "s"))
+	float ShieldBreakOverlayDuration = 11.f / 18.f;
+
+	UPROPERTY(EditAnywhere, Category = "Feedback|Boss Break", meta = (ClampMin = "0.01", Units = "s"))
+	float ArmorBreakOverlayDuration = 0.20f;
+
 private:
 	UPROPERTY(Transient)
 	class ACharacter* OwnerCharacter_Injected = nullptr;
+
+	UPROPERTY(Transient)
+	TObjectPtr<class UCHealthComponent> HealthComp_Injected;
+
+	UPROPERTY(Transient)
+	FCombatOverlayPlayback BreakOverlayPlayback;
+
+	double BreakOverlayStartTime = 0.;
+	bool bPlayingArmorBreak = false;
 
 public:
 	// Component Reference
@@ -117,13 +139,20 @@ public:
 private:
 	bool ValidateRequiredComponentReferences() const;
 
+protected:
+	void TickComponent(float InDeltaTime, ELevelTick InTickType, FActorComponentTickFunction* InTickFunction) override;
+	void EndPlay(const EEndPlayReason::Type InReason) override;
+
 public:
 	// Entry
 	void CaptureOutgoingContactOverrides(FCombatSignalTargetPayload& InOutPayload) const;
 	void PlayHitFeedback(const FCombatSignalTargetPacket& InCombatSignalTargetPacket);
+	void PlayExecutionArmorBreak();
 
 private:
 	// Playback
+	void StartBreakOverlay(bool bInArmorBreak, const FVector& InContact);
+	void UpdateBreakOverlay();
 	void PlayHitStop(const FCombatSignalTargetPacket& InCombatSignalTargetPacket);
 	void PlayHitVFX(const FCombatSignalTargetPacket& InCombatSignalTargetPacket, class UNiagaraSystem* InVFX,
 		double InHeightOffset = 0., float InScale = 1.f);

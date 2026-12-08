@@ -114,7 +114,7 @@ private:
 	void RefreshView();
 	void RefreshActions();
 	bool ReadTargetLethalHealth() const;
-	void RefreshTargetLethalHealth();
+	void RefreshTargetStatus();
 
 private:
 	// Event Handlers

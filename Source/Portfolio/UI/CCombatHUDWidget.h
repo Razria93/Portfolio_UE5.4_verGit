@@ -93,6 +93,9 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category="Combat HUD|Style")
 	TObjectPtr<UTexture2D> GuardBreakIcon;
 
+	UPROPERTY(Transient)
+	TObjectPtr<UTexture2D> ArmorBreakIcon;
+
 	UPROPERTY(EditDefaultsOnly, Category="Combat HUD|Style")
 	TObjectPtr<UTexture2D> CounterAttackIcon;
 
@@ -164,6 +167,15 @@ private:
 
 	UPROPERTY(Transient)
 	TObjectPtr<UTextBlock> TargetBalanceValue;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UCanvasPanel> ShieldBreakStatus;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UCanvasPanel> ArmorBreakStatus;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UTextBlock> ArmorBreakLabel;
 
 	UPROPERTY(Transient)
 	TArray<TObjectPtr<UImage>> TargetCells;

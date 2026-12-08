@@ -237,6 +237,8 @@ UCCombatHUDWidget::UCCombatHUDWidget(const FObjectInitializer& ObjectInitializer
 
 	static ConstructorHelpers::FObjectFinder<UTexture2D> guardBreak(TEXT("/Game/08_UI/CombatHUD/T_HUDActionGuardBreak"));
 	GuardBreakIcon = guardBreak.Object;
+	static ConstructorHelpers::FObjectFinder<UTexture2D> armorBreak(TEXT("/Game/08_UI/CombatHUD/T_HUDStatusArmorBreak"));
+	ArmorBreakIcon = armorBreak.Object;
 
 	static ConstructorHelpers::FObjectFinder<UTexture2D> counterAttack(TEXT("/Game/08_UI/CombatHUD/T_HUDActionCounterAttack"));
 	CounterAttackIcon = counterAttack.Object;
@@ -318,6 +320,9 @@ void UCCombatHUDWidget::ResetWidgetRuntime()
 	TargetShieldGrid = nullptr;
 	TargetShieldValue = nullptr;
 	TargetBalanceValue = nullptr;
+	ShieldBreakStatus = nullptr;
+	ArmorBreakStatus = nullptr;
+	ArmorBreakLabel = nullptr;
 
 	SkillsPanel = nullptr;
 	GroundDashSlot = {};
@@ -373,7 +378,7 @@ void UCCombatHUDWidget::BuildTargetPanel(UCanvasPanel* Root)
 {
 	TargetPanel = WidgetTree->ConstructWidget<UCanvasPanel>();
 
-	Place(Root, TargetPanel, FVector2D(840, 48), FVector2D(CombatHUDGauge::BossWidth, 132));
+	Place(Root, TargetPanel, FVector2D(840, 48), FVector2D(CombatHUDGauge::BossWidth, 174));
 
 	TargetName = AddLabel(TargetPanel, TEXT("TARGET"), FVector2D(0, 0), FVector2D(CombatHUDGauge::BossWidth, 36), 21);
 	TargetName->SetJustification(ETextJustify::Center);
@@ -397,6 +402,18 @@ void UCCombatHUDWidget::BuildTargetPanel(UCanvasPanel* Root)
 
 	// Balance
 	TargetBalanceValue = AddLabel(TargetPanel, TEXT("\u2014"), FVector2D(888, 99), FVector2D(260, 28), 15);
+
+	ShieldBreakStatus = WidgetTree->ConstructWidget<UCanvasPanel>();
+	Place(TargetPanel, ShieldBreakStatus, FVector2D(0, 131), FVector2D(380, 36));
+	UImage* shieldIcon = AddImage(ShieldBreakStatus, FVector2D(0, 3), FVector2D(28, 28), FLinearColor(0.28f, 0.92f, 0.96f));
+	shieldIcon->SetBrushFromTexture(GuardBreakIcon.Get());
+	AddLabel(ShieldBreakStatus, TEXT("실드 브레이크 · 실드 경감 해제"), FVector2D(39, 0), FVector2D(335, 36), 19);
+
+	ArmorBreakStatus = WidgetTree->ConstructWidget<UCanvasPanel>();
+	Place(TargetPanel, ArmorBreakStatus, FVector2D(390, 131), FVector2D(492, 36));
+	UImage* armorIcon = AddImage(ArmorBreakStatus, FVector2D(0, 3), FVector2D(28, 28), FLinearColor(1.f, 0.65f, 0.2f));
+	armorIcon->SetBrushFromTexture(ArmorBreakIcon.Get());
+	ArmorBreakLabel = AddLabel(ArmorBreakStatus, TEXT(""), FVector2D(39, 0), FVector2D(450, 36), 19);
 }
 
 // Bottom-left player panel: resources, divider, and item slots.
@@ -555,6 +572,13 @@ void UCCombatHUDWidget::UpdatePlayerPresentation()
 
 void UCCombatHUDWidget::UpdateTargetPresentation()
 {
+	ShieldBreakStatus->SetVisibility(ViewData.bTargetShieldBroken ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
+	ArmorBreakStatus->SetVisibility(ViewData.ArmorBreakSeconds > 0 ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
+	if (ViewData.ArmorBreakSeconds > 0)
+	{
+		ArmorBreakLabel->SetText(FText::Format(NSLOCTEXT("CombatHUD", "ArmorBreakStatus", "아머 브레이크 · 받는 피해 +{0}% · {1}초"),
+			ViewData.ArmorBreakDamagePercent, ViewData.ArmorBreakSeconds));
+	}
 	TargetName->SetText(ViewData.TargetName);
 	TargetHealthValue->SetText(ViewData.TargetHealth.GetValueText());
 

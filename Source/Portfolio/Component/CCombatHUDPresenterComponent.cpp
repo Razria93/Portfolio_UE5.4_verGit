@@ -106,7 +106,7 @@ void UCCombatHUDPresenterComponent::TickComponent(float DeltaTime, ELevelTick Ti
 	Super::TickComponent(DeltaTime, TickType, ThisTickFunction);
 
 	RefreshActions();
-	RefreshTargetLethalHealth();
+	RefreshTargetStatus();
 }
 
 // Player Reference Cache
@@ -269,6 +269,12 @@ void UCCombatHUDPresenterComponent::RefreshView()
 			ViewData.TargetHealth = ReadHealth(TargetHealth.Get());
 			ViewData.TargetShield = ReadShield(TargetHealth.Get());
 			ViewData.bTargetLethalHealth = ReadTargetLethalHealth();
+			if (TargetHealth.IsValid() && TargetHealth->UsesBossBreakRules() && TargetHealth->IsAlive())
+			{
+				ViewData.bTargetShieldBroken = TargetHealth->GetMaxShield() > 0.f && TargetHealth->GetCurrentShield() <= 0.f;
+				ViewData.ArmorBreakSeconds = FMath::CeilToInt(TargetHealth->GetArmorBreakSecondsRemaining());
+				ViewData.ArmorBreakDamagePercent = FMath::RoundToInt((TargetHealth->GetIncomingHPDamageMultiplier() - 1.f) * 100.f);
+			}
 
 			const ACEnemy* enemy = Cast<ACEnemy>(Target.Get());
 			ViewData.TargetName = enemy && !enemy->GetCombatHUDDisplayName().IsEmpty() ? enemy->GetCombatHUDDisplayName() : NSLOCTEXT("CombatHUD", "Target", "TARGET");
@@ -404,12 +410,13 @@ bool UCCombatHUDPresenterComponent::ReadTargetLethalHealth() const
 	return TargetExecution->IsInLethalExecutionHealthRange();
 }
 
-void UCCombatHUDPresenterComponent::RefreshTargetLethalHealth()
+void UCCombatHUDPresenterComponent::RefreshTargetStatus()
 {
-	// Session/policy can change without a health event. Only publish changed hints.
 	const bool lethal = ReadTargetLethalHealth();
-	if (ViewData.bTargetLethalHealth == lethal) return;
+	const int32 seconds = TargetHealth.IsValid() ? FMath::CeilToInt(TargetHealth->GetArmorBreakSecondsRemaining()) : 0;
+	if (ViewData.bTargetLethalHealth == lethal && ViewData.ArmorBreakSeconds == seconds) return;
 	ViewData.bTargetLethalHealth = lethal;
+	ViewData.ArmorBreakSeconds = seconds;
 	if (Widget) Widget->ApplyViewData(ViewData);
 }
 

@@ -413,7 +413,11 @@ bool UCCombatSignalTargetComponent::ProcessExecutionOutcomeTarget(const FExecuti
 	const float committedDamage = HealthComp_Injected->TakeDamage(appliedDamage);
 	if (committedDamage > KINDA_SMALL_NUMBER)
 	{
-		if (!bIsLethal) HealthComp_Injected->ApplyExecutionArmorBreak();
+		if (!bIsLethal && HealthComp_Injected->UsesBossBreakRules())
+		{
+			HealthComp_Injected->ApplyExecutionArmorBreak();
+			if (IsValid(HitFeedbackComp_Injected)) HitFeedbackComp_Injected->PlayExecutionArmorBreak();
+		}
 		FExecutionCollaborationDebug::RecordOutcomeDamageApplied(ExecutionCollaborationComp_Injected, committedDamage, bIsLethal);
 	}
 	return committedDamage > KINDA_SMALL_NUMBER && (!bIsLethal || HealthComp_Injected->IsDead());
