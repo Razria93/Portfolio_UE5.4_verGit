@@ -92,12 +92,12 @@ namespace RifleReviewTests
 			{
 				for (TActorIterator<ACEnemy> it(world); it; ++it)
 				{
-					if (it->ActorHasTag(TEXT("RifleReviewShooter"))) Shooter = *it;
-					if (it->ActorHasTag(TEXT("WhiteMeleeReview"))) Ally = *it;
+					if (it->ActorHasTag(TEXT("Ranger"))) Shooter = *it;
+					if (it->ActorHasTag(TEXT("Striker"))) Ally = *it;
 				}
 				if (!Test.TestTrue(TEXT("Skirmish has both placed droids"), Shooter.IsValid() && Ally.IsValid())) return Finish();
 				auto* allyController = Cast<AAIController>(Ally->GetController());
-				if (!Test.TestTrue(TEXT("White droid has a running AI controller"), allyController && allyController->GetBrainComponent())) return Finish();
+				if (!Test.TestTrue(TEXT("Striker has a running AI controller"), allyController && allyController->GetBrainComponent())) return Finish();
 				allyController->GetBrainComponent()->StopLogic(TEXT("Isolate the single-shot firing lane"));
 				allyController->StopMovement();
 				AllyStart = Ally->GetActorLocation();
@@ -313,7 +313,7 @@ namespace RifleReviewTests
 				}
 				if (world->GetTimeSeconds() < SettleTime && (getPosition() < .08f || traveled < 60.)) return false;
 				Test.TestTrue(TEXT("AI closed distance with a changing gait"), traveled > 60. && Stride > 12.);
-				auto* blend = LoadObject<UBlendSpace>(nullptr, TEXT("/Game/05_BlendSpace/Droids/Military/BS_Military_Ironsights.BS_Military_Ironsights"));
+				auto* blend = LoadObject<UBlendSpace>(nullptr, TEXT("/Game/05_BlendSpace/Ranger/Locomotion/BS_Ranger_Ironsights_2D.BS_Ranger_Ironsights_2D"));
 				Test.TestTrue(TEXT("Actual approach speed matches the authored walking sample"), blend && FMath::Abs(PeakWalkSpeed - blend->GetBlendParameter(1).Max) < 2.);
 				Test.TestTrue(TEXT("Shooter settled at the start of the next windup"), bPreparing && Shooter->GetVelocity().Size2D() < 5.);
 				Test.AddInfo(FString::Printf(TEXT("Locomotion: AI traveled %.1f cm, peak %.1f cm/s, foot separation vector changed %.1f cm, windup speed %.1f cm/s"), traveled, PeakWalkSpeed, Stride, Shooter->GetVelocity().Size2D()));

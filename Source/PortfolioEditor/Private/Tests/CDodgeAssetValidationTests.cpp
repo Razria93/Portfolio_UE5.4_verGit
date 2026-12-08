@@ -24,7 +24,7 @@ namespace DodgeAssetValidationTest
 	}
 	AActor* StellarDefaults()
 	{
-		auto* Blueprint = LoadObject<UBlueprint>(nullptr, TEXT("/Game/01_Character/01_Player/BP_CPlayer_Stellar"));
+		auto* Blueprint = LoadObject<UBlueprint>(nullptr, TEXT("/Game/01_Character/01_Player/Stellar/BP_Player_Stellar"));
 		return Blueprint && Blueprint->GeneratedClass ? Cast<AActor>(Blueprint->GeneratedClass->GetDefaultObject()) : nullptr;
 	}
 	const FReactionData* PerfectRow(AActor* Defaults)

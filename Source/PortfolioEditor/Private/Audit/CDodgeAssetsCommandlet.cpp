@@ -114,7 +114,7 @@ int32 UCDodgeAssetsCommandlet::Main(const FString& Params)
 		float requestedStart = .01f, requestedEnd = .3f;
 		const bool hasStart = FParse::Value(*Params, TEXT("StartTime="), requestedStart);
 		const bool hasEnd = FParse::Value(*Params, TEXT("EndTime="), requestedEnd);
-		auto* bp = LoadObject<UBlueprint>(nullptr, TEXT("/Game/01_Character/01_Player/BP_CPlayer_Stellar"));
+		auto* bp = LoadObject<UBlueprint>(nullptr, TEXT("/Game/01_Character/01_Player/Stellar/BP_Player_Stellar"));
 		auto* cdo = bp && bp->GeneratedClass ? Cast<AActor>(bp->GeneratedClass->GetDefaultObject()) : nullptr;
 		auto* reactions = cdo ? cdo->FindComponentByClass<UCReactionComponent>() : nullptr;
 		auto* feedback = cdo ? cdo->FindComponentByClass<UCReactionFeedbackComponent>() : nullptr;
@@ -207,7 +207,7 @@ int32 UCDodgeAssetsCommandlet::Main(const FString& Params)
 	{
 		const bool bVerify = FParse::Param(*Params, TEXT("Verify"));
 		if (bApply && bVerify) return 1;
-		auto* bp = LoadObject<UBlueprint>(nullptr, TEXT("/Game/01_Character/01_Player/BP_CPlayer_Stellar"));
+		auto* bp = LoadObject<UBlueprint>(nullptr, TEXT("/Game/01_Character/01_Player/Stellar/BP_Player_Stellar"));
 		auto* cdo = bp && bp->GeneratedClass ? Cast<AActor>(bp->GeneratedClass->GetDefaultObject()) : nullptr;
 		auto* reactions = cdo ? cdo->FindComponentByClass<UCReactionComponent>() : nullptr;
 		auto* defense = cdo ? cdo->FindComponentByClass<UCDefenseComponent>() : nullptr;
@@ -279,8 +279,8 @@ int32 UCDodgeAssetsCommandlet::Main(const FString& Params)
 	// Narrow, explicit migration. Does not touch montage, Niagara or combo settings.
 	if (FParse::Param(*Params, TEXT("CounterTrailAttachment")))
 	{
-		auto* mesh = LoadObject<USkeletalMesh>(nullptr, TEXT("/Game/06_Weapon/Asset/SciFi_Sword/scifi_sword"));
-		auto* data = LoadObject<UWeaponTrailDataAsset>(nullptr, TEXT("/Game/09_DataAsset/DA_WeaponTrail_SciFiSword"));
+		auto* mesh = LoadObject<USkeletalMesh>(nullptr, TEXT("/Game/06_Weapon/SciFiSword/Meshes/SKM_Scifi_Sword"));
+		auto* data = LoadObject<UWeaponTrailDataAsset>(nullptr, TEXT("/Game/09_DataAsset/Stellar/WeaponTrail/DA_WeaponTrail_SciFiSword"));
 		if (!mesh || !mesh->GetSkeleton() || !data) return 1;
 		auto* skeleton = mesh->GetSkeleton();
 		auto* current = data->TrailDefinitions.FindByPredicate([](const FWeaponTrailDefinition& D) { return D.TriggerKey == TEXT("CounterRush_Trail"); });
@@ -345,7 +345,7 @@ int32 UCDodgeAssetsCommandlet::Main(const FString& Params)
 		if (endFraction <= 0.) return 1;
 		const FVector fittedSpan = span * endFraction;
 		const FVector center = start->RelativeLocation + fittedSpan * .5;
-		auto* weaponClass = LoadClass<AActor>(nullptr, TEXT("/Game/06_Weapon/BP_CWeaponActor_SciFi_Sword.BP_CWeaponActor_SciFi_Sword_C"));
+		auto* weaponClass = LoadClass<AActor>(nullptr, TEXT("/Game/06_Weapon/SciFiSword/BP_Weapon_SciFiSword.BP_Weapon_SciFiSword_C"));
 		auto* weaponDefault = weaponClass ? weaponClass->GetDefaultObject<AActor>() : nullptr;
 		auto* weaponMesh = weaponDefault ? weaponDefault->FindComponentByClass<USkeletalMeshComponent>() : nullptr;
 		if (!weaponMesh) return 1;
@@ -386,9 +386,9 @@ int32 UCDodgeAssetsCommandlet::Main(const FString& Params)
 	if (FParse::Param(*Params, TEXT("WeaponGlowOnly")))
 	{
 		TMap<UAnimMontage*, bool> montages;
-		for (const FString suffix : {FString(), FString(TEXT("_Stellar"))})
+		for (bool bStellar : { false, true })
 		{
-			auto* bp = LoadObject<UBlueprint>(nullptr, *(TEXT("/Game/01_Character/01_Player/BP_CPlayer") + suffix));
+			auto* bp = LoadObject<UBlueprint>(nullptr, bStellar ? TEXT("/Game/01_Character/01_Player/Stellar/BP_Player_Stellar") : TEXT("/Game/01_Character/01_Player/Quinn/BP_Player_Quinn"));
 			auto* cdo = bp && bp->GeneratedClass ? Cast<AActor>(bp->GeneratedClass->GetDefaultObject()) : nullptr;
 			if (!cdo) return 1;
 			auto* reactions = cdo->FindComponentByClass<UCReactionComponent>();
@@ -452,7 +452,7 @@ int32 UCDodgeAssetsCommandlet::Main(const FString& Params)
 	// Narrow authoring path: preserve all other user-edited BP and montage settings.
 	if (FParse::Param(*Params, TEXT("HairOnly")))
 	{
-		UBlueprint* bp = LoadObject<UBlueprint>(nullptr, TEXT("/Game/01_Character/01_Player/BP_CPlayer_Stellar"));
+		UBlueprint* bp = LoadObject<UBlueprint>(nullptr, TEXT("/Game/01_Character/01_Player/Stellar/BP_Player_Stellar"));
 		AActor* cdo = bp && bp->GeneratedClass ? Cast<AActor>(bp->GeneratedClass->GetDefaultObject()) : nullptr;
 		auto* feedback = cdo ? cdo->FindComponentByClass<UCReactionFeedbackComponent>() : nullptr;
 		if (!feedback) return 1;
@@ -474,13 +474,13 @@ int32 UCDodgeAssetsCommandlet::Main(const FString& Params)
 	if (!bApply)
 	{
 		// Follow authored references. Fixed paths below belong only to explicit legacy bootstrap.
-		for (const FString Suffix : {FString(), FString(TEXT("_Stellar"))})
+		for (bool bStellar : { false, true })
 		{
-			const FString BlueprintPath = TEXT("/Game/01_Character/01_Player/BP_CPlayer") + Suffix;
+			const FString BlueprintPath = bStellar ? TEXT("/Game/01_Character/01_Player/Stellar/BP_Player_Stellar") : TEXT("/Game/01_Character/01_Player/Quinn/BP_Player_Quinn");
 			const auto* Blueprint = LoadObject<UBlueprint>(nullptr, *BlueprintPath);
 			auto* Defaults = Blueprint && Blueprint->GeneratedClass ? Cast<AActor>(Blueprint->GeneratedClass->GetDefaultObject()) : nullptr;
 			FString Error;
-			if (!DodgeAssetValidation::ValidatePlayer(Defaults, !Suffix.IsEmpty(), Error))
+			if (!DodgeAssetValidation::ValidatePlayer(Defaults, bStellar, Error))
 			{
 				UE_LOG(LogTemp, Error, TEXT("DodgeAssets %s: %s"), *BlueprintPath, *Error);
 				return 1;
@@ -489,15 +489,13 @@ int32 UCDodgeAssetsCommandlet::Main(const FString& Params)
 		}
 		return 0;
 	}
-	const FString bodyPath = TEXT("/Game/CharacterOverlay/Materials/Material_Instance/MI_Fresnel");
+	const FString bodyPath = TEXT("/Game/07_FX/Shared/Overlay/Materials/MI_Fresnel");
 	UMaterialInterface* body = LoadObject<UMaterialInterface>(nullptr, *bodyPath, nullptr, LOAD_NoWarn);
 	if (!body) return 1;
-	const FString root = TEXT("/Game/04_Montage/Dodge/");
 	for (const FString variant : { FString(TEXT("Default")), FString(TEXT("Stellar")) })
 	{
 		const bool bStellar = variant == TEXT("Stellar");
-		const FString suffix = bStellar ? TEXT("_Stellar") : TEXT("");
-		UBlueprint* bp = LoadObject<UBlueprint>(nullptr, *(TEXT("/Game/01_Character/01_Player/BP_CPlayer") + suffix));
+		UBlueprint* bp = LoadObject<UBlueprint>(nullptr, bStellar ? TEXT("/Game/01_Character/01_Player/Stellar/BP_Player_Stellar") : TEXT("/Game/01_Character/01_Player/Quinn/BP_Player_Quinn"));
 		AActor* cdo = bp && bp->GeneratedClass ? Cast<AActor>(bp->GeneratedClass->GetDefaultObject()) : nullptr;
 		if (!cdo) return 1;
 		auto* reactions = cdo->FindComponentByClass<UCReactionComponent>();
@@ -522,12 +520,11 @@ int32 UCDodgeAssetsCommandlet::Main(const FString& Params)
 			const auto& parts = Field<TArray<FName>>(feedback, TEXT("PerfectBodyParts"));
 			if (bStellar && (!parts.Contains(TEXT("HEAD")) || !parts.Contains(TEXT("NECK")))) return 1;
 		}
-		const FString montageSuffix = bStellar ? TEXT("_B_Root_Stellar") : TEXT("");
-		const FString perfectPath = root + variant + TEXT("/M_PerfectDodge") + montageSuffix;
+		const FString perfectPath = bStellar ? TEXT("/Game/04_Montage/Stellar/Dodge/Perfect/AM_Stellar_PerfectDodge_B") : TEXT("/Game/04_Montage/Quinn/Dodge/Perfect/AM_Quinn_PerfectDodge");
 		UAnimMontage* perfect = LoadObject<UAnimMontage>(nullptr, *perfectPath, nullptr, LOAD_NoWarn);
 		if (!perfect && bApply)
 		{
-			UAnimMontage* dodge = LoadObject<UAnimMontage>(nullptr, *(root + variant + TEXT("/M_Dodge") + montageSuffix));
+			UAnimMontage* dodge = LoadObject<UAnimMontage>(nullptr, bStellar ? TEXT("/Game/04_Montage/Stellar/Dodge/Normal/AM_Stellar_Dodge_B") : TEXT("/Game/04_Montage/Quinn/Dodge/Normal/AM_Quinn_Dodge"));
 			perfect = Copy(dodge, perfectPath);
 			if (!perfect) return 1;
 			perfect->Notifies.Reset();
@@ -584,7 +581,7 @@ int32 UCDodgeAssetsCommandlet::Main(const FString& Params)
 		else if (!found || found->Montage != perfect || found->ReactionExecutorKey != UCReaction_PerfectDodge::StaticClass()) return 1;
 		if (bStellar)
 		{
-			const FString sequencePath = TEXT("/Game/03_Animation/Counter/CounterRush_Locked");
+			const FString sequencePath = TEXT("/Game/03_Animation/Stellar/Counter/Rush/AS_Stellar_CounterRush_Locked");
 			UAnimSequence* sequence = LoadObject<UAnimSequence>(nullptr, *sequencePath, nullptr, LOAD_NoWarn);
 			// Source was deliberately removed during asset consolidation. Never recreate stale paths.
 			if (!sequence || !sequence->bForceRootLock || sequence->bEnableRootMotion) return 1;
@@ -596,7 +593,7 @@ int32 UCDodgeAssetsCommandlet::Main(const FString& Params)
 				if (!DodgeAssets::Save(sequence)) return 1;
 			}
 			if (!sequence->Notifies.IsEmpty()) return 1;
-			const FString rushPath = TEXT("/Game/04_Montage/Counter/M_CounterRush_Stellar");
+			const FString rushPath = TEXT("/Game/04_Montage/Stellar/Counter/Rush/AM_Stellar_CounterRush");
 			UAnimMontage* rush = LoadObject<UAnimMontage>(nullptr, *rushPath, nullptr, LOAD_NoWarn);
 			if (!rush && bApply)
 			{
@@ -618,7 +615,7 @@ int32 UCDodgeAssetsCommandlet::Main(const FString& Params)
 				if (!DodgeAssets::Save(rush)) return 1;
 			}
 			if (!rush) return 1;
-			UWeaponTrailDataAsset* trails = LoadObject<UWeaponTrailDataAsset>(nullptr, TEXT("/Game/09_DataAsset/DA_WeaponTrail_ScifiSword"));
+			UWeaponTrailDataAsset* trails = LoadObject<UWeaponTrailDataAsset>(nullptr, TEXT("/Game/09_DataAsset/Stellar/WeaponTrail/DA_WeaponTrail_SciFiSword"));
 			if (!trails) return 1;
 			const FName rushTrail = TEXT("CounterRush_Trail");
 			const auto* originalTrail = trails->TrailDefinitions.FindByPredicate([](const FWeaponTrailDefinition& InDefinition)

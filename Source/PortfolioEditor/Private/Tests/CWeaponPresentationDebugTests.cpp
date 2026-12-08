@@ -89,8 +89,8 @@ bool FWeaponDiagnosticRuntimeTest::RunTest(const FString&)
  FVars Vars(*this);
  for(const TCHAR* Name:{TEXT("Portfolio.DebugOverlay.Player.Enabled"),TEXT("Portfolio.DebugOverlay.Player.WeaponPresentation.Enabled"),TEXT("Portfolio.DebugOverlay.WeaponPresentation.Enabled")})Vars.Set(Name,TEXT("1"));
  for(const TCHAR* Name:{TEXT("Portfolio.DebugOverlay.Feedback.Enabled"),TEXT("Portfolio.DebugOverlay.WeaponPresentation.DrawSockets"),TEXT("Portfolio.DebugOverlay.WeaponPresentation.DrawPivot"),TEXT("Portfolio.DebugOverlay.WeaponPresentation.DrawTrailAnchor"),TEXT("Portfolio.DebugOverlay.WeaponPresentation.DrawHistory")})Vars.Set(Name,TEXT("0"));
- auto* WeaponClass=LoadClass<ACWeaponActor>(nullptr,TEXT("/Game/06_Weapon/BP_CWeaponActor_SciFi_Sword.BP_CWeaponActor_SciFi_Sword_C"));
- auto* Sword=LoadObject<USkeletalMesh>(nullptr,TEXT("/Game/06_Weapon/Asset/SciFi_Sword/scifi_sword"));
+ auto* WeaponClass=LoadClass<ACWeaponActor>(nullptr,TEXT("/Game/06_Weapon/SciFiSword/BP_Weapon_SciFiSword.BP_Weapon_SciFiSword_C"));
+ auto* Sword=LoadObject<USkeletalMesh>(nullptr,TEXT("/Game/06_Weapon/SciFiSword/Meshes/SKM_Scifi_Sword"));
  if(!TestNotNull(TEXT("Weapon BP"),WeaponClass)||!TestNotNull(TEXT("Mesh"),Sword))return false;
  UWorld* World=UWorld::CreateWorld(EWorldType::Game,false);GEngine->CreateNewWorldContext(EWorldType::Game).SetCurrentWorld(World);
  ACharacter* Owner=World->SpawnActor<ACharacter>();ACWeaponActor* Weapon=World->SpawnActor<ACWeaponActor>(WeaponClass);

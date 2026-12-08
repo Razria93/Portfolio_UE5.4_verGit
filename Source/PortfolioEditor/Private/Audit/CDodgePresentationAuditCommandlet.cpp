@@ -27,12 +27,12 @@ UCDodgePresentationAuditCommandlet::UCDodgePresentationAuditCommandlet()
 
 int32 UCDodgePresentationAuditCommandlet::Main(const FString& Params)
 {
-	UMaterial* material = LoadObject<UMaterial>(nullptr, TEXT("/Game/CharacterOverlay/Materials/M_Fresnel_D"));
+	UMaterial* material = LoadObject<UMaterial>(nullptr, TEXT("/Game/07_FX/Shared/Overlay/Materials/M_Fresnel_D"));
 	if (!material) return 1;
 	UE_LOG(LogTemp, Display, TEXT("PresentationAudit Material=%s Blend=%d"), *material->GetPathName(), int32(material->BlendMode));
 	const auto* outputs = material->GetEditorOnlyData();
 	UE_LOG(LogTemp, Display, TEXT("Outputs Emissive=%s Opacity=%s"), *GetNameSafe(outputs->EmissiveColor.Expression), *GetNameSafe(outputs->Opacity.Expression));
-	UMaterialInstance* instance = LoadObject<UMaterialInstance>(nullptr, TEXT("/Game/CharacterOverlay/Materials/Material_Instance/MI_Fresnel"));
+	UMaterialInstance* instance = LoadObject<UMaterialInstance>(nullptr, TEXT("/Game/07_FX/Shared/Overlay/Materials/MI_Fresnel"));
 	if (!instance) return 1;
 	for (const auto& scalar : instance->ScalarParameterValues)
 		UE_LOG(LogTemp, Display, TEXT("MI Scalar %s=%f"), *scalar.ParameterInfo.Name.ToString(), scalar.ParameterValue);
@@ -51,10 +51,10 @@ int32 UCDodgePresentationAuditCommandlet::Main(const FString& Params)
 		}
 	}
 	for (const TCHAR* path : {
-		TEXT("/Game/01_Character/01_Player/BP_CPlayer_Stellar"),
-		TEXT("/Game/01_Character/02_Enemy/BP_CEnemy"),
-		TEXT("/Game/06_Weapon/BP_CWeaponActor_Sword"),
-		TEXT("/Game/06_Weapon/BP_CWeaponActor_SciFi_Sword") })
+		TEXT("/Game/01_Character/01_Player/Stellar/BP_Player_Stellar"),
+		TEXT("/Game/01_Character/02_Enemy/Quinn/BP_Enemy_Quinn"),
+		TEXT("/Game/06_Weapon/Sword/BP_Weapon_Sword"),
+		TEXT("/Game/06_Weapon/SciFiSword/BP_Weapon_SciFiSword") })
 	{
 		UBlueprint* bp = LoadObject<UBlueprint>(nullptr, path);
 		if (!bp || !bp->SimpleConstructionScript) return 1;
@@ -114,9 +114,9 @@ int32 UCDodgePresentationAuditCommandlet::Main(const FString& Params)
 		}
 	}
 	for (const TCHAR* path : {
-		TEXT("/Game/07_FX/VFX/SwordTrailVFX/Niagara/NS_Trail_Tech"),
-		TEXT("/Game/07_FX/VFX/SwordTrailVFX/Niagara/NS_Trail_Water"),
-		TEXT("/Game/07_FX/VFX/CombatVFX/HealPositive/NS/Vfx_SpeedUp") })
+		TEXT("/Game/07_FX/Shared/WeaponTrail/Niagara/NS_Trail_Tech"),
+		TEXT("/Game/07_FX/Shared/WeaponTrail/Niagara/NS_Trail_Water"),
+		TEXT("/Game/07_FX/Shared/Buff/Niagara/NS_Vfx_SpeedUp") })
 	{
 		UNiagaraSystem* system = LoadObject<UNiagaraSystem>(nullptr, path);
 		if (!system) return 1;

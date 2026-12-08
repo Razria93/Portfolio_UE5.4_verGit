@@ -292,7 +292,7 @@ git lfs pull
 | 맵 | 콘텐츠 브라우저 패키지 경로 |
 | --- | --- |
 | Annihilator 보스전 · 기본 맵 | `/Game/99_Environment/SciFi/Maps/Annihilator/L_SciFi_Annihilator` |
-| 드로이드 일반전 · 화이트와 밀리터리 | `/Game/99_Environment/Droids/Maps/L_Droid_Skirmish` |
+| 드로이드 일반전 · Striker와 Ranger | `/Game/99_Environment/Droids/Maps/L_Droid_Skirmish` |
 
 [전투 조작 안내](Scripts/Release/FinalSciFiContent_KR.md) · [W09 검증 결과](Docs/01_Work_List/W09_Boss_Encounter/W09_Encounter_Release_KR.md)
 

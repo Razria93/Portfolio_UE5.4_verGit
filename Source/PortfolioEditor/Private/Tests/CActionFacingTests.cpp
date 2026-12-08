@@ -586,8 +586,8 @@ bool FActionFacingRootMotionTest::RunTest(const FString& Parameters)
 	using namespace ActionFacingTest;
 	FFixture f;
 	f.World->InitializeActorsForPlay(FURL());
-	UClass* stellarClass = LoadClass<ACPlayer>(nullptr, TEXT("/Game/01_Character/01_Player/BP_CPlayer_Stellar.BP_CPlayer_Stellar_C"));
-	UAnimMontage* source = LoadObject<UAnimMontage>(nullptr, TEXT("/Game/04_Montage/Combat/Sword/Stellar/Combo/Attack_Combo_01_01_Anim_Stellar_Montage.Attack_Combo_01_01_Anim_Stellar_Montage"));
+	UClass* stellarClass = LoadClass<ACPlayer>(nullptr, TEXT("/Game/01_Character/01_Player/Stellar/BP_Player_Stellar.BP_Player_Stellar_C"));
+	UAnimMontage* source = LoadObject<UAnimMontage>(nullptr, TEXT("/Game/04_Montage/Stellar/Attack/Combo01/AM_Stellar_Combo_01_01.AM_Stellar_Combo_01_01"));
 	if (!TestNotNull(TEXT("Stellar class"), stellarClass) || !TestNotNull(TEXT("Authored attack montage"), source)) return false;
 	USkeletalMeshComponent* mesh = f.Player->GetMesh();
 	mesh->SetSkeletalMesh(stellarClass->GetDefaultObject<ACPlayer>()->GetMesh()->GetSkeletalMeshAsset());

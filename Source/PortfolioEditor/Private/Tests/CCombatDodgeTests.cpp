@@ -120,11 +120,11 @@ namespace CombatDodgeTest
 			UCHealthComponent* attackerHealth = NewObject<UCHealthComponent>(Attacker);
 			Attacker->AddInstanceComponent(attackerHealth);
 			attackerHealth->InitializeHealth(100.f, 100.f, EMaxHPUpdatePolicy::ClampCurrent);
-			USkeletalMesh* mesh = LoadObject<USkeletalMesh>(nullptr, TEXT("/Game/01_Character/Regacy/Mesh/SK_Mannequin.SK_Mannequin"));
+			USkeletalMesh* mesh = LoadObject<USkeletalMesh>(nullptr, TEXT("/Game/01_Character/Asset/Mannequin/Legacy/SKM_Mannequin.SKM_Mannequin"));
 			Player->GetMesh()->SetSkeletalMesh(mesh);
 			Player->GetMesh()->SetAnimInstanceClass(UCMontageProbeAnimInstance::StaticClass());
 			Player->GetMesh()->InitAnim(true);
-			UAnimMontage* source = LoadObject<UAnimMontage>(nullptr, TEXT("/Game/04_Montage/Dodge/Default/M_Dodge.M_Dodge"));
+			UAnimMontage* source = LoadObject<UAnimMontage>(nullptr, TEXT("/Game/04_Montage/Quinn/Dodge/Normal/AM_Quinn_Dodge.AM_Quinn_Dodge"));
 			if (source)
 			{
 				Montage = DuplicateObject<UAnimMontage>(source, GetTransientPackage());
@@ -218,7 +218,7 @@ bool FRepeatedParryTest::RunTest(const FString&)
 	if (!TestNotNull(TEXT("Fixture montage"), f.Montage)) return false;
 
 	UClass* stellar = LoadClass<ACPlayer>(nullptr,
-		TEXT("/Game/01_Character/01_Player/BP_CPlayer_Stellar.BP_CPlayer_Stellar_C"));
+		TEXT("/Game/01_Character/01_Player/Stellar/BP_Player_Stellar.BP_Player_Stellar_C"));
 	if (!TestNotNull(TEXT("Main Stellar class"), stellar)) return false;
 	const ACPlayer* playerDefaults = stellar->GetDefaultObject<ACPlayer>();
 	auto* authoredActions = playerDefaults->FindComponentByClass<UCActionComponent>();
@@ -257,9 +257,10 @@ bool FRepeatedParryTest::RunTest(const FString&)
 	const auto* parryEntry = Field<TArray<FReactionData>>(authoredReactions, TEXT("ReactionDatas"))
 		.FindByPredicate([](const FReactionData& InData)
 		{
-			return InData.ReactionDataKey.ReactionType == EReactionType::Parry;
+			return InData.ReactionDataKey.ReactionType == EReactionType::Parry
+				&& InData.ReactionDataKey.ReactionIndex == INDEX_NONE;
 		});
-	if (!TestNotNull(TEXT("Authored parry reaction"), parryEntry)) return false;
+	if (!TestNotNull(TEXT("Authored parry reaction for a contact without an impact point"), parryEntry)) return false;
 
 	FReactionData parry = *parryEntry;
 	FExecutionInterventionParticipantFilter guardFilter;
@@ -512,11 +513,11 @@ bool FPerfectDodgeLifecycleTest::RunTest(const FString& Parameters)
 	if (!TestNotNull(TEXT("Montage loaded"), f.Montage)) return false;
 	auto* feedback = f.References.ReactionFeedbackComponent;
 	feedback->InitializeReferences(f.References);
-	UMaterialInterface* glow = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/CharacterOverlay/Materials/Material_Instance/MI_Fresnel"));
+	UMaterialInterface* glow = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/07_FX/Shared/Overlay/Materials/MI_Fresnel"));
 	if (!TestNotNull(TEXT("Glow material loaded"), glow)) return false;
 	Field<UMaterialInterface*>(feedback, TEXT("PerfectBodyMaterial")) = glow;
 	Field<UMaterialInterface*>(feedback, TEXT("CounterWeaponMaterial")) = glow;
-	UClass* weaponClass = LoadClass<ACWeaponActor>(nullptr, TEXT("/Game/06_Weapon/BP_CWeaponActor_Sword.BP_CWeaponActor_Sword_C"));
+	UClass* weaponClass = LoadClass<ACWeaponActor>(nullptr, TEXT("/Game/06_Weapon/Sword/BP_Weapon_Sword.BP_Weapon_Sword_C"));
 	if (!TestNotNull(TEXT("Authored weapon class"), weaponClass)) return false;
 	Field<ACWeaponActor*>(f.References.WeaponComponent, TEXT("WeaponActor")) = f.World->SpawnActor<ACWeaponActor>(weaponClass);
 	Field<FDefenseDodgeTuning>(f.Defense, TEXT("DodgeTuning")).PerfectEnd = 0.18f;
@@ -620,8 +621,8 @@ bool FWeaponGlowOwnershipTest::RunTest(const FString& Parameters)
 	FFixture f;
 	auto* feedback = f.References.ReactionFeedbackComponent;
 	feedback->InitializeReferences(f.References);
-	feedback->CounterWeaponMaterial = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/CharacterOverlay/Materials/Material_Instance/MI_Fresnel"));
-	UClass* weaponClass = LoadClass<ACWeaponActor>(nullptr, TEXT("/Game/06_Weapon/BP_CWeaponActor_Sword.BP_CWeaponActor_Sword_C"));
+	feedback->CounterWeaponMaterial = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/07_FX/Shared/Overlay/Materials/MI_Fresnel"));
+	UClass* weaponClass = LoadClass<ACWeaponActor>(nullptr, TEXT("/Game/06_Weapon/Sword/BP_Weapon_Sword.BP_Weapon_Sword_C"));
 	if (!TestNotNull(TEXT("Weapon class"), weaponClass) || !TestNotNull(TEXT("Material"), feedback->CounterWeaponMaterial)) return false;
 	Field<ACWeaponActor*>(f.References.WeaponComponent, TEXT("WeaponActor")) = f.World->SpawnActor<ACWeaponActor>(weaponClass);
 	FReactionData data;
@@ -743,7 +744,7 @@ bool FDodgeAuthoredPlaybackTest::RunTest(const FString& Parameters)
 
 	// Prepare the authored assets before the real-time counter opportunity starts.
 	USkeletalMesh* stellar = LoadObject<USkeletalMesh>(nullptr, TEXT("/Game/01_Character/Asset/StellarGirlCeleste/Mesh/SK_Celeste_01"));
-	UClass* playerClass = LoadClass<ACPlayer>(nullptr, TEXT("/Game/01_Character/01_Player/BP_CPlayer_Stellar.BP_CPlayer_Stellar_C"));
+	UClass* playerClass = LoadClass<ACPlayer>(nullptr, TEXT("/Game/01_Character/01_Player/Stellar/BP_Player_Stellar.BP_Player_Stellar_C"));
 	ACPlayer* playerDefaults = playerClass ? Cast<ACPlayer>(playerClass->GetDefaultObject()) : nullptr;
 	UCActionComponent* authoredActions = playerDefaults ? playerDefaults->FindComponentByClass<UCActionComponent>() : nullptr;
 	if (!TestNotNull(TEXT("Authored action configuration"), authoredActions)) return false;
@@ -761,7 +762,7 @@ bool FDodgeAuthoredPlaybackTest::RunTest(const FString& Parameters)
 	FSkinnedAssetCompilingManager::Get().FinishCompilation({ stellar });
 
 	f.References.ReactionFeedbackComponent->InitializeReferences(f.References);
-	UAnimMontage* normal = LoadObject<UAnimMontage>(nullptr, TEXT("/Game/04_Montage/Dodge/Default/M_Dodge"));
+	UAnimMontage* normal = LoadObject<UAnimMontage>(nullptr, TEXT("/Game/04_Montage/Quinn/Dodge/Normal/AM_Quinn_Dodge"));
 	f.Montage = normal;
 	TestTrue(TEXT("Original dodge starts"), f.Actions->ApplyActionDecision(f.MakeStart()));
 	auto* anim = CastChecked<UCMontageProbeAnimInstance>(f.Player->GetMesh()->GetAnimInstance());
@@ -773,7 +774,7 @@ bool FDodgeAuthoredPlaybackTest::RunTest(const FString& Parameters)
 	data.ReactionDataKey.MatchMode = EReactionDataMatchMode::Global;
 	data.ReactionDataKey.ReactionType = EReactionType::PerfectDodge;
 	data.ReactionExecutorKey = UCReaction_PerfectDodge::StaticClass();
-	data.Montage = LoadObject<UAnimMontage>(nullptr, TEXT("/Game/04_Montage/Dodge/Default/M_PerfectDodge"));
+	data.Montage = LoadObject<UAnimMontage>(nullptr, TEXT("/Game/04_Montage/Quinn/Dodge/Perfect/AM_Quinn_PerfectDodge"));
 	if (!TestNotNull(TEXT("Authored perfect montage"), data.Montage)) return false;
 	Field<TMap<FReactionDataKey, FReactionData>>(f.References.ReactionComponent, TEXT("ReactionDataMap")).Add(data.ReactionDataKey, data);
 	TestTrue(TEXT("Dodge before authored perfect"), f.Actions->ApplyActionDecision(f.MakeStart()));
@@ -840,7 +841,7 @@ bool FDodgeAuthoredPlaybackTest::RunTest(const FString& Parameters)
 	FActionData followupData = rushData;
 	followupData.ActionDataKey.ActionType = EActionType::CounterAttack;
 	followupData.ActionExecutorKey = UCAction_CounterAttack::StaticClass();
-	const TCHAR* authoredPath = TEXT("/Game/04_Montage/Counter/M_CounterAttack_Combo_Stellar_Celeste04");
+	const TCHAR* authoredPath = TEXT("/Game/04_Montage/Stellar/Counter/Combo/AM_Stellar_CounterAttack_Combo");
 	if (FPackageName::DoesPackageExist(authoredPath))
 	{
 		followupData.Montage = LoadObject<UAnimMontage>(nullptr, authoredPath);
@@ -1432,7 +1433,7 @@ bool FBodyGlowOwnershipTest::RunTest(const FString& Parameters)
 		if (!TestNotNull(TEXT("Fixture montage"), f.Montage)) return false;
 		auto* feedback = f.References.ReactionFeedbackComponent;
 		feedback->InitializeReferences(f.References);
-		auto* glow = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/CharacterOverlay/Materials/Material_Instance/MI_Fresnel"));
+		auto* glow = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/07_FX/Shared/Overlay/Materials/MI_Fresnel"));
 		if (!TestNotNull(TEXT("Body glow material"), glow)) return false;
 		feedback->PerfectBodyMaterial = feedback->CounterWeaponMaterial = glow;
 		Field<FDefenseDodgeTuning>(f.Defense, TEXT("DodgeTuning")).PerfectEnd = .18f;
@@ -1516,7 +1517,7 @@ bool FBodyGlowOwnershipTest::RunTest(const FString& Parameters)
 		}
 		else if (scenario == 3)
 		{
-			UClass* weaponClass = LoadClass<ACWeaponActor>(nullptr, TEXT("/Game/06_Weapon/BP_CWeaponActor_Sword.BP_CWeaponActor_Sword_C"));
+			UClass* weaponClass = LoadClass<ACWeaponActor>(nullptr, TEXT("/Game/06_Weapon/Sword/BP_Weapon_Sword.BP_Weapon_Sword_C"));
 			if (!TestNotNull(TEXT("Weapon class for transfer"), weaponClass)) return false;
 			Field<ACWeaponActor*>(f.References.WeaponComponent, TEXT("WeaponActor")) = f.World->SpawnActor<ACWeaponActor>(weaponClass);
 			feedback->StartWeaponGlow(false, generation, 1.f, .08f, .18f, 8.f);

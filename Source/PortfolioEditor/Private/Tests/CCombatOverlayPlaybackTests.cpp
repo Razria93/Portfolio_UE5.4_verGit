@@ -10,7 +10,7 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCombatOverlayOwnershipTest, "Portfolio.Combat.
 bool FCombatOverlayOwnershipTest::RunTest(const FString& Parameters)
 {
 	UMaterialInterface* material = LoadObject<UMaterialInterface>(nullptr,
-		TEXT("/Game/CharacterOverlay/Materials/Material_Instance/MI_Fresnel"));
+		TEXT("/Game/07_FX/Shared/Overlay/Materials/MI_Fresnel"));
 	if (!TestNotNull(TEXT("Restored Fresnel asset"), material)) return false;
 	USkeletalMeshComponent* first = NewObject<USkeletalMeshComponent>();
 	USkeletalMeshComponent* second = NewObject<USkeletalMeshComponent>();
