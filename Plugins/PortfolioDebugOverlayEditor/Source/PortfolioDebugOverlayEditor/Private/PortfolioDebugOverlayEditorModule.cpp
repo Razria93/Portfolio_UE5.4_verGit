@@ -1,6 +1,7 @@
 #include "PortfolioDebugOverlayEditorModule.h"
 
 #include "SPortfolioDebugOverlayEditorWidget.h"
+#include "FPortfolioDebugOverlayEditorCVarAccess.h"
 #include "FPortfolioDebugOverlayEditorPIEControl.h"
 
 #include "Framework/Commands/UIAction.h"
@@ -23,6 +24,7 @@ namespace
 
 void FPortfolioDebugOverlayEditorModule::StartupModule()
 {
+	PortfolioDebugOverlayEditorCVarAccess::Initialize();
 	PortfolioDebugOverlayEditorPIEControl::Initialize();
 	FGlobalTabmanager::Get()->RegisterNomadTabSpawner(
 		DebugOverlayTabName,
@@ -41,6 +43,7 @@ void FPortfolioDebugOverlayEditorModule::ShutdownModule()
 	UToolMenus::UnregisterOwner(this);
 
 	FGlobalTabmanager::Get()->UnregisterNomadTabSpawner(DebugOverlayTabName);
+	PortfolioDebugOverlayEditorCVarAccess::Shutdown();
 }
 
 // ===== Menu Registration =====

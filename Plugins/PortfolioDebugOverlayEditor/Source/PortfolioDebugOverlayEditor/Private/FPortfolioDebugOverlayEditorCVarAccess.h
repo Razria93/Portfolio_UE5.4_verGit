@@ -6,6 +6,9 @@ class IConsoleVariable;
 
 namespace PortfolioDebugOverlayEditorCVarAccess
 {
+	void Initialize();
+	void Shutdown();
+
 	// ===== Generic CVar Access =====
 
 	IConsoleVariable* FindCVar(const TCHAR* InName);
