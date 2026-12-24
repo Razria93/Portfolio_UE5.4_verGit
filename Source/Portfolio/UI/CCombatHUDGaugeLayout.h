@@ -102,5 +102,11 @@ namespace CombatHUDGauge
 
 			return Column * pitch + unitOffset;
 		}
+
+		float BossLeftEdge(float OriginX, float Scale) const
+		{
+			const int32 width = ColumnX(BossHealthColumns - 1, 0) + Cell;
+			return FMath::RoundToFloat(OriginX + (BossWidth * Scale - width) * 0.5f);
+		}
 	};
 }

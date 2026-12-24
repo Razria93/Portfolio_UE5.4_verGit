@@ -1,9 +1,13 @@
 #include "UI/CCombatHUDWidget.h"
 #include "UI/CCombatHUDGaugeLayout.h"
+#include "UI/CCombatHUDStatusPlate.h"
 #include "UI/CPixelAlignedGaugeImage.h"
 #include "Blueprint/WidgetTree.h"
+#include "Components/Border.h"
 #include "Components/CanvasPanel.h"
 #include "Components/CanvasPanelSlot.h"
+#include "Components/VerticalBox.h"
+#include "Components/VerticalBoxSlot.h"
 #include "Components/Image.h"
 #include "Components/NativeWidgetHost.h"
 #include "Components/TextBlock.h"
@@ -89,6 +93,10 @@ namespace
 	constexpr float PlayerGaugeX = 182.f;
 	constexpr float ResourceValueGap = 16.f;
 	constexpr float ActionSlotSize = 72.f;
+	constexpr int32 StatusFontSize = 11;
+	constexpr float StatusIconSize = 18.f;
+	// BU ink starts 2 units above the potion origin. This leaves 21 clear pixels at 2560 x 1440.
+	constexpr float OverdriveBottomAbovePotion = 23.f;
 
 	// Resource Presentation
 	constexpr int32 MaxBalanceCells = 64;
@@ -105,10 +113,11 @@ namespace
 	const FLinearColor ActionUnavailable(0.48f, 0.52f, 0.54f, 0.45f);
 	const FLinearColor ActionActive(0.4f, 0.95f, 1.f, 1.f);
 	const FLinearColor ParrySuccess(1.f, 0.9f, 0.4f, 1.f);
-	const FLinearColor PerfectDodgeActive(1.f, 0.18f, 0.28f, 1.f);
 	const FLinearColor ActionFrameFill(0.015f, 0.02f, 0.025f, 0.25f);
 	const FLinearColor ActionFrameIdle(0.62f, 0.67f, 0.69f, 0.6f);
 	const FLinearColor ActionCostUnavailable(0.68f, 0.72f, 0.76f, 0.95f);
+	const FLinearColor OverdriveReadyBorder(0.88f, 0.43f, 0.31f, 1.f);
+	const FLinearColor BurstActionActiveTint(1.f, 0.19f, 0.09f, 1.f);
 
 	FLinearColor ResolveActionTint(EHUDActionState State, const FLinearColor& ReadyColor = Ink)
 	{
@@ -122,13 +131,14 @@ namespace
 	}
 
 	void PaintActionSlot(const FHUDActionSlotWidgets& InSlot, EHUDActionState InState, const FLinearColor& InIconTint,
-		bool bOpportunityOpen = false)
+		const FLinearColor* InBorderAccent = nullptr)
 	{
 		if (InSlot.Frame)
 		{
-			const auto& border = InState == EHUDActionState::Active ? ActionActive
-				: InState == EHUDActionState::Ready || bOpportunityOpen ? Ink : ActionFrameIdle;
-			InSlot.Frame->SetBrush(FSlateRoundedBoxBrush(ActionFrameFill, ActionSlotSize * 0.5f, border, 1.f));
+			const FLinearColor& defaultBorder = InState == EHUDActionState::Active ? ActionActive
+				: InState == EHUDActionState::Ready ? Ink : ActionFrameIdle;
+			const FLinearColor& border = InBorderAccent ? *InBorderAccent : defaultBorder;
+			InSlot.Frame->SetBrush(FSlateRoundedBoxBrush(ActionFrameFill, ActionSlotSize * 0.5f, border, InBorderAccent ? 1.75f : 1.f));
 		}
 		if (InSlot.Icon) InSlot.Icon->SetColorAndOpacity(InIconTint);
 	}
@@ -234,6 +244,8 @@ UCCombatHUDWidget::UCCombatHUDWidget(const FObjectInitializer& ObjectInitializer
 	ExecutionIcon = execution.Object;
 	static ConstructorHelpers::FObjectFinder<UTexture2D> lethalExecution(TEXT("/Game/08_UI/CombatHUD/T_HUDActionExecutionLethal"));
 	LethalExecutionIcon = lethalExecution.Object;
+	static ConstructorHelpers::FObjectFinder<UTexture2D> overdriveAction(TEXT("/Game/08_UI/CombatHUD/T_HUDActionOverdrive"));
+	OverdriveActionIcon = overdriveAction.Object;
 
 	static ConstructorHelpers::FObjectFinder<UTexture2D> guardBreak(TEXT("/Game/08_UI/CombatHUD/T_HUDActionGuardBreak"));
 	GuardBreakIcon = guardBreak.Object;
@@ -279,6 +291,18 @@ TSharedRef<SWidget> UCCombatHUDWidget::RebuildWidget()
 void UCCombatHUDWidget::NativeTick(const FGeometry& MyGeometry, float InDeltaTime)
 {
 	Super::NativeTick(MyGeometry, InDeltaTime);
+	if (TargetStatusRows && TargetPanel && TargetPanel->IsVisible())
+	{
+		const FGeometry& panel = TargetPanel->GetCachedGeometry();
+		const float scale = panel.GetAccumulatedLayoutTransform().GetScale();
+		if (scale > 0.f)
+		{
+			const float origin = panel.LocalToAbsolute(FVector2D::ZeroVector).X;
+			const float offset = (CombatHUDGauge::FPixelMetrics(scale).BossLeftEdge(origin, scale) - origin) / scale;
+			if (!FMath::IsNearlyEqual(TargetStatusRows->GetRenderTransform().Translation.X, offset))
+				TargetStatusRows->SetRenderTranslation(FVector2D(offset, 0));
+		}
+	}
 	AdvanceTargetHealthTint(InDeltaTime);
 	UpdateGroundDashCooldownPresentation();
 }
@@ -319,6 +343,7 @@ void UCCombatHUDWidget::ResetWidgetRuntime()
 	PlayerBurstGaugeValue = nullptr;
 
 	TargetPanel = nullptr;
+	TargetStatusRows = nullptr;
 	TargetName = nullptr;
 	TargetHealthValue = nullptr;
 	TargetShieldGrid = nullptr;
@@ -335,6 +360,8 @@ void UCCombatHUDWidget::ResetWidgetRuntime()
 	GuardSlot = {};
 	MobilitySlot = {};
 	ExecutionSlot = {};
+	OverdriveSlot = {};
+	CounterSlot = {};
 	TripletSlot = {};
 	SlashSlot = {};
 	ShockwaveSlot = {};
@@ -382,7 +409,7 @@ void UCCombatHUDWidget::BuildTargetPanel(UCanvasPanel* Root)
 {
 	TargetPanel = WidgetTree->ConstructWidget<UCanvasPanel>();
 
-	Place(Root, TargetPanel, FVector2D(840, 48), FVector2D(CombatHUDGauge::BossWidth, 174));
+	Place(Root, TargetPanel, FVector2D(840, 48), FVector2D(CombatHUDGauge::BossWidth, 203));
 
 	TargetName = AddLabel(TargetPanel, TEXT("TARGET"), FVector2D(0, 0), FVector2D(CombatHUDGauge::BossWidth, 36), 21);
 	TargetName->SetJustification(ETextJustify::Center);
@@ -407,17 +434,20 @@ void UCCombatHUDWidget::BuildTargetPanel(UCanvasPanel* Root)
 	// Balance
 	TargetBalanceValue = AddLabel(TargetPanel, TEXT("\u2014"), FVector2D(888, 99), FVector2D(260, 28), 15);
 
-	ShieldBreakStatus = WidgetTree->ConstructWidget<UCanvasPanel>();
-	Place(TargetPanel, ShieldBreakStatus, FVector2D(0, 131), FVector2D(380, 36));
-	UImage* shieldIcon = AddImage(ShieldBreakStatus, FVector2D(0, 3), FVector2D(28, 28), FLinearColor(0.28f, 0.92f, 0.96f));
-	shieldIcon->SetBrushFromTexture(GuardBreakIcon.Get());
-	AddLabel(ShieldBreakStatus, TEXT("실드 브레이크 · 실드 경감 해제"), FVector2D(39, 0), FVector2D(335, 36), 19);
+	TargetStatusRows = WidgetTree->ConstructWidget<UVerticalBox>();
+	Place(TargetPanel, TargetStatusRows, FVector2D(0, 131), FVector2D(CombatHUDGauge::BossWidth, 72));
+	const FMargin breakPadding(5.f, 2.f);
+	auto* shieldLabel = CreateLabel(TEXT("실드 브레이크 · 피해 경감 해제"), StatusFontSize);
+	ShieldBreakStatus = CombatHUDStatus::BuildPlate(WidgetTree, shieldLabel, GuardBreakIcon,
+		FLinearColor(0.28f, 0.92f, 0.96f), StatusIconSize, breakPadding);
+	auto* shieldSlot = TargetStatusRows->AddChildToVerticalBox(ShieldBreakStatus);
+	shieldSlot->SetHorizontalAlignment(HAlign_Left);
+	shieldSlot->SetPadding(FMargin(0.f, 0.f, 0.f, 3.f));
 
-	ArmorBreakStatus = WidgetTree->ConstructWidget<UCanvasPanel>();
-	Place(TargetPanel, ArmorBreakStatus, FVector2D(390, 131), FVector2D(492, 36));
-	UImage* armorIcon = AddImage(ArmorBreakStatus, FVector2D(0, 3), FVector2D(28, 28), FLinearColor(1.f, 0.65f, 0.2f));
-	armorIcon->SetBrushFromTexture(ArmorBreakIcon.Get());
-	ArmorBreakLabel = AddLabel(ArmorBreakStatus, TEXT(""), FVector2D(39, 0), FVector2D(450, 36), 19);
+	ArmorBreakLabel = CreateLabel(TEXT(""), StatusFontSize);
+	ArmorBreakStatus = CombatHUDStatus::BuildPlate(WidgetTree, ArmorBreakLabel, ArmorBreakIcon,
+		FLinearColor(1.f, 0.65f, 0.2f), StatusIconSize, breakPadding);
+	TargetStatusRows->AddChildToVerticalBox(ArmorBreakStatus)->SetHorizontalAlignment(HAlign_Left);
 }
 
 // Bottom-left player panel: resources, divider, and item slots.
@@ -428,11 +458,13 @@ void UCCombatHUDWidget::BuildPlayerPanel(UCanvasPanel* Root, bool bShowSamples)
 
 	Place(Root, PlayerPanel, FVector2D(64, 1208), FVector2D(1000, 160));
 
-	OverdriveStatus = WidgetTree->ConstructWidget<UCanvasPanel>();
-	Place(PlayerPanel, OverdriveStatus, FVector2D(128, -40), FVector2D(800, 36));
-	UImage* overdriveIcon = AddImage(OverdriveStatus, FVector2D(0, 3), FVector2D(28, 28), FLinearColor(1.f, 0.28f, 0.12f));
-	overdriveIcon->SetBrushFromTexture(OverdriveIcon.Get());
-	OverdriveLabel = AddLabel(OverdriveStatus, TEXT(""), FVector2D(39, 0), FVector2D(740, 36), 19);
+	OverdriveLabel = CreateLabel(TEXT(""), StatusFontSize);
+	OverdriveStatus = CombatHUDStatus::BuildPlate(WidgetTree, OverdriveLabel, OverdriveIcon,
+		FLinearColor(1.f, 0.28f, 0.12f), StatusIconSize, FMargin(8.f, 4.f));
+	auto* statusSlot = PlayerPanel->AddChildToCanvas(OverdriveStatus);
+	statusSlot->SetAutoSize(true);
+	statusSlot->SetAlignment(FVector2D(0.f, 1.f));
+	statusSlot->SetPosition(FVector2D(0.f, -OverdriveBottomAbovePotion));
 
 	AddImage(PlayerPanel, FVector2D(108, 0), FVector2D(2.67f, 128), FLinearColor(0.62f, 0.67f, 0.69f, 0.6f));
 
@@ -522,8 +554,12 @@ void UCCombatHUDWidget::BuildActionPanel(UCanvasPanel* Root)
 	Place(SkillsPanel, cooldownHost, dashPosition, FVector2D(ActionSlotSize));
 
 	GuardSlot = AddActionSlot(FVector2D(92, 28), GuardIcon.Get(), TEXT("E"));
-	MobilitySlot = AddActionSlot(FVector2D(184, 132), DodgeIcon.Get(), TEXT("Shift"), true);
+	MobilitySlot = AddActionSlot(FVector2D(184, 132), DodgeIcon.Get(), TEXT("Shift"));
+	if (MobilitySlot.Icon)
+		MobilitySlot.Icon->SetRenderTranslation(FVector2D(-3, 0));
 	ExecutionSlot = AddActionSlot(FVector2D(92, 236), ExecutionIcon.Get(), TEXT("F"));
+	OverdriveSlot = AddActionSlot(FVector2D(dashPosition.X, 236), OverdriveActionIcon.Get(), TEXT("T"), true);
+	CounterSlot = AddActionSlot(FVector2D(184, 236), CounterIcon.Get(), TEXT("R"), true);
 
 	TripletSlot = AddActionSlot(FVector2D(292, 132), TripletIcon.Get(), TEXT("1"), true);
 	SlashSlot = AddActionSlot(FVector2D(384, 28), SlashIcon.Get(), TEXT("2"), true);
@@ -601,32 +637,44 @@ void UCCombatHUDWidget::UpdateTargetPresentation()
 
 void UCCombatHUDWidget::UpdateActionPresentation()
 {
+	if (!SkillsPanel) return;
+
 	const FHUDActionViewData& actions = ViewData.Actions;
-	OverdriveStatus->SetVisibility(actions.OverdriveSeconds || actions.bOverdriveReady ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
-	if (actions.OverdriveSeconds)
+	const bool bOverdriveActive = actions.OverdriveSeconds > 0;
+	OverdriveStatus->SetVisibility(bOverdriveActive ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
+	if (bOverdriveActive)
 		OverdriveLabel->SetText(FText::Format(NSLOCTEXT("CombatHUD", "OverdriveActive", "오버드라이브 · 주는 피해 +{0}% · 기본 공속 +{1}% · {2}초"),
 			actions.OverdriveDamagePercent, actions.OverdriveSpeedPercent, actions.OverdriveSeconds));
-	else if (actions.bOverdriveReady)
-		OverdriveLabel->SetText(NSLOCTEXT("CombatHUD", "OverdriveReady", "T  오버드라이브"));
+
+	const EHUDActionState overdriveState = bOverdriveActive ? EHUDActionState::Active
+		: actions.bOverdriveReady ? EHUDActionState::Ready : EHUDActionState::Unavailable;
+	const FLinearColor* overdriveBorder = bOverdriveActive ? &BurstActionActiveTint
+		: actions.bOverdriveReady ? &OverdriveReadyBorder : nullptr;
+	PaintActionSlot(OverdriveSlot, overdriveState, bOverdriveActive ? BurstActionActiveTint : ResolveActionTint(overdriveState),
+		overdriveBorder);
+	PaintActionCost(OverdriveSlot.Footer, { overdriveState, actions.OverdriveCost, overdriveState == EHUDActionState::Ready }, true);
+
 	PaintActionSlot(GroundDashSlot, actions.GroundDash, ResolveActionTint(actions.GroundDash));
 	UpdateGroundDashCooldownPresentation();
 	PaintActionSlot(GuardSlot, actions.Guard, actions.bParrySuccess ? ParrySuccess : ResolveActionTint(actions.Guard));
 
-	if (MobilitySlot.Icon && MobilitySlot.Key)
+	const FLinearColor* dodgeAccent = actions.bPerfectDodgeActive ? &BurstActionActiveTint : nullptr;
+	PaintActionSlot(MobilitySlot, actions.Dodge, dodgeAccent ? *dodgeAccent : ResolveActionTint(actions.Dodge), dodgeAccent);
+
+	const bool bComboActive = actions.CounterAttack.State == EHUDActionState::Active;
+	const bool bShowCombo = bComboActive || actions.bCounterAttackOpportunityOpen;
+	const EHUDActionState counterState = bShowCombo ? actions.CounterAttack.State : actions.CounterRush;
+	const bool bCounterActive = bComboActive || actions.CounterRush == EHUDActionState::Active;
+	if (CounterSlot.Icon)
 	{
-		const bool bFollowup = actions.bCounterAttackOpportunityOpen;
-		const bool bRush = !bFollowup && (actions.bCounterOpportunityOpen || actions.CounterRush == EHUDActionState::Ready
-			|| actions.CounterRush == EHUDActionState::Active);
-		const EHUDActionState state = bFollowup ? actions.CounterAttack.State : bRush ? actions.CounterRush : actions.Dodge;
-		UTexture2D* icon = bFollowup ? CounterAttackIcon.Get() : bRush ? CounterIcon.Get() : DodgeIcon.Get();
-		if (MobilitySlot.Icon->GetBrush().GetResourceObject() != icon)
-			MobilitySlot.Icon->SetBrushFromTexture(icon);
-		MobilitySlot.Icon->SetRenderTranslation(bFollowup || bRush ? FVector2D::ZeroVector : FVector2D(-3, 0));
-		MobilitySlot.Key->SetText(FText::FromString(bFollowup || bRush ? TEXT("R") : TEXT("Shift")));
-		PaintActionSlot(MobilitySlot, state, !bFollowup && !bRush && actions.bPerfectDodgeActive
-			? PerfectDodgeActive : ResolveActionTint(state), bRush && actions.bCounterOpportunityOpen);
-		PaintActionCost(MobilitySlot.Footer, bFollowup ? actions.CounterAttack : FHUDSkillViewData(), true);
+		UTexture2D* icon = bShowCombo ? CounterAttackIcon.Get() : CounterIcon.Get();
+		if (CounterSlot.Icon->GetBrush().GetResourceObject() != icon)
+			CounterSlot.Icon->SetBrushFromTexture(icon);
 	}
+	PaintActionSlot(CounterSlot, counterState,
+		counterState == EHUDActionState::Active ? BurstActionActiveTint : ResolveActionTint(counterState),
+		bCounterActive ? &BurstActionActiveTint : nullptr);
+	PaintActionCost(CounterSlot.Footer, actions.bCounterAttackOpportunityOpen ? actions.CounterAttack : FHUDSkillViewData(), true);
 
 	if (ExecutionSlot.Icon)
 	{
@@ -850,12 +898,12 @@ UImage* UCCombatHUDWidget::AddImage(UCanvasPanel* Parent, FVector2D Position, FV
 	return image;
 }
 
-UTextBlock* UCCombatHUDWidget::AddLabel(UCanvasPanel* Parent, const FString& Text, FVector2D Position, FVector2D Size, int32 FontSize)
+UTextBlock* UCCombatHUDWidget::CreateLabel(const FString& InText, int32 InFontSize)
 {
 	UTextBlock* label = WidgetTree->ConstructWidget<UTextBlock>();
-	label->SetText(FText::FromString(Text));
+	label->SetText(FText::FromString(InText));
 
-	FSlateFontInfo font = FCoreStyle::GetDefaultFontStyle("Regular", FontSize);
+	FSlateFontInfo font = FCoreStyle::GetDefaultFontStyle("Regular", InFontSize);
 	if (LabelFont) font.FontObject = LabelFont;
 
 	label->SetFont(font);
@@ -863,7 +911,12 @@ UTextBlock* UCCombatHUDWidget::AddLabel(UCanvasPanel* Parent, const FString& Tex
 	label->SetShadowOffset(FVector2D(1.f, 1.f));
 	label->SetShadowColorAndOpacity(FLinearColor(0.f, 0.f, 0.f, 0.85f));
 	label->SetTextOverflowPolicy(ETextOverflowPolicy::Ellipsis);
+	return label;
+}
 
+UTextBlock* UCCombatHUDWidget::AddLabel(UCanvasPanel* Parent, const FString& Text, FVector2D Position, FVector2D Size, int32 FontSize)
+{
+	UTextBlock* label = CreateLabel(Text, FontSize);
 	Place(Parent, label, Position, Size);
 
 	return label;

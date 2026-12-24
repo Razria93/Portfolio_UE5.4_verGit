@@ -47,8 +47,7 @@ private:
 
 		const CombatHUDGauge::FPixelMetrics pixels(scale);
 
-		const int32 gridPixelWidth = pixels.ColumnX(CombatHUDGauge::BossHealthColumns - 1, 0) + pixels.Cell;
-		const float offsetX = FMath::RoundToFloat((CombatHUDGauge::BossWidth * scale - gridPixelWidth) / 2.f);
+		const float offsetX = pixels.BossLeftEdge(origin.X, scale) - origin.X;
 		const FVector2D localOffset = Geometry.AbsoluteToLocal(origin + FVector2D(offsetX, 0));
 
 		return Geometry.MakeChild(Geometry.GetLocalSize(), FSlateLayoutTransform(localOffset));
@@ -62,11 +61,8 @@ private:
 		const FVector2D gridOrigin = Origin - FVector2D(
 			CombatHUDGauge::ColumnX(Column, UnitColumns, bBossGrid, ExtraGroupGap) * AxisScale.X,
 			Row * (CombatHUDGauge::CellSize + CombatHUDGauge::CellGap) * AxisScale.Y);
-		const int32 gridPixelWidth = xPixels.ColumnX(CombatHUDGauge::BossHealthColumns - 1, 0) + xPixels.Cell;
-		const float centerOffset = bBossGrid ? (CombatHUDGauge::BossWidth * AxisScale.X - gridPixelWidth) / 2.f : 0.f;
-
 		const FVector2D snappedOrigin(
-			FMath::RoundToFloat(gridOrigin.X + centerOffset) + xPixels.ColumnX(Column, UnitColumns, bBossGrid),
+			(bBossGrid ? xPixels.BossLeftEdge(gridOrigin.X, AxisScale.X) : FMath::RoundToFloat(gridOrigin.X)) + xPixels.ColumnX(Column, UnitColumns, bBossGrid),
 			FMath::RoundToFloat(gridOrigin.Y) + Row * (yPixels.Cell + yPixels.Gap));
 
 		const float coverage = FMath::Clamp(Geometry.GetLocalSize().X / CombatHUDGauge::CellSize, 0.f, 1.f);

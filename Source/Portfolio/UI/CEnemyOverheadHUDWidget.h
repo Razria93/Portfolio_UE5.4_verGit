@@ -2,11 +2,14 @@
 
 #include "CoreMinimal.h"
 #include "Blueprint/UserWidget.h"
+#include "Type/CWeaponTypes.h"
 #include "CEnemyOverheadHUDWidget.generated.h"
 
+class UBorder;
 class UCanvasPanel;
 class UImage;
 class UTextBlock;
+class UTexture2D;
 
 UCLASS()
 class PORTFOLIO_API UCEnemyOverheadHUDWidget : public UUserWidget
@@ -14,12 +17,15 @@ class PORTFOLIO_API UCEnemyOverheadHUDWidget : public UUserWidget
 	GENERATED_BODY()
 
 public:
+	UCEnemyOverheadHUDWidget(const FObjectInitializer& ObjectInitializer);
+
 	static constexpr float GaugeWidth = 104.f;
-	static constexpr float GaugeHeight = 33.5f;
+	static constexpr float StatusRowHeight = 21.f;
+	static constexpr float GaugeHeight = 33.5f + StatusRowHeight;
 
 	void ApplyGauges(float InHealthFraction, TOptional<float> InShieldFraction,
 		int32 InBalanceRemaining, int32 InBalanceMaximum);
-	void SetIsolationVisible(bool bInIsolated);
+	void SetIsolationStatus(bool bInIsolated, EWeaponType InWeaponType);
 
 protected:
 	TSharedRef<SWidget> RebuildWidget() override;
@@ -32,6 +38,9 @@ private:
 	void RefreshCells();
 
 private:
+	UPROPERTY()
+	TObjectPtr<UTexture2D> IsolationIcon;
+
 	UPROPERTY(Transient)
 	TObjectPtr<UCanvasPanel> GaugePanel;
 
@@ -39,9 +48,13 @@ private:
 	TObjectPtr<UCanvasPanel> ShieldPanel;
 
 	UPROPERTY(Transient)
+	TObjectPtr<UBorder> IsolationStatus;
+
+	UPROPERTY(Transient)
 	TObjectPtr<UTextBlock> IsolationLabel;
 
 	bool bIsolated = false;
+	EWeaponType IsolationWeaponType = EWeaponType::None;
 
 	UPROPERTY(Transient)
 	TArray<TObjectPtr<UImage>> HealthFillCells;

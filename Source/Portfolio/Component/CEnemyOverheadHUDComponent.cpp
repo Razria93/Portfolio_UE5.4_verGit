@@ -87,10 +87,11 @@ void UCEnemyOverheadHUDComponent::RefreshIsolation()
 {
 	const ACEnemy* enemy = Cast<ACEnemy>(GetOwner());
 	const bool bIsolated = IsValid(enemy) && enemy->IsIsolatedInCombat();
+	const UCWeaponComponent* weaponComp = IsValid(enemy) ? enemy->GetWeaponComp() : nullptr;
 	if (auto* widget = Cast<UCEnemyOverheadHUDWidget>(GetUserWidgetObject()))
-		widget->SetIsolationVisible(bIsolated);
+		widget->SetIsolationStatus(bIsolated, IsValid(weaponComp) ? weaponComp->GetCurrentWeaponType() : EWeaponType::None);
 
-	ACWeaponActor* weapon = bIsolated && IsValid(enemy->GetWeaponComp()) ? enemy->GetWeaponComp()->GetWeaponActor() : nullptr;
+	ACWeaponActor* weapon = bIsolated && IsValid(weaponComp) ? weaponComp->GetWeaponActor() : nullptr;
 	const double now = GetWorld()->GetTimeSeconds();
 	if (weapon != LitWeapon.Get() || (!weapon && !IsolationOverlay.Leases.IsEmpty()))
 	{
@@ -104,7 +105,7 @@ void UCEnemyOverheadHUDComponent::RefreshIsolation()
 			IsolationFlashUntil = now + .25;
 		}
 	}
-	if (weapon) IsolationOverlay.SetWeight(FMath::Lerp(.22f, .85f, static_cast<float>(FMath::Clamp((IsolationFlashUntil - now) / .25, 0., 1.))));
+	if (weapon) IsolationOverlay.SetWeight(FMath::Lerp(.78f, 1.f, static_cast<float>(FMath::Clamp((IsolationFlashUntil - now) / .25, 0., 1.))));
 }
 
 void UCEnemyOverheadHUDComponent::HandleDeadStateChanged(EDeadState InPreviousState, EDeadState InCurrentState)
