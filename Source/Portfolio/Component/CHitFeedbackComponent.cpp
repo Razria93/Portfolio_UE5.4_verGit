@@ -1,13 +1,16 @@
 #include "Component/CHitFeedbackComponent.h"
+#include "Component/CHealthComponent.h"
 #include "NiagaraComponent.h"
 #include "Core/Debug/FWeaponPresentationDebug.h"
 
 #include "ProjectGlobal.h"
 
-#include "Action/CGroundDashPresentation.h"
+#include "Action/CRushPresentation.h"
+#include "Weapon/CCombatProjectile.h"
+#include "Weapon/CRifleRound.h"
 #include "Weapon/CShieldBreakerKick.h"
-#include "Character/CAnimInstance.h"
 #include "Weapon/CShockwaveProjectile.h"
+#include "Character/CAnimInstance.h"
 #include "Core/Debug/FCombatFeedbackDebug.h"
 #include "Core/Profiling/CCombatFeedbackProfiling.h"
 #include "System/Combat/CWorldSubsystem_CombatFeedback.h"
@@ -17,6 +20,7 @@
 #include "Animation/AnimInstance.h"
 #include "Animation/AnimMontage.h"
 #include "Components/SkeletalMeshComponent.h"
+#include "Materials/MaterialInstanceDynamic.h"
 #include "GameFramework/Character.h"
 #include "Kismet/GameplayStatics.h"
 #include "NiagaraFunctionLibrary.h"
@@ -26,6 +30,8 @@
 
 UCHitFeedbackComponent::UCHitFeedbackComponent()
 {
+	PrimaryComponentTick.bCanEverTick = true;
+	PrimaryComponentTick.bStartWithTickEnabled = false;
 }
 
 // Component Reference
@@ -33,6 +39,9 @@ UCHitFeedbackComponent::UCHitFeedbackComponent()
 void UCHitFeedbackComponent::InitializeReferences(const FCharacterComponentReferences& InReferences)
 {
 	OwnerCharacter_Injected = InReferences.OwnerCharacter;
+	HealthComp_Injected = InReferences.HealthComponent;
+	BreakOverlayPlayback.Restore();
+	SetComponentTickEnabled(false);
 
 	ValidateRequiredComponentReferences();
 }
@@ -54,25 +63,52 @@ bool UCHitFeedbackComponent::ValidateRequiredComponentReferences() const
 	return bValid;
 }
 
+void UCHitFeedbackComponent::TickComponent(float InDeltaTime, ELevelTick InTickType, FActorComponentTickFunction* InTickFunction)
+{
+	Super::TickComponent(InDeltaTime, InTickType, InTickFunction);
+	UpdateBreakOverlay();
+}
+
+void UCHitFeedbackComponent::EndPlay(const EEndPlayReason::Type InReason)
+{
+	BreakOverlayPlayback.Restore();
+	Super::EndPlay(InReason);
+}
+
 // Entry
 
 void UCHitFeedbackComponent::CaptureOutgoingContactOverrides(FCombatSignalTargetPayload& InOutPayload) const
 {
-	if (const ACShockwaveProjectile* shockwave = Cast<ACShockwaveProjectile>(InOutPayload.DamageCauser))
+	if (const ACCombatProjectile* projectile = Cast<ACCombatProjectile>(InOutPayload.DamageCauser))
 	{
-		InOutPayload.bSuppressSourceHitStop |= shockwave->SuppressesSourceHitStop();
+		InOutPayload.bSuppressSourceHitStop |= projectile->SuppressesSourceHitStop();
+	}
+
+	if (const ACRifleRound* round = Cast<ACRifleRound>(InOutPayload.DamageCauser))
+	{
+		InOutPayload.HitSFXOverride = round->GetCharacterHitSound();
 	}
 
 	const UCHitFeedbackComponent* source = ResolveSourceFeedback(InOutPayload.SourceActor);
 	if (!source) return;
 
-	const FOutgoingHitVFXOverride& vfx = source->OutgoingHitVFXOverride;
-	if (IsValid(vfx.VFX) && vfx.DamageKey == InOutPayload.DamageSpecKey
-		&& source->IsInOutgoingContactWindow(vfx.Montage, vfx.MontageTimeRange))
+	const auto matchesVFX = [&](const FOutgoingHitVFXOverride& InOverride)
 	{
-		InOutPayload.HitVFXOverride = vfx.VFX;
-		InOutPayload.HitVFXHeightOffset = ResolveHitVFXHeightOffset(InOutPayload.HitImpactContext, vfx.VFXMinimumHeightSocket);
-		InOutPayload.HitVFXScale = FMath::IsFinite(vfx.VFXScale) && vfx.VFXScale > 0.f ? vfx.VFXScale : 1.f;
+		if (!IsValid(InOverride.VFX) || !(InOverride.DamageKey == InOutPayload.DamageSpecKey)) return false;
+
+		// A released wave can land after the attacker's montage has ended.
+		if (InOverride.DamageKey.ActionType == EActionType::Shockwave)
+			return IsValid(Cast<ACShockwaveProjectile>(InOutPayload.DamageCauser));
+
+		return source->IsInOutgoingContactWindow(InOverride.Montage, InOverride.MontageTimeRange);
+	};
+	const FOutgoingHitVFXOverride* vfx = matchesVFX(source->OutgoingHitVFXOverride)
+		? &source->OutgoingHitVFXOverride : source->AdditionalOutgoingHitVFXOverrides.FindByPredicate(matchesVFX);
+	if (vfx)
+	{
+		InOutPayload.HitVFXOverride = vfx->VFX;
+		InOutPayload.HitVFXHeightOffset = ResolveHitVFXHeightOffset(InOutPayload.HitImpactContext, vfx->VFXMinimumHeightSocket);
+		InOutPayload.HitVFXScale = FMath::IsFinite(vfx->VFXScale) && vfx->VFXScale > 0.f ? vfx->VFXScale : 1.f;
 	}
 
 	const auto applyHitStopLimit = [&](const FOutgoingHitStopOverride& InOverride)
@@ -98,6 +134,8 @@ void UCHitFeedbackComponent::PlayHitFeedback(const FCombatSignalTargetPacket& In
 
 	const FCombatSignalTargetPayload& payload = InCombatSignalTargetPacket.Payload;
 	const EDamageDefenseOutcome defense = InCombatSignalTargetPacket.Result.DefenseOutcome;
+	if (InCombatSignalTargetPacket.Result.Shield.IsBroken() && IsValid(ShieldBreakOverlay))
+		StartBreakOverlay(false, ResolveHitFeedbackLocation(InCombatSignalTargetPacket));
 	if (!InCombatSignalTargetPacket.Result.bShouldCommitDamage)
 	{
 		if (defense != EDamageDefenseOutcome::Parry) return;
@@ -128,21 +166,23 @@ void UCHitFeedbackComponent::PlayHitFeedback(const FCombatSignalTargetPacket& In
 	const UCHitFeedbackComponent* source = defense == EDamageDefenseOutcome::None ? ResolveSourceFeedback(payload.SourceActor) : nullptr;
 	UNiagaraSystem* vfx = source && IsValid(source->OutgoingHitPresentation.VFX) ? source->OutgoingHitPresentation.VFX : HitVFX;
 	USoundBase* sfx = source && IsValid(source->OutgoingHitPresentation.SFX) ? source->OutgoingHitPresentation.SFX : HitSFX;
+	if (IsValid(payload.HitSFXOverride))
+	{
+		sfx = payload.HitSFXOverride;
+	}
 	const EActionType action = payload.DamageSpecKey.ActionType;
 	const bool bRushAction = action == EActionType::GroundDash || action == EActionType::CounterRush;
 	const bool bCounterAttack = action == EActionType::CounterAttack;
 	const auto* attacker = Cast<ACharacter>(payload.SourceActor);
-	ACGroundDashPresentation* rush = IsValid(attacker) && attacker->IsPlayerControlled()
+	ACRushPresentation* rush = IsValid(attacker) && attacker->IsPlayerControlled()
 		&& (bRushAction || bCounterAttack)
 		&& defense == EDamageDefenseOutcome::None && InCombatSignalTargetPacket.Result.HasAppliedDamage()
-		? ACGroundDashPresentation::Find(*attacker) : nullptr;
+		? ACRushPresentation::Find(*attacker) : nullptr;
 	const bool bSwordContactPlayed = rush
 		&& ((bRushAction && rush->TryPlayImpact(InCombatSignalTargetPacket)) || (bCounterAttack && rush->SupportsCounterRush()))
 		&& rush->TryPlaySwordContact(InCombatSignalTargetPacket);
 	const ACShieldBreakerKick* kick = Cast<ACShieldBreakerKick>(payload.DamageCauser);
 	const bool bHasKickContact = IsValid(kick) && payload.HitImpactContext.IsValidMinimal();
-	if (bHasKickContact && InCombatSignalTargetPacket.Result.Shield.IsBroken() && IsValid(kick->GetBreakEffect()))
-		PlayHitVFX(InCombatSignalTargetPacket, kick->GetBreakEffect(), 0., .8f);
 
 	if (!bSwordContactPlayed)
 	{
@@ -159,6 +199,65 @@ void UCHitFeedbackComponent::PlayHitFeedback(const FCombatSignalTargetPacket& In
 }
 
 // Playback
+
+void UCHitFeedbackComponent::PlayExecutionArmorBreak()
+{
+	if (!IsValid(ArmorBreakOverlay) || !IsValid(OwnerCharacter_Injected) || !IsValid(OwnerCharacter_Injected->GetMesh())) return;
+	const USkeletalMeshComponent* mesh = OwnerCharacter_Injected->GetMesh();
+	const FVector center = mesh->DoesSocketExist(TEXT("spine_03")) ? mesh->GetSocketLocation(TEXT("spine_03")) : mesh->Bounds.Origin;
+	StartBreakOverlay(true, center);
+}
+
+void UCHitFeedbackComponent::StartBreakOverlay(bool bInArmorBreak, const FVector& InContact)
+{
+	if (!IsValid(OwnerCharacter_Injected) || !IsValid(HealthComp_Injected) || !HealthComp_Injected->IsAlive()) return;
+	USkeletalMeshComponent* mesh = OwnerCharacter_Injected->GetMesh();
+	if (!mesh || !GetWorld()) return;
+
+	const FName parameter = bInArmorBreak ? TEXT("Effect 1 AnimationVisibility") : TEXT("CollapseProgress");
+	if (!BreakOverlayPlayback.Start(this, {mesh}, bInArmorBreak ? ArmorBreakOverlay.Get() : ShieldBreakOverlay.Get(), parameter)) return;
+
+	UMaterialInstanceDynamic* instance = BreakOverlayPlayback.Leases[0]->Instance;
+	const FVector local = mesh->GetComponentTransform().InverseTransformPosition(InContact);
+	instance->SetVectorParameterValue(TEXT("Impact Location"), FLinearColor(InContact.X, InContact.Y, InContact.Z));
+	if (!bInArmorBreak)
+		instance->SetVectorParameterValue(TEXT("BreakContactLocal"), FLinearColor(local.X, local.Y, local.Z));
+	bPlayingArmorBreak = bInArmorBreak;
+	BreakOverlayStartTime = GetWorld()->GetTimeSeconds();
+	SetComponentTickEnabled(true);
+	UpdateBreakOverlay();
+}
+
+void UCHitFeedbackComponent::UpdateBreakOverlay()
+{
+	const float duration = bPlayingArmorBreak ? ArmorBreakOverlayDuration : ShieldBreakOverlayDuration;
+	const float age = GetWorld() ? static_cast<float>(GetWorld()->GetTimeSeconds() - BreakOverlayStartTime) : duration;
+	if (age >= duration || !IsValid(HealthComp_Injected) || !HealthComp_Injected->IsAlive() || BreakOverlayPlayback.Leases.IsEmpty())
+	{
+		BreakOverlayPlayback.Restore();
+		SetComponentTickEnabled(false);
+		return;
+	}
+
+	const float progress = FMath::Clamp(age / duration, 0.f, 1.f);
+	const float flash = FMath::Pow(1.f - progress, 1.4f);
+	const float collapse = FMath::Min((11.f * progress + 0.30f) / 10.7f, 1.f);
+	BreakOverlayPlayback.SetWeight(bPlayingArmorBreak ? flash : collapse);
+	for (const UCombatOverlayLease* lease : BreakOverlayPlayback.Leases)
+	{
+		if (bPlayingArmorBreak)
+		{
+			lease->Instance->SetScalarParameterValue(TEXT("Impact Glow"), 1900.f * flash);
+			lease->Instance->SetScalarParameterValue(TEXT("Impact Distort"), 320.f * flash);
+			lease->Instance->SetScalarParameterValue(TEXT("Dissolve Glow"), 5200.f * flash);
+			lease->Instance->SetScalarParameterValue(TEXT("DissolveAmount_1"), 0.18f + progress * 0.98f);
+		}
+		else
+		{
+			lease->Instance->SetScalarParameterValue(TEXT("CollapseShock"), FMath::Max(0.f, 1.f - progress * 11.f / 3.f));
+		}
+	}
+}
 
 void UCHitFeedbackComponent::PlayHitStop(const FCombatSignalTargetPacket& InCombatSignalTargetPacket)
 {

@@ -119,6 +119,15 @@ private:
 	UPROPERTY(EditAnywhere, Category = "AI|Engage", meta = (ShowOnlyInnerProperties))
 	FEnemyEngageConfig EngageConfig;
 
+	UPROPERTY(EditDefaultsOnly, Category = "AI|Engage", meta = (ClampMin = "-1"))
+	int32 IsolatedComboOpeningIndex = INDEX_NONE;
+
+	UPROPERTY(EditDefaultsOnly, Category = "AI|Engage", meta = (ClampMin = "0", Units = "s"))
+	float IsolationEntryDelay = 0.6f;
+
+	UPROPERTY(EditDefaultsOnly, Category = "AI|Engage")
+	TObjectPtr<class UMaterialInterface> IsolationWeaponMaterial;
+
 private:
 	UPROPERTY(VisibleAnywhere, Category = "Movement")
 	class UCMovementComponent* MovementComponent;
@@ -131,6 +140,9 @@ private:
 
 	UPROPERTY(VisibleAnywhere, Category = "Resource")
 	class UCHealthComponent* HealthComponent;
+
+	UPROPERTY(VisibleAnywhere, Category = "Combat")
+	class UCCombatTimedEffectComponent* CombatTimedEffectComponent;
 
 	UPROPERTY(VisibleAnywhere, Category = "Resource")
 	class UCBalanceComponent* BalanceComponent;
@@ -281,6 +293,10 @@ public:
 
 	// Combat HUD Presentation Query
 	const FText& GetCombatHUDDisplayName() const { return CombatHUDDisplayName; }
+	bool HasIsolatedAttack() const { return IsolatedComboOpeningIndex != INDEX_NONE; }
+	UFUNCTION(BlueprintPure, Category = "AI|Engage")
+	bool IsIsolatedInCombat() const;
+	UMaterialInterface* GetIsolationWeaponMaterial() const { return IsolationWeaponMaterial.Get(); }
 
 	// AI Config Query
 	FORCEINLINE const FEnemyPatrolConfig& GetPatrolConfig() const { return PatrolConfig; }

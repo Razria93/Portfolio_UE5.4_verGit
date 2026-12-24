@@ -10,6 +10,14 @@ class ACActionFacingCharacterProbe : public ACPlayer
 {
 	GENERATED_BODY()
 
+public:
+	UFUNCTION()
+	void RestartGuardOnExit(ACharacter* InOwner, EActionType InPrevious, EActionType InCurrent)
+	{
+		if (InOwner == this && InPrevious == EActionType::Guard && InCurrent == EActionType::None)
+			HandleCombatAction(ECombatActionIntent::Guard);
+	}
+
 protected:
 	void PostInitializeComponents() override { ACharacter::PostInitializeComponents(); }
 };

@@ -9,6 +9,8 @@
 #include "Type/CCombatSignalSourceTypes.h"
 #include "CCombatSignalSourceComponent.generated.h"
 
+class ACCombatProjectile;
+
 DECLARE_MULTICAST_DELEGATE_ThreeParams(FCombatSourceDamageCommitted, const FDamageSpecKey&, uint64, uint64);
 
 UCLASS(ClassGroup = (Custom), meta = (BlueprintSpawnableComponent))
@@ -40,6 +42,11 @@ public:
 
 private:
 	bool ValidateRequiredComponentReferences() const;
+
+public:
+	// Projectile Launch
+	TOptional<FProjectileLaunchDamage> BuildProjectileLaunchDamage(const ACCombatProjectile& InProjectile,
+		EWeaponType InWeaponType, const FActionDataKey& InActionDataKey) const;
 
 public:
 	// Hit Window
@@ -92,7 +99,8 @@ private:
 private:
 	// Hit Helper
 	FCombatSignalHitWindowKey BuildHitWindowKey(const FHitContext& InHitContext) const;
-	FDamageSpecKey BuildSpecKey(const FHitContext& InHitContext) const;
+	FDamageSpecKey BuildSpecKey(EWeaponType InWeaponType, const FActionDataKey& InActionDataKey) const;
+	float ResolveOutgoingHPDamageMultiplier() const;
 	AController* ResolveInstigatorController(AActor* InAttacker, AActor* InDamageCauser) const;
 	bool IsDuplicateHit(const FCombatSignalSourceContext& InCombatSignalSourceContext) const;
 

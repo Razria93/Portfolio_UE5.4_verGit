@@ -24,8 +24,6 @@
 #include "BehaviorTree/BehaviorTreeComponent.h"
 #include "BehaviorTree/BlackboardComponent.h"
 
-// Lifecycle
-
 UCBTService_UpdateAIContext::UCBTService_UpdateAIContext()
 {
 	NodeName = "Update AIContext";
@@ -34,6 +32,8 @@ UCBTService_UpdateAIContext::UCBTService_UpdateAIContext()
 	Interval = CBTServiceIntervalHelper::GetDefaultAIContextInterval();
 	RandomDeviation = CBTServiceIntervalHelper::GetDefaultRandomDeviation();
 }
+
+// Lifecycle
 
 void UCBTService_UpdateAIContext::TickNode(UBehaviorTreeComponent& OwnerComp, uint8* NodeMemory, float DeltaSeconds)
 {
@@ -160,6 +160,11 @@ void UCBTService_UpdateAIContext::TickNode(UBehaviorTreeComponent& OwnerComp, ui
 	}
 
 	aiOwner->RefreshRuntimeLODTierFromBlackboard();
+}
+
+void UCBTService_UpdateAIContext::ScheduleNextTick(UBehaviorTreeComponent& OwnerComp, uint8* NodeMemory)
+{
+	SetNextTickTime(NodeMemory, CBTServiceIntervalHelper::GetAIContextInterval(OwnerComp));
 }
 
 // Context Build
@@ -484,11 +489,4 @@ void UCBTService_UpdateAIContext::ClearReactionContext(UBlackboardComponent* InB
 void UCBTService_UpdateAIContext::ClearDeadContext(UBlackboardComponent* InBlackboardComp)
 {
 	CAIBlackboardValueHelper::SetEnumIfChanged(InBlackboardComp, CAIKey::Dead::DeadState.KeyName, static_cast<uint8>(EDeadState::Alive));
-}
-
-// Lifecycle
-
-void UCBTService_UpdateAIContext::ScheduleNextTick(UBehaviorTreeComponent& OwnerComp, uint8* NodeMemory)
-{
-	SetNextTickTime(NodeMemory, CBTServiceIntervalHelper::GetAIContextInterval(OwnerComp));
 }

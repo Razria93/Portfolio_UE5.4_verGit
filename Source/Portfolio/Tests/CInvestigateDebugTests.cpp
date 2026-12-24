@@ -17,17 +17,17 @@ namespace
 {
 bool CheckInvestigateAnchor(FAutomationTestBase& Test, const FVector& Anchor, bool InitialGoal)
 {
-    IConsoleVariable* Enabled = IConsoleManager::Get().FindConsoleVariable(TEXT("Portfolio.DebugOverlay.Investigate.Enabled"));
-    if (!Test.TestNotNull(TEXT("Investigate toggle"), Enabled)) return false;
-    const int32 SavedValue = Enabled->GetInt();
-    const auto Priority = static_cast<EConsoleVariableFlags>(Enabled->GetFlags() & ECVF_SetByMask);
-    Enabled->Set(1, Priority);
+    IConsoleVariable* investigateToggle = IConsoleManager::Get().FindConsoleVariable(TEXT("Portfolio.DebugOverlay.Investigate.Enabled"));
+    if (!Test.TestNotNull(TEXT("Investigate toggle"), investigateToggle)) return false;
+    const int32 SavedValue = investigateToggle->GetInt();
+    const auto Priority = static_cast<EConsoleVariableFlags>(investigateToggle->GetFlags() & ECVF_SetByMask);
+    investigateToggle->Set(1, Priority);
     UWorld* World = UWorld::CreateWorld(EWorldType::Game, false);
     ON_SCOPE_EXIT
     {
         FInvestigateDebug::Clear(World);
         if (World) World->DestroyWorld(false);
-        Enabled->Set(SavedValue, Priority);
+        investigateToggle->Set(SavedValue, Priority);
     };
     if (!Test.TestNotNull(TEXT("Test world"), World)) return false;
     if (!Test.TestNotNull(TEXT("Test AI system"), World->CreateAISystem())) return false;

@@ -64,6 +64,8 @@ private:
 	UPROPERTY(VisibleInstanceOnly, Category = "Balance")
 	EBalanceLifecycleState BalanceLifecycleState = EBalanceLifecycleState::Accumulating;
 
+	bool bCollapseFromReflectedRound = false;
+
 	UPROPERTY(VisibleInstanceOnly, Category = "Balance")
 	EBalanceAbortReason LastAbortReason = EBalanceAbortReason::None;
 
@@ -113,7 +115,9 @@ public:
 	uint32 GetBalanceLifecycleSerial() const { return BalanceLifecycleSerial; }
 	EBalanceLifecycleState GetBalanceLifecycleState() const { return BalanceLifecycleState; }
 	EBalanceAbortReason GetLastAbortReason() const { return LastAbortReason; }
+	bool IsPendingReflectedRoundCollapse(uint32 InLifecycleSerial) const;
 
+	void PrepareTrainingBalance(int32 InRemaining);
 	bool IsCollapseActive() const;
 	bool IsCollapseLoopActive() const;
 	bool IsExecutionDownActive() const;
@@ -147,7 +151,7 @@ public:
 
 private:
 	FBalanceAdvanceResult GetBalanceAdvanceResult() const;
-	FBalanceAdvanceResult AdvanceBalance(const TCHAR* InAuditEvent, const FString& InAuditDetails);
+	FBalanceAdvanceResult AdvanceBalance(const TCHAR* InAuditEvent, const FString& InAuditDetails, bool bInReflectedRound = false);
 
 public:
 	// Reaction Request Resolution

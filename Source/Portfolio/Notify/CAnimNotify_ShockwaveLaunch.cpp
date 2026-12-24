@@ -1,6 +1,6 @@
 #include "Notify/CAnimNotify_ShockwaveLaunch.h"
 
-#include "Action/CAction_BetaAttack.h"
+#include "Action/CAction_Shockwave.h"
 #include "Component/CActionComponent.h"
 
 UCAnimNotify_ShockwaveLaunch::UCAnimNotify_ShockwaveLaunch()
@@ -21,6 +21,6 @@ void UCAnimNotify_ShockwaveLaunch::Notify(USkeletalMeshComponent* InMesh, UAnimS
 	UCActionComponent* action = GetActionComponent(InMesh);
 	if (!CanProcessActionNotify(action, InReference)) return;
 
-	UCAction_BetaAttack* beta = Cast<UCAction_BetaAttack>(action->GetActiveActionExecutor());
-	if (IsValid(beta)) beta->LaunchShockwave(ReleaseIndex, Settings);
+	UCAction_Shockwave* shockwave = Cast<UCAction_Shockwave>(action->GetActiveActionExecutor());
+	if (IsValid(shockwave)) shockwave->LaunchShockwave(ReleaseIndex, Settings);
 }

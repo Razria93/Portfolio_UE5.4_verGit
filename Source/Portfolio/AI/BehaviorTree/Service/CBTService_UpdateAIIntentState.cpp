@@ -18,8 +18,6 @@
 #include "AIController.h"
 #include "BehaviorTree/BlackboardComponent.h"
 
-// Lifecycle
-
 UCBTService_UpdateAIIntentState::UCBTService_UpdateAIIntentState()
 {
 	NodeName = "Update AI Intent State";
@@ -28,6 +26,8 @@ UCBTService_UpdateAIIntentState::UCBTService_UpdateAIIntentState()
 	Interval = CBTServiceIntervalHelper::GetDefaultAIIntentStateInterval();
 	RandomDeviation = CBTServiceIntervalHelper::GetDefaultRandomDeviation();
 }
+
+// Lifecycle
 
 void UCBTService_UpdateAIIntentState::TickNode(UBehaviorTreeComponent& OwnerComp, uint8* NodeMemory, float DeltaSeconds)
 {
@@ -53,6 +53,11 @@ void UCBTService_UpdateAIIntentState::TickNode(UBehaviorTreeComponent& OwnerComp
 			aiOwner->RefreshRuntimeLODTierFromBlackboard();
 		}
 	}
+}
+
+void UCBTService_UpdateAIIntentState::ScheduleNextTick(UBehaviorTreeComponent& OwnerComp, uint8* NodeMemory)
+{
+	SetNextTickTime(NodeMemory, CBTServiceIntervalHelper::GetAIIntentStateInterval(OwnerComp));
 }
 
 // Intent Decision
@@ -120,8 +125,6 @@ EAIIntentState UCBTService_UpdateAIIntentState::DecideNextAIIntentState(UBlackbo
 	return EAIIntentState::Observe;
 }
 
-// Intent Transition
-
 bool UCBTService_UpdateAIIntentState::ChangeAIIntentState(UBlackboardComponent* InBlackboardComp, EAIIntentState InNextAIIntentState)
 {
 	const uint8 currentAIIntentState = static_cast<uint8>(InBlackboardComp->GetValueAsEnum(CAIKey::State::AIIntentState.KeyName));
@@ -134,6 +137,8 @@ bool UCBTService_UpdateAIIntentState::ChangeAIIntentState(UBlackboardComponent* 
 	UpdateAIIntentStateTransition(InBlackboardComp, static_cast<EAIIntentState>(currentAIIntentState), static_cast<EAIIntentState>(nextAIIntentState));
 	return true;
 }
+
+// Intent Transition
 
 void UCBTService_UpdateAIIntentState::UpdateAIIntentStateTransition(UBlackboardComponent* InBlackboardComp, EAIIntentState InCurrentAIIntentState, EAIIntentState InNextAIIntentState)
 {
@@ -161,11 +166,4 @@ void UCBTService_UpdateAIIntentState::UpdateAIIntentStateTransition(UBlackboardC
 		InBlackboardComp->ClearValue(CAIKey::Investigate::InvestigateLocation.KeyName);
 		CAIBlackboardValueHelper::SetIntIfChanged(InBlackboardComp, CAIKey::Investigate::InvestigateIndex.KeyName, INDEX_NONE);
 	}
-}
-
-// Lifecycle
-
-void UCBTService_UpdateAIIntentState::ScheduleNextTick(UBehaviorTreeComponent& OwnerComp, uint8* NodeMemory)
-{
-	SetNextTickTime(NodeMemory, CBTServiceIntervalHelper::GetAIIntentStateInterval(OwnerComp));
 }

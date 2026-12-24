@@ -11,11 +11,28 @@
 #include "Type/CHealthTypes.h"
 #include "CPlayer.generated.h"
 
+class UCAction_CounterRush;
+enum class ECombatTimedEffect : uint8;
 struct FCombatSignalTargetPacket;
-struct FReactionExecutionLifecycleEvent;
 struct FDamageSpecKey;
-DECLARE_MULTICAST_DELEGATE(FBetaEnergyValuesChanged);
-DECLARE_MULTICAST_DELEGATE(FBurstGaugeValuesChanged);
+struct FReactionExecutionLifecycleEvent;
+
+struct FCounterInputChoice
+{
+	ECombatActionIntent Intent = ECombatActionIntent::None;
+	bool bCanExecute = false;
+	int32 BurstCost = 0;
+	bool bCanAfford = false;
+
+	static ECombatActionIntent SelectIntent(uint64 InRushSerial, uint64 InAttackSerial, bool bCanRush, bool bCanAttack)
+	{
+		if (bCanRush && (!bCanAttack || InRushSerial > InAttackSerial))
+			return ECombatActionIntent::CounterRush;
+
+		// Keep the follow-up visible throughout its window, including insufficient BU.
+		return InAttackSerial != 0 ? ECombatActionIntent::CounterAttack : ECombatActionIntent::None;
+	}
+};
 
 UCLASS()
 class PORTFOLIO_API ACPlayer : public ACharacter, public ITargetContextProvider, public ICombatResultReceiver
@@ -26,6 +43,9 @@ public:
 	ACPlayer();
 	virtual void CalcCamera(float DeltaTime, FMinimalViewInfo& OutResult) override;
 	bool TryGetUnframedTrackingView(FVector& OutLocation, FRotator& OutRotation) const;
+
+private:
+	void ApplyTargetLockCameraOrbit(bool bInTargetLocked, float InDeltaTime, FMinimalViewInfo& InOutView);
 
 private:
 	UPROPERTY(EditAnywhere, Category = "Priority")
@@ -77,6 +97,18 @@ private:
 	UPROPERTY(EditDefaultsOnly, Category = "Resource|Counter Attack", meta = (ClampMin = "1"))
 	int32 CounterAttackBurstCost = 800;
 
+	UPROPERTY(EditDefaultsOnly, Category = "Resource|Overdrive", meta = (ClampMin = "1"))
+	int32 OverdriveBurstCost = 600;
+
+	UPROPERTY(EditDefaultsOnly, Category = "Resource|Overdrive", meta = (ClampMin = "0.01", Units = "s"))
+	float OverdriveDuration = 14.f;
+
+	UPROPERTY(EditDefaultsOnly, Category = "Resource|Overdrive", meta = (ClampMin = "1.0"))
+	float OverdriveHPDamageMultiplier = 1.25f;
+
+	UPROPERTY(EditDefaultsOnly, Category = "Resource|Overdrive", meta = (ClampMin = "1.0"))
+	float OverdriveComboSpeedMultiplier = 1.10f;
+
 	UPROPERTY(EditDefaultsOnly, Category = "Resource|Counter Attack", meta = (ClampMin = "0.0", Units = "cm"))
 	float CounterAttackMaxDistance = 170.f;
 
@@ -98,6 +130,12 @@ private:
 
 	UPROPERTY(VisibleAnywhere, Category = "Resource")
 	class UCHealthComponent* HealthComponent;
+
+	UPROPERTY(VisibleAnywhere, Category = "Resource")
+	class UCCombatResourceComponent* CombatResourceComponent;
+
+	UPROPERTY(VisibleAnywhere, Category = "Combat")
+	class UCCombatTimedEffectComponent* CombatTimedEffectComponent;
 
 	UPROPERTY(VisibleAnywhere, Category = "Defense")
 	class UCDefenseComponent* DefenseComponent;
@@ -146,22 +184,28 @@ protected:
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 
 private:
-	UPROPERTY(Transient)
-	int32 CurrentBetaEnergy = 0;
+	// Combat Input
+	uint32 NextCombatActionRequestSerial = 1;
 
 	UPROPERTY(Transient)
 	uint64 LastBetaEnergyComboGeneration = 0;
 
-	UPROPERTY(Transient)
-	int32 CurrentBurstGauge = 0;
-	TWeakObjectPtr<AActor> CounterAttackAttacker;
-	uint64 CounterAttackOpportunitySerial = 0;
-	uint32 CounterAttackReservedRequestSerial = 0;
+	// Counter Attack Reservation
+	struct FCounterAttackReservation
+	{
+		TWeakObjectPtr<AActor> Target;
+		uint64 OpportunitySerial = 0;
+		uint32 RequestSerial = 0;
 
-	// Combat Input
-	uint32 NextCombatActionRequestSerial = 1;
+		bool MatchesRequest(uint32 InRequestSerial) const
+		{
+			return InRequestSerial != 0 && RequestSerial == InRequestSerial;
+		}
+	};
 
-	// Capture framing state never changes gameplay camera component settings.
+	FCounterAttackReservation CounterAttackReservation;
+
+	// Camera framing
 	float TargetLockOrbitWeight = 0.f;
 	FCaptureCameraState CaptureCameraState;
 	FVector UnframedTrackingLocation = FVector::ZeroVector;
@@ -170,23 +214,63 @@ private:
 
 	// Setup
 	void ApplyCharacterSetup();
-	void ApplyTargetLockCameraOrbit(bool bInTargetLocked, float InDeltaTime, FMinimalViewInfo& InOutView);
 	void HandleOwnerDeadStateChanged(EDeadState InPreviousDeadState, EDeadState InNewDeadState);
 
-private:
 	// Beta Energy
 	void HandleOutgoingDamageCommitted(const FDamageSpecKey& InDamageSpecKey, uint64 InResultSerial, uint64 InActionGeneration);
-	void GrantBetaEnergy(int32 InAmount, uint64 InResultSerial, const TCHAR* InEvent);
 
+	// Burst Gauge
 	void HandleIncomingCombatResult(const FCombatSignalTargetPacket& InPacket);
+
+	// Timed Effects
+	void HandleTimedEffectExpired(ECombatTimedEffect InEffect);
+
+	// Counter Attack Reservation
 	void HandleCounterAttackReactionLifecycle(const FReactionExecutionLifecycleEvent& InEvent);
 	void ClearCounterAttackReservation();
-	bool CanUseCounterAttackTarget(const AActor* InTarget) const;
 
+private:
 	// Component Reference
 	void RecoverReferences();
 	void BuildReferences(FCharacterComponentReferences& OutReferences);
 	void InjectReferences(const FCharacterComponentReferences& InReferences);
+
+public:
+	// Beta Energy
+	int32 GetBetaEnergyCost(EActionType InActionType) const;
+
+	void PrepareTrainingEnergy(int32 InBeta, int32 InBurst);
+	int32 GetCurrentBetaEnergy() const;
+	int32 GetMaxBetaEnergy() const { return MaxBetaEnergy; }
+	bool CanSpendBetaEnergy(EActionType InActionType) const;
+	bool TrySpendBetaEnergy(EActionType InActionType, uint32 InActionRequestSerial);
+
+	// Burst Gauge
+	int32 GetCurrentBurstGauge() const;
+	int32 GetMaxBurstGauge() const { return MaxBurstGauge; }
+
+	// Overdrive
+	int32 GetOverdriveBurstCost() const { return OverdriveBurstCost; }
+	bool CanActivateOverdrive() const;
+	bool TryActivateOverdrive(uint32 InRequestSerial);
+	void ReleaseOverdriveCast(uint32 InRequestSerial);
+	float GetOverdriveSecondsRemaining() const;
+	float GetOutgoingHPDamageMultiplier() const;
+	float GetBasicAttackSpeedMultiplier() const;
+
+	// Counter Attack Opportunity
+	int32 GetCounterAttackBurstCost() const { return CounterAttackBurstCost; }
+	FCounterInputChoice QueryCounterInput() const;
+	uint64 GetReadyCounterAttackSerial() const;
+	bool CanAffordCounterAttack() const;
+	bool ReserveCounterAttack(uint32 InActionRequestSerial);
+	uint64 GetReservedCounterAttackSerial(uint32 InActionRequestSerial, AActor** OutTarget = nullptr) const;
+	bool TryCommitCounterAttack(uint64 InOpportunitySerial, uint32 InActionRequestSerial);
+	void EndCounterAttackTransition(uint32 InActionRequestSerial);
+
+private:
+	const UCAction_CounterRush* GetChainableCounterRush() const;
+	bool CanUseCounterAttackTarget(const AActor* InTarget) const;
 
 public:
 	// Input
@@ -198,6 +282,7 @@ public:
 	FORCEINLINE UCWeaponComponent* GetWeaponComp() const { return WeaponComponent; }
 	FORCEINLINE UCStateComponent* GetStateComp() const { return StateComponent; }
 	FORCEINLINE UCHealthComponent* GetHealthComp() const { return HealthComponent; }
+	FORCEINLINE UCCombatResourceComponent* GetCombatResourceComp() const { return CombatResourceComponent; }
 	FORCEINLINE UCDefenseComponent* GetDefenseComp() const { return DefenseComponent; }
 	FORCEINLINE UCObservableOverlayComponent* GetObservableOverlayComp() const { return ObservableOverlayComponent; }
 	FORCEINLINE UCCombatTargetComponent* GetCombatTargetComp() const { return CombatTargetComponent; }
@@ -238,31 +323,8 @@ public:
 	FActionRequestResult HandleStopJump();
 
 	FActionRequestResult HandleEquipmentAction(EEquipmentActionIntent InEquipmentActionIntent);
-	// Beta Energy
-	int32 GetBetaEnergyCost(EActionType InActionType) const;
-
-	int32 GetCurrentBetaEnergy() const { return CurrentBetaEnergy; }
-	int32 GetMaxBetaEnergy() const { return MaxBetaEnergy; }
-	bool CanSpendBetaEnergy(EActionType InActionType) const;
-	bool TrySpendBetaEnergy(EActionType InActionType, uint32 InActionRequestSerial);
-
-	FBetaEnergyValuesChanged OnBetaEnergyValuesChanged;
-
-	int32 GetCurrentBurstGauge() const { return CurrentBurstGauge; }
-	int32 GetMaxBurstGauge() const { return MaxBurstGauge; }
-
-	FBurstGaugeValuesChanged OnBurstGaugeValuesChanged;
-
-	// Counter Attack Opportunity
-	int32 GetCounterAttackBurstCost() const { return CounterAttackBurstCost; }
-	uint64 GetReadyCounterAttackSerial() const;
-	bool CanAffordCounterAttack() const;
-	bool ReserveCounterAttack(uint32 InActionRequestSerial);
-	uint64 GetReservedCounterAttackSerial(uint32 InActionRequestSerial, AActor** OutTarget = nullptr) const;
-	bool TryCommitCounterAttack(uint64 InOpportunitySerial, uint32 InActionRequestSerial);
-	void EndCounterAttackTransition(uint32 InActionRequestSerial);
-
-	FActionRequestResult HandleCombatAction(ECombatActionIntent InCombatActionIntent, EActionIntentEvent InIntentEvent = EActionIntentEvent::Started,
+	FActionRequestResult HandleCombatAction(ECombatActionIntent InCombatActionIntent,
+		EActionIntentEvent InIntentEvent = EActionIntentEvent::Started,
 		const FVector2D& InGroundDashAxis = FVector2D::ZeroVector);
 	bool HandleCombatExecution();
 

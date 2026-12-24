@@ -1,4 +1,5 @@
 #include "Core/Debug/FWeaponPresentationDebug.h"
+#include "Core/Debug/FDebugOverlayDisplayConfig.h"
 #include "Core/Debug/FDebugOverlayTextPanelTypes.h"
 #include "Component/CWeaponComponent.h"
 #include "Component/CActionComponent.h"
@@ -98,13 +99,11 @@ namespace WeaponPresentationDebug
   }
   Panel.Lines.Emplace(Remaining,Header?EDebugOverlayTextLineRole::PanelHeader:EDebugOverlayTextLineRole::Normal);
  }
- bool OtherGate(const TCHAR* Name)
- {
-  const IConsoleVariable* Var=IConsoleManager::Get().FindConsoleVariable(Name);return Var&&Var->GetInt()!=0;
- }
 }
 
 #endif
+
+// Read-only diagnostics. Handles are channel-local; they are not action generations.
 
 bool FWeaponPresentationDebug::IsEnabled()
 {
@@ -114,6 +113,7 @@ bool FWeaponPresentationDebug::IsEnabled()
  return false;
 #endif
 }
+
 bool FWeaponPresentationDebug::IsFeedbackEnabled()
 {
 #if !UE_BUILD_SHIPPING
@@ -122,6 +122,7 @@ bool FWeaponPresentationDebug::IsFeedbackEnabled()
  return false;
 #endif
 }
+
 void FWeaponPresentationDebug::Begin(const UCWeaponComponent* C,EWeaponDebugChannel Channel)
 {
 #if !UE_BUILD_SHIPPING
@@ -138,6 +139,7 @@ void FWeaponPresentationDebug::Begin(const UCWeaponComponent* C,EWeaponDebugChan
  }
 #endif
 }
+
 void FWeaponPresentationDebug::Update(const UCWeaponComponent* C,EWeaponDebugChannel Channel,float Alpha)
 {
 #if !UE_BUILD_SHIPPING
@@ -158,6 +160,7 @@ void FWeaponPresentationDebug::Update(const UCWeaponComponent* C,EWeaponDebugCha
  }
 #endif
 }
+
 void FWeaponPresentationDebug::NotifyTime(const UCWeaponComponent* C,EWeaponDebugChannel Channel,uint32 Handle,float Elapsed,float Duration,const TCHAR* Phase)
 {
 #if !UE_BUILD_SHIPPING
@@ -165,6 +168,7 @@ void FWeaponPresentationDebug::NotifyTime(const UCWeaponComponent* C,EWeaponDebu
  if(WeaponPresentationDebug::FRecord* R=WeaponPresentationDebug::Get(C->GetOwner())) {WeaponPresentationDebug::FChannel& D=R->Current[int32(Channel)];if(Handle&&D.Handle==Handle){D.Elapsed=Elapsed;D.Duration=Duration;D.Phase=Phase;}}
 #endif
 }
+
 void FWeaponPresentationDebug::End(const UCWeaponComponent* C,EWeaponDebugChannel Channel,const TCHAR* Result)
 {
 #if !UE_BUILD_SHIPPING
@@ -179,6 +183,7 @@ void FWeaponPresentationDebug::End(const UCWeaponComponent* C,EWeaponDebugChanne
  }
 #endif
 }
+
 bool FWeaponPresentationDebug::Reject(const UCWeaponComponent* C,EWeaponDebugChannel Channel,const TCHAR* Reason)
 {
 #if !UE_BUILD_SHIPPING
@@ -189,6 +194,7 @@ bool FWeaponPresentationDebug::Reject(const UCWeaponComponent* C,EWeaponDebugCha
 #endif
  return false;
 }
+
 void FWeaponPresentationDebug::ScopeRestored(const UCWeaponComponent* C,uint32 Scope,FName Socket,const FQuat& Rotation,bool CanRestore,bool HasSocket)
 {
 #if !UE_BUILD_SHIPPING
@@ -204,6 +210,7 @@ void FWeaponPresentationDebug::ScopeRestored(const UCWeaponComponent* C,uint32 S
  if(IsEnabled())if(WeaponPresentationDebug::FRecord* R=WeaponPresentationDebug::Get(C->GetOwner())) {R->Restore=Text;R->RestoreTime=C->GetWorld()->GetTimeSeconds();}
 #endif
 }
+
 void FWeaponPresentationDebug::Feedback(const AActor* Owner,const TCHAR* Route,const TCHAR* Channel,const FString& Detail)
 {
 #if !UE_BUILD_SHIPPING
@@ -215,6 +222,7 @@ void FWeaponPresentationDebug::Feedback(const AActor* Owner,const TCHAR* Route,c
  }
 #endif
 }
+
 void FWeaponPresentationDebug::SpawnResult(const AActor* Owner,const TCHAR* Route,const UObject* Asset,const UNiagaraComponent* Spawned)
 {
 #if !UE_BUILD_SHIPPING
@@ -222,16 +230,11 @@ void FWeaponPresentationDebug::SpawnResult(const AActor* Owner,const TCHAR* Rout
  Feedback(Owner,Route,TEXT("VFX"),FString::Printf(TEXT("%s | %s"),IsValid(Spawned)?TEXT("ComponentCreated"):TEXT("NoComponent"),*GetNameSafe(Asset)));
 #endif
 }
-void FWeaponPresentationDebug::ClearWorld(UWorld* World,bool,bool)
-{
-#if !UE_BUILD_SHIPPING
- for(auto It=WeaponPresentationDebug::Records.CreateIterator();It;++It)if(!It.Value().World.IsValid()||It.Value().World.Get()==World)It.RemoveCurrent();
-#endif
-}
+
 void FWeaponPresentationDebug::AppendAndDraw(const AActor* Owner,bool bEnemy,FDebugOverlayTextPanel& Panel)
 {
 #if !UE_BUILD_SHIPPING
- if(!IsValid(Owner)||!WeaponPresentationDebug::OtherGate(bEnemy?TEXT("Portfolio.DebugOverlay.Enemy.Enabled"):TEXT("Portfolio.DebugOverlay.Player.Enabled")))return;
+ if(!IsValid(Owner)||!DebugOverlayDisplayConfig::IsCharacterSectionVisible(bEnemy))return;
  const bool ShowWeapon=IsEnabled()&&(bEnemy?WeaponPresentationDebug::Enemy:WeaponPresentationDebug::Player).GetValueOnGameThread()!=0;
  const bool ShowFeedback=IsFeedbackEnabled()&&(bEnemy?WeaponPresentationDebug::EnemyFeedback:WeaponPresentationDebug::PlayerFeedback).GetValueOnGameThread()!=0;
  if(!ShowWeapon&&!ShowFeedback)return;
@@ -408,5 +411,12 @@ void FWeaponPresentationDebug::AppendAndDraw(const AActor* Owner,bool bEnemy,FDe
   }
   if(Mode==0||(Mode==3&&ShowFeedback))WeaponPresentationDebug::Line(Panel,FString::Printf(TEXT("Trail NOW: cached=%d active=%d visible=%d invalid=%d"),Cached,Active,Visible,Invalid));
  }
+#endif
+}
+
+void FWeaponPresentationDebug::ClearWorld(UWorld* World,bool,bool)
+{
+#if !UE_BUILD_SHIPPING
+ for(auto It=WeaponPresentationDebug::Records.CreateIterator();It;++It)if(!It.Value().World.IsValid()||It.Value().World.Get()==World)It.RemoveCurrent();
 #endif
 }

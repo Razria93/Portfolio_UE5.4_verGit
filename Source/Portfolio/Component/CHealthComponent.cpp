@@ -1,6 +1,8 @@
 #include "Component/CHealthComponent.h"
 #include "ProjectGlobal.h"
 
+#include "Component/CCombatTimedEffectComponent.h"
+
 #include "Engine/World.h"
 #include "GameFramework/Character.h"
 #include "Misc/ScopeExit.h"
@@ -17,10 +19,14 @@ UCHealthComponent::UCHealthComponent()
 
 void UCHealthComponent::InitializeReferences(const FCharacterComponentReferences& InReferences)
 {
+	const bool bSameOwner = IsValid(OwnerCharacter_Injected) && OwnerCharacter_Injected == InReferences.OwnerCharacter;
 	OwnerCharacter_Injected = InReferences.OwnerCharacter;
+	UCCombatTimedEffectComponent* effects = InReferences.CombatTimedEffectComponent;
+	TimedEffects_Injected = IsValid(effects) && effects->GetOwner() == GetOwner() ? effects : nullptr;
 	ValidateRequiredComponentReferences();
 
-	InitializeHealth(InitMaxHP, InitCurrentHP, MaxHPUpdatePolicy);
+	if (!bSameOwner)
+		InitializeHealth(InitMaxHP, InitCurrentHP, MaxHPUpdatePolicy);
 }
 
 bool UCHealthComponent::ValidateRequiredComponentReferences() const
@@ -69,16 +75,19 @@ void UCHealthComponent::InitializeHealth(float InInitMaxHP, float InInitCurrentH
 	const float oldMax = MaxHP;
 	const float oldShield = CurrentShield;
 	const float oldMaxShield = MaxShield;
+	const bool bHadArmorBreak = GetArmorBreakSecondsRemaining() > 0.f;
 
 	ON_SCOPE_EXIT
 	{
-		if (oldCurrent != CurrentHP || oldMax != MaxHP || oldShield != CurrentShield || oldMaxShield != MaxShield)
+		if (bHadArmorBreak || oldCurrent != CurrentHP || oldMax != MaxHP || oldShield != CurrentShield || oldMaxShield != MaxShield)
 			OnHealthValuesChanged.Broadcast();
 	};
 
 	MaxShield = FMath::IsFinite(InitMaxShield) ? FMath::Max(0.f, InitMaxShield) : 0.f;
 	CurrentShield = MaxShield;
 	LastShieldRecoveryTime = 0.;
+	if (IsValid(TimedEffects_Injected))
+		TimedEffects_Injected->ResetArmorBreak();
 	SetComponentTickEnabled(false);
 
 	if (InInitMaxHP <= 0.f)
@@ -202,6 +211,21 @@ float UCHealthComponent::TakeHeal(float InTakeHealAmount)
 	return takenHeal;
 }
 
+bool UCHealthComponent::TryApplyExecutionArmorBreak(const FExecutionSessionId& InSessionId)
+{
+	if (!bUseBossBreakRules || !IsAlive() || !IsValid(TimedEffects_Injected)) return false;
+	if (!TimedEffects_Injected->TryApplyArmorBreak(InSessionId, ArmorBreakDuration, ArmorBreakDamageMultiplier)) return false;
+
+	OnHealthValuesChanged.Broadcast();
+	return true;
+}
+
+void UCHealthComponent::StartArmorBreakCountdown(const FExecutionSessionId& InSessionId)
+{
+	if (IsValid(TimedEffects_Injected))
+		TimedEffects_Injected->ReleaseArmorBreak(InSessionId);
+}
+
 // Query
 
 bool UCHealthComponent::IsAlive() const
@@ -226,6 +250,18 @@ float UCHealthComponent::GetShieldHPDamageMultiplier() const
 
 	const int32 segments = FMath::Clamp(FMath::CeilToInt(CurrentShield / MaxShield * ShieldSegmentCount), 1, ShieldSegmentCount);
 	return 1.f - FMath::Clamp(segments * HPDamageReductionPerShieldSegment, 0.f, 1.f);
+}
+
+float UCHealthComponent::GetArmorBreakSecondsRemaining() const
+{
+	if (!bUseBossBreakRules || !IsAlive() || !IsValid(TimedEffects_Injected)) return 0.f;
+	return TimedEffects_Injected->GetSecondsRemaining(ECombatTimedEffect::ArmorBreak);
+}
+
+float UCHealthComponent::GetIncomingHPDamageMultiplier() const
+{
+	if (!bUseBossBreakRules || !IsAlive() || !IsValid(TimedEffects_Injected)) return 1.f;
+	return TimedEffects_Injected->GetActiveSpec(ECombatTimedEffect::ArmorBreak).IncomingHPDamageMultiplier;
 }
 
 FHealthDamageCommit UCHealthComponent::CommitDamage(float InHPDamage, float InShieldDamage, bool bInApplyShieldBreakBonus)
@@ -269,7 +305,7 @@ FHealthDamageCommit UCHealthComponent::CommitDamage(float InHPDamage, float InSh
 void UCHealthComponent::ScheduleShieldRecovery()
 {
 	const UWorld* world = GetWorld();
-	if (!IsValid(world) || !UsesSegmentedShield() || CurrentHP <= 0.f || CurrentShield >= MaxShield
+	if (!IsValid(world) || bUseBossBreakRules || !UsesSegmentedShield() || CurrentHP <= 0.f || CurrentShield >= MaxShield
 		|| !FMath::IsFinite(ShieldRecoveryDelay) || !FMath::IsFinite(ShieldRecoveryPerSecond)
 		|| ShieldRecoveryPerSecond <= 0.f) return;
 
@@ -293,7 +329,12 @@ void UCHealthComponent::ChangeDeadState(EDeadState InNewDeadState)
 
 	const EDeadState prevDeadState = DeadState;
 	DeadState = InNewDeadState;
-	if (DeadState == EDeadState::Dead) SetComponentTickEnabled(false);
+	if (DeadState == EDeadState::Dead)
+	{
+		if (IsValid(TimedEffects_Injected))
+			TimedEffects_Injected->ResetArmorBreak();
+		SetComponentTickEnabled(false);
+	}
 
 	if (OnDeadStateChanged.IsBound())
 	{

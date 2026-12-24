@@ -41,6 +41,15 @@ namespace
 }
 #endif
 
+bool DebugOverlayDisplayConfig::IsCharacterSectionVisible(const bool bInEnemy)
+{
+#if !UE_BUILD_SHIPPING
+	return (bInEnemy ? CVarDebugOverlayEnemyEnabled : CVarDebugOverlayPlayerEnabled).GetValueOnGameThread() != 0;
+#else
+	return true;
+#endif
+}
+
 FDebugOverlayPanelVisibility DebugOverlayDisplayConfig::GetPanelVisibility()
 {
 	FDebugOverlayPanelVisibility visibility;
@@ -49,7 +58,7 @@ FDebugOverlayPanelVisibility DebugOverlayDisplayConfig::GetPanelVisibility()
 	visibility.bShowEventLogPanel = CVarDebugOverlayEventLogVisible.GetValueOnGameThread() != 0;
 	visibility.bShowWorldSummaryPanel = CVarDebugOverlayWorldSummaryVisible.GetValueOnGameThread() != 0;
 
-	visibility.bShowPlayer = CVarDebugOverlayPlayerEnabled.GetValueOnGameThread() != 0;
+	visibility.bShowPlayer = IsCharacterSectionVisible(false);
 	visibility.bShowPlayerStatus = CVarDebugOverlayPlayerStatusEnabled.GetValueOnGameThread() != 0;
 	visibility.bShowPlayerTargeting = CVarDebugOverlayPlayerTargetingEnabled.GetValueOnGameThread() != 0;
 	visibility.bShowPlayerLocomotion = CVarDebugOverlayPlayerLocomotionEnabled.GetValueOnGameThread() != 0;
@@ -58,7 +67,7 @@ FDebugOverlayPanelVisibility DebugOverlayDisplayConfig::GetPanelVisibility()
 	visibility.bShowPlayerExecutionSession = CVarDebugOverlayPlayerExecutionSessionEnabled.GetValueOnGameThread() != 0;
 	visibility.bShowPlayerRecentActionReaction = CVarDebugOverlayPlayerRecentActionReactionEnabled.GetValueOnGameThread() != 0;
 
-	visibility.bShowEnemy = CVarDebugOverlayEnemyEnabled.GetValueOnGameThread() != 0;
+	visibility.bShowEnemy = IsCharacterSectionVisible(true);
 	visibility.bShowEnemyFocus = CVarDebugOverlayEnemyFocusEnabled.GetValueOnGameThread() != 0;
 	visibility.bShowEnemyStatus = CVarDebugOverlayEnemyStatusEnabled.GetValueOnGameThread() != 0;
 	visibility.bShowEnemyKnockback = CVarDebugOverlayEnemyKnockbackEnabled.GetValueOnGameThread() != 0;

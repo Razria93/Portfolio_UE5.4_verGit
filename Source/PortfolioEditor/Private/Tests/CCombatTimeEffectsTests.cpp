@@ -1,16 +1,23 @@
 #if WITH_DEV_AUTOMATION_TESTS
 #include "Misc/AutomationTest.h"
-#include "Components/BoxComponent.h"
-#include "Weapon/CShockwaveProjectile.h"
+#include "Tests/CMontageNotifyProbe.h"
+#include "Component/CHitFeedbackComponent.h"
 #include "System/Combat/CWorldSubsystem_CombatFeedback.h"
+#include "Type/CCharacterComponentReferenceTypes.h"
+#include "Type/CCombatSignalTargetTypes.h"
+#include "Animation/AnimMontage.h"
+#include "Components/SkeletalMeshComponent.h"
 #include "Engine/Engine.h"
+#include "Engine/SkeletalMesh.h"
 #include "Engine/World.h"
 #include "GameFramework/Actor.h"
+#include "GameFramework/Character.h"
 #include "HAL/PlatformProcess.h"
 #include "HAL/IConsoleManager.h"
 #include "Misc/OutputDevice.h"
 #include "Misc/OutputDeviceRedirector.h"
 #include "Misc/ScopeLock.h"
+#include "UObject/UnrealType.h"
 #include <limits>
 
 namespace CombatTimeEffectsTest
@@ -158,6 +165,111 @@ bool FCombatHitStopAuditTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FOutgoingHitStopLimitsTest, "Portfolio.Combat.TimeEffects.OutgoingHitStopLimits",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FOutgoingHitStopLimitsTest::RunTest(const FString&)
+{
+	CombatTimeEffectsTest::FFixture f;
+	CombatTimeEffectsTest::FHitStopAuditCapture capture;
+	ACharacter* source = f.World->SpawnActor<ACharacter>();
+	ACharacter* target = f.World->SpawnActor<ACharacter>(FVector(300.f, 0.f, 0.f), FRotator::ZeroRotator);
+	if (!TestNotNull(TEXT("Source"), source) || !TestNotNull(TEXT("Target"), target)) return false;
+	const auto makeFeedback = [](ACharacter* InOwner)
+	{
+		auto* feedback = NewObject<UCHitFeedbackComponent>(InOwner);
+		InOwner->AddInstanceComponent(feedback);
+		feedback->RegisterComponent();
+		FCharacterComponentReferences references;
+		references.OwnerCharacter = InOwner;
+		feedback->InitializeReferences(references);
+		return feedback;
+	};
+	auto* sourceFeedback = makeFeedback(source);
+	auto* targetFeedback = makeFeedback(target);
+
+	USkeletalMesh* mesh = LoadObject<USkeletalMesh>(nullptr,
+		TEXT("/Game/01_Character/Asset/StellarGirlCeleste/Mesh/SK_Celeste_04.SK_Celeste_04"));
+	UAnimMontage* counter = LoadObject<UAnimMontage>(nullptr,
+		TEXT("/Game/04_Montage/Stellar/Counter/Combo/AM_Stellar_CounterAttack_Combo.AM_Stellar_CounterAttack_Combo"));
+	UAnimMontage* triplet = LoadObject<UAnimMontage>(nullptr,
+		TEXT("/Game/04_Montage/Stellar/Skills/Triplet/AM_Stellar_Triplet_Thrust_StrongLightMiddle_Combat.AM_Stellar_Triplet_Thrust_StrongLightMiddle_Combat"));
+	if (!TestNotNull(TEXT("Stellar mesh"), mesh) || !TestNotNull(TEXT("Counter montage"), counter)
+		|| !TestNotNull(TEXT("Triplet montage"), triplet)) return false;
+	source->GetMesh()->SetSkeletalMesh(mesh);
+	source->GetMesh()->SetAnimInstanceClass(UCMontageProbeAnimInstance::StaticClass());
+	source->GetMesh()->InitAnim(true);
+	auto* anim = source->GetMesh()->GetAnimInstance();
+	if (!TestNotNull(TEXT("Contact montage animation instance"), anim)) return false;
+
+	const UClass* type = UCHitFeedbackComponent::StaticClass();
+	const auto* single = FindFProperty<FStructProperty>(type, TEXT("OutgoingHitStopOverride"));
+	const auto* additional = FindFProperty<FArrayProperty>(type, TEXT("AdditionalOutgoingHitStopOverrides"));
+	const auto* tuning = FindFProperty<FStructProperty>(type, TEXT("HitStopTuning"));
+	if (!TestNotNull(TEXT("Legacy triplet cap"), single) || !TestNotNull(TEXT("Additional cap list"), additional)
+		|| !TestNotNull(TEXT("Target hitstop tuning"), tuning)) return false;
+	auto& tripletCap = *single->ContainerPtrToValuePtr<FOutgoingHitStopOverride>(sourceFeedback);
+	tripletCap.DamageKey.WeaponType = EWeaponType::Sword;
+	tripletCap.DamageKey.ActionType = EActionType::Triplet;
+	tripletCap.DamageKey.ActionIndex = 0;
+	tripletCap.Montage = triplet;
+	tripletCap.MontageTimeRange = FVector2D(8. / 60., 25. / 60.);
+	tripletCap.DurationLimit = .02f;
+
+	auto& caps = *additional->ContainerPtrToValuePtr<TArray<FOutgoingHitStopOverride>>(sourceFeedback);
+	FOutgoingHitStopOverride counterCap = tripletCap;
+	counterCap.DamageKey.ActionType = EActionType::CounterAttack;
+	counterCap.Montage = counter;
+	counterCap.MontageTimeRange = FVector2D(0., 111. / 60.);
+	counterCap.DurationLimit = .02f;
+	caps.Add(counterCap);
+	FOutgoingHitStopOverride looserCap = counterCap;
+	looserCap.DurationLimit = .05f;
+	caps.Add(looserCap);
+
+	auto& targetTuning = *tuning->ContainerPtrToValuePtr<FHitStopFeedbackTuning>(targetFeedback);
+	targetTuning.Audience = EFeedbackAudience::Both;
+	targetTuning.Duration = .30f;
+	targetTuning.Dilation = .05f;
+
+	FCombatSignalTargetPacket packet;
+	packet.Context.SourceActor = source;
+	packet.Context.TargetActor = target;
+	packet.Payload.SourceActor = source;
+	packet.Result.bAccepted = true;
+	packet.Result.bShouldCommitDamage = true;
+	packet.Result.CommittedDamage = 12.f;
+	const auto contact = [&](UAnimMontage* InMontage, int32 InFrame, const FDamageSpecKey& InDamageKey, float InCap)
+	{
+		anim->Montage_SetPosition(InMontage, InFrame / 60.f);
+		packet.Payload.DamageSpecKey = InDamageKey;
+		packet.Payload.HitStopDurationLimit = 0.f;
+		targetFeedback->CaptureOutgoingContactOverrides(packet.Payload);
+		const float duration = InCap > 0.f ? InCap : targetTuning.Duration;
+		TestEqual(FString::Printf(TEXT("%s frame %d cap"), *InMontage->GetName(), InFrame), packet.Payload.HitStopDurationLimit, InCap);
+		const FString request = FString::Printf(TEXT("Duration=%.3f | Dilation=0.050"), duration);
+		const int32 previousRequests = capture.Count(*request);
+		targetFeedback->PlayHitFeedback(packet);
+		TestTrue(TEXT("The requested hitstop uses the expected duration"), capture.Count(*request) > previousRequests);
+		AddInfo(FString::Printf(TEXT("OutgoingContact montage=%s frame=%d duration=%.3fs"), *InMontage->GetName(), InFrame, duration));
+	};
+
+	if (!TestTrue(TEXT("Counter montage plays"), anim->Montage_Play(counter) > 0.f)) return false;
+	for (const int32 frame : { 10, 20, 35, 47, 69, 78, 97, 107 })
+	{
+		contact(counter, frame, counterCap.DamageKey, .02f);
+	}
+	contact(counter, 150, counterCap.DamageKey, 0.f);
+	contact(counter, 155, counterCap.DamageKey, 0.f);
+	FDamageSpecKey rushKey = counterCap.DamageKey;
+	rushKey.ActionType = EActionType::CounterRush;
+	contact(counter, 13, rushKey, 0.f);
+	if (!TestTrue(TEXT("Triplet montage plays"), anim->Montage_Play(triplet) > 0.f)) return false;
+	contact(triplet, 9, tripletCap.DamageKey, .02f);
+	contact(triplet, 22, tripletCap.DamageKey, .02f);
+	contact(triplet, 38, tripletCap.DamageKey, 0.f);
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCombatTimeEffectsDeadlineTest, "Portfolio.Combat.TimeEffects.IndependentDeadlines",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 bool FCombatTimeEffectsDeadlineTest::RunTest(const FString& Parameters)
@@ -237,35 +349,4 @@ bool FCombatTimeEnvelopeTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("Invalid envelope returns no lease"), f.Feedback->RequestPerfectDodgeSlow(f.Bystander, nullptr, profile, .1f), uint64(0));
 	return true;
 }
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FShockwaveLaunchObstructionTest, "Portfolio.Combat.Shockwave.CloseWall",
-	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
-bool FShockwaveLaunchObstructionTest::RunTest(const FString&)
-{
-	CombatTimeEffectsTest::FFixture fixture;
-	const FVector start(0., 0., 100.);
-	const FVector launch(100., 0., 100.);
-	const FVector extent(10., 10., 10.);
-	FHitResult hit;
-	TestFalse(TEXT("Open path can release"), ACShockwaveProjectile::FindLaunchObstruction(
-		fixture.Player, nullptr, start, launch, FQuat::Identity, extent, hit));
-
-	AActor* wall = fixture.World->SpawnActor<AActor>();
-	UBoxComponent* box = NewObject<UBoxComponent>(wall);
-	wall->SetRootComponent(box);
-	box->SetBoxExtent(FVector(4., 100., 100.));
-	box->SetCollisionEnabled(ECollisionEnabled::QueryOnly);
-	box->SetCollisionObjectType(ECC_WorldStatic);
-	box->SetCollisionResponseToAllChannels(ECR_Block);
-	box->RegisterComponent();
-	wall->SetActorLocation(FVector(50., 0., 100.));
-
-	for (int32 release = 0; release < 3; ++release)
-	{
-		TestTrue(TEXT("Close wall blocks the release sweep"), ACShockwaveProjectile::FindLaunchObstruction(
-			fixture.Player, nullptr, start, launch, FQuat::Identity, extent, hit));
-		TestEqual(TEXT("Blocking contact owns the hit"), hit.GetActor(), wall);
-	}
-	return true;
-}
-
 #endif

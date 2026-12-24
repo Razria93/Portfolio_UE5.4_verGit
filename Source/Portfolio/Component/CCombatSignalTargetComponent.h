@@ -18,6 +18,7 @@ struct FReactionExecutionContext;
 struct FReactionExecutionLifecycleEvent;
 
 DECLARE_MULTICAST_DELEGATE_OneParam(FOnCombatSignalTargetAccepted, const FCombatSignalTargetPacket&);
+DECLARE_MULTICAST_DELEGATE_OneParam(FOnExecutionOutcomeApplied, const FExecutionOutcomePacket&);
 DECLARE_MULTICAST_DELEGATE_TwoParams(FOnCombatSignalTargetReactionResolved, const FCombatSignalTargetPacket&, const struct FReactionRequestResult&);
 DECLARE_MULTICAST_DELEGATE_TwoParams(FOnBalanceLifecycleReactionRequestResolved, const FBalanceLifecyclePacket&, const struct FReactionRequestResult&);
 
@@ -69,17 +70,18 @@ public:
 	// Component Reference
 	void InitializeReferences(const FCharacterComponentReferences& InReferences);
 
-protected:
-	// Component Lifecycle
-	void EndPlay(const EEndPlayReason::Type InEndPlayReason) override;
-
 private:
 	// Component Reference Validation
 	bool ValidateRequiredComponentReferences() const;
 
+protected:
+	// Component Lifecycle
+	void EndPlay(const EEndPlayReason::Type InEndPlayReason) override;
+
 public:
 	// Event
 	FOnCombatSignalTargetAccepted OnCombatSignalTargetAccepted;
+	FOnExecutionOutcomeApplied OnExecutionOutcomeApplied;
 	FOnCombatSignalTargetReactionResolved OnCombatSignalTargetReactionResolved;
 	FOnBalanceLifecycleReactionRequestResolved OnBalanceLifecycleReactionRequestResolved;
 
@@ -98,18 +100,19 @@ public:
 	bool TryResolveExecutionAppliedDamage(EExecutionOutcomePolicy InOutcomePolicy, float InStandardExecutionDamage, float& OutAppliedDamage) const;
 
 private:
-	// Combat Result Pipeline - Validation
-	bool ValidateCombatResultTargetRequest(const FCombatResultPacket& InCombatResultPacket) const;
-
 	// Combat Damage Pipeline - Process / Handler
 	float ProcessCombatDamageTarget(float DamageAmount, FDamageEvent const& DamageEvent, class AController* EventInstigator, class AActor* DamageCauser);
 	float HandleDefaultDamageEvent(float DamageAmount, const FDefaultDamageEvent& InDefaultDamageEvent, class AController* InDamageInstigator, class AActor* InDamageCauser);
 
-	// Combat Signal Pipeline - Process / Handler
+	// Combat Signal Pipeline - Validation / Process / Handler
+	bool ValidateSignalRequest(const FCombatSignal& InCombatSignal) const;
+
 	bool ProcessCombatSignalTarget(const FCombatSignal& InCombatSignal);
 	bool HandleTimingCueSignal(const FCombatSignal& InCombatSignal);
 
-	// Combat Result Pipeline - Process / Handler
+	// Combat Result Pipeline - Validation / Process / Handler
+	bool ValidateCombatResultTargetRequest(const FCombatResultPacket& InCombatResultPacket) const;
+
 	void ProcessCombatResultTarget(const FCombatResultPacket& InCombatResultPacket);
 	void HandleParryCombatResult(const FCombatResultPacket& InCombatResultPacket);
 
@@ -125,7 +128,6 @@ private:
 private:
 	// Combat Damage Pipeline - Validation
 	bool ValidateRequest(const FDefaultDamageEvent& InDefaultDamageEvent, AController* InDamageInstigator, AActor* InDamageCauser);
-	bool ValidateSignalRequest(const FCombatSignal& InCombatSignal) const;
 	FCombatSignalTargetPayload BuildPayload(float DamageAmount, const FDefaultDamageEvent& InDefaultDamageEvent, AController* InDamageInstigator, AActor* InDamageCauser) const;
 	FCombatSignalTargetContext BuildContext(const FCombatSignalTargetPayload& InCombatSignalTargetPayload) const;
 
@@ -133,6 +135,7 @@ private:
 	// Combat Damage Pipeline - Evaluate
 	bool ValidateContext(FCombatSignalTargetContext& InOutCombatSignalTargetContext);
 	bool CanReceiveCombatSignal(FCombatSignalTargetContext& InOutCombatSignalTargetContext) const;
+	bool UsesShieldForPolicy(EExternalCombatInputPolicy InPolicy) const;
 	void ComputeTargetDamage(FCombatSignalTargetContext& InOutCombatSignalTargetContext) const;
 	float ComputeMitigatedDamage(FCombatSignalTargetContext& InOutCombatSignalTargetContext) const;
 	float ComputeFinalTakenDamage(FCombatSignalTargetContext& InOutCombatSignalTargetContext) const;
@@ -162,7 +165,6 @@ private:
 private:
 	// Combat Damage Pipeline - Helper
 	AController* ResolveInstigatorController(AController* EventInstigator, AActor* DamageCauser) const;
-	float CommitDamageToHealth(const FCombatSignalTargetContext& InOutCombatSignalTargetContext) const;
 	AActor* ResolveCombatResultReceiverActor(const FCombatSignalTargetPacket& InCombatSignalTargetPacket) const;
 	FCombatResultPacket BuildCombatResultPacket(const FCombatSignalTargetPacket& InCombatSignalTargetPacket) const;
 

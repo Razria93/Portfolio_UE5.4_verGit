@@ -1,8 +1,8 @@
 #include "Action/CAction_ShieldBreaker.h"
 
-#include "Character/Enemy/CEnemy.h"
 #include "Character/Player/CPlayer.h"
 #include "Component/CActionComponent.h"
+#include "Component/CCombatSignalSourceComponent.h"
 #include "Component/CCombatTargetComponent.h"
 #include "Component/CHealthComponent.h"
 #include "Component/CMovementComponent.h"
@@ -56,7 +56,7 @@ bool UCAction_ShieldBreaker::CommitStarted(uint64 InGeneration)
 	auto* player = Cast<ACPlayer>(OwnerCharacter_Injected);
 	if (!IsValid(player)) return true;
 	auto* movement = player->GetCharacterMovement();
-	auto* movementComponent = player->GetMovementComp();
+	const auto* movementComponent = player->GetMovementComp();
 	if (!IsValid(movement) || !IsValid(movementComponent) || !movement->IsMovingOnGround()
 		|| movementComponent->IsKnockbackActive()) return true;
 
@@ -87,22 +87,19 @@ bool UCAction_ShieldBreaker::CommitStarted(uint64 InGeneration)
 	source->Settings.SetFlag(ERootMotionSourceSettingsFlags::IgnoreZAccumulate);
 	source->FinishVelocityParams.Mode = ERootMotionFinishVelocityMode::ClampVelocity;
 	source->FinishVelocityParams.ClampVelocity = 0.f;
-	if (movement->ApplyRootMotionSource(source) == static_cast<uint16>(ERootMotionSourceID::Invalid)) return true;
-
-	const TWeakObjectPtr<UCMovementComponent> advanceMovement = movementComponent;
-	if (!ActionComp_Injected->RegisterActiveExecutionCleanup(this, InGeneration,
-		[advanceMovement, source](const TCHAR*)
-		{
-			if (advanceMovement.IsValid()) advanceMovement->StopOwnedRootMotionSource(source);
-		}))
-	{
-		movementComponent->StopOwnedRootMotionSource(source);
-	}
+	if (movement->ApplyRootMotionSource(source) != static_cast<uint16>(ERootMotionSourceID::Invalid))
+		AdvanceSource = source;
 	return true;
 }
 
 void UCAction_ShieldBreaker::CleanupRuntimeEffects()
 {
+	if (const auto* player = Cast<ACPlayer>(OwnerCharacter_Injected))
+	{
+		if (auto* movementComponent = player->GetMovementComp(); IsValid(movementComponent))
+			movementComponent->StopOwnedRootMotionSource(AdvanceSource);
+	}
+	AdvanceSource.Reset();
 	EndKick();
 	Super::CleanupRuntimeEffects();
 }
@@ -114,7 +111,7 @@ AActor* UCAction_ShieldBreaker::FindAdvanceTarget(const ACPlayer& InPlayer, floa
 	const auto isCandidate = [&](const AActor* InTarget)
 	{
 		if (!IsValid(InTarget) || InTarget == &InPlayer || InTarget->IsActorBeingDestroyed()
-			|| !InTarget->IsA<ACEnemy>()) return false;
+			|| UCCombatSignalSourceComponent::AreFriendlyCombatants(&InPlayer, InTarget)) return false;
 		const auto* health = InTarget->FindComponentByClass<UCHealthComponent>();
 		if (!IsValid(health) || !health->IsAlive()) return false;
 

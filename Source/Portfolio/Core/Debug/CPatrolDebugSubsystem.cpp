@@ -114,6 +114,8 @@ void FPatrolTrailHistory::Update(const FVector& Location, double Time, bool bMov
 	if (Points.Num()>Limit) Points.RemoveAt(0,Points.Num()-Limit);
 }
 
+// Bounded, world-time history. Gaps never connect separate patrol moves.
+
 bool UCPatrolDebugSubsystem::ShouldCreateSubsystem(UObject* Outer) const
 {
 #if !UE_BUILD_SHIPPING
@@ -122,43 +124,6 @@ bool UCPatrolDebugSubsystem::ShouldCreateSubsystem(UObject* Outer) const
 #else
 	return false;
 #endif
-}
-
-TStatId UCPatrolDebugSubsystem::GetStatId() const { RETURN_QUICK_DECLARE_CYCLE_STAT(UCPatrolDebugSubsystem, STATGROUP_Tickables); }
-void UCPatrolDebugSubsystem::Deinitialize() { UnbindFollowing(); ClearTrail(); Focus.Reset(); RecordedPath.Reset(); Super::Deinitialize(); }
-void UCPatrolDebugSubsystem::ClearTrail()
-{
-	History.Reset(); LastResult.Reset(); LastEndTime = -1;
-	TrackedRequest = FAIRequestID::InvalidRequest;
-}
-
-void UCPatrolDebugSubsystem::UnbindFollowing()
-{
-	if (ObservedFollowing.IsValid()) ObservedFollowing->OnRequestFinished.Remove(FinishHandle);
-	FinishHandle.Reset(); ObservedFollowing.Reset();
-	TrackedRequest = FAIRequestID::InvalidRequest;
-}
-
-void UCPatrolDebugSubsystem::OnMoveFinished(FAIRequestID RequestID, const FPathFollowingResult& Result)
-{
-#if !UE_BUILD_SHIPPING
-	if (PatrolDebugEnabled.GetValueOnGameThread() == 0 || !Focus.IsValid() || TrackedRequest != RequestID || !TrackedRequest.IsValid()) return;
-	LastEndLocation = FootLocation(Focus.Get());
-	LastEndGoal = TrackedGoal;
-	LastEndIndex = TrackedIndex;
-	LastEndTime = GetWorld()->GetTimeSeconds();
-	LastResult = ObservedFollowing.IsValid() ? ObservedFollowing->GetResultDesc(Result.Code) : TEXT("Unknown");
-	if (RecordTrail.GetValueOnGameThread() != 0)
-		History.Finish(LastEndLocation, LastEndTime, MaxPoints.GetValueOnGameThread());
-	else History.bActive = false;
-	TrackedRequest = FAIRequestID::InvalidRequest;
-#endif
-}
-
-bool UCPatrolDebugSubsystem::IsPatrolMoveTask(const UBTTaskNode* Task)
-{
-	const UBTTask_MoveTo* Move=Cast<UBTTask_MoveTo>(Task);
-	return Move && Move->GetSelectedBlackboardKey()==CAIKey::Patrol::PatrolLocation.KeyName;
 }
 
 void UCPatrolDebugSubsystem::Tick(float DeltaTime)
@@ -195,6 +160,16 @@ void UCPatrolDebugSubsystem::Tick(float DeltaTime)
 	History.Update(IsValid(Enemy)?FootLocation(Enemy):FVector::ZeroVector,GetWorld()->GetTimeSeconds(),bRecording,
 		SampleInterval.GetValueOnGameThread(),MinDistance.GetValueOnGameThread(),RetainSeconds.GetValueOnGameThread(),MaxPoints.GetValueOnGameThread());
 #endif
+}
+
+TStatId UCPatrolDebugSubsystem::GetStatId() const { RETURN_QUICK_DECLARE_CYCLE_STAT(UCPatrolDebugSubsystem, STATGROUP_Tickables); }
+
+void UCPatrolDebugSubsystem::Deinitialize() { UnbindFollowing(); ClearTrail(); Focus.Reset(); RecordedPath.Reset(); Super::Deinitialize(); }
+
+void UCPatrolDebugSubsystem::ClearTrail()
+{
+	History.Reset(); LastResult.Reset(); LastEndTime = -1;
+	TrackedRequest = FAIRequestID::InvalidRequest;
 }
 
 void UCPatrolDebugSubsystem::Draw(const ACEnemy* Enemy) const
@@ -264,5 +239,34 @@ void UCPatrolDebugSubsystem::Draw(const ACEnemy* Enemy) const
 		for (int32 I=1;I<History.Points.Num();++I)
 			if (History.Points[I-1].Segment==History.Points[I].Segment)
 				DrawDebugLine(World,History.Points[I-1].Location,History.Points[I].Location,FColor::Cyan,false,0,0,2);
+#endif
+}
+
+bool UCPatrolDebugSubsystem::IsPatrolMoveTask(const UBTTaskNode* Task)
+{
+	const UBTTask_MoveTo* Move=Cast<UBTTask_MoveTo>(Task);
+	return Move && Move->GetSelectedBlackboardKey()==CAIKey::Patrol::PatrolLocation.KeyName;
+}
+
+void UCPatrolDebugSubsystem::UnbindFollowing()
+{
+	if (ObservedFollowing.IsValid()) ObservedFollowing->OnRequestFinished.Remove(FinishHandle);
+	FinishHandle.Reset(); ObservedFollowing.Reset();
+	TrackedRequest = FAIRequestID::InvalidRequest;
+}
+
+void UCPatrolDebugSubsystem::OnMoveFinished(FAIRequestID RequestID, const FPathFollowingResult& Result)
+{
+#if !UE_BUILD_SHIPPING
+	if (PatrolDebugEnabled.GetValueOnGameThread() == 0 || !Focus.IsValid() || TrackedRequest != RequestID || !TrackedRequest.IsValid()) return;
+	LastEndLocation = FootLocation(Focus.Get());
+	LastEndGoal = TrackedGoal;
+	LastEndIndex = TrackedIndex;
+	LastEndTime = GetWorld()->GetTimeSeconds();
+	LastResult = ObservedFollowing.IsValid() ? ObservedFollowing->GetResultDesc(Result.Code) : TEXT("Unknown");
+	if (RecordTrail.GetValueOnGameThread() != 0)
+		History.Finish(LastEndLocation, LastEndTime, MaxPoints.GetValueOnGameThread());
+	else History.bActive = false;
+	TrackedRequest = FAIRequestID::InvalidRequest;
 #endif
 }

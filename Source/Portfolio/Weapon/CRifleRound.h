@@ -2,27 +2,30 @@
 
 #include "CoreMinimal.h"
 #include "Interface/CombatResultReceiver.h"
-#include "Weapon/CShockwaveProjectile.h"
+#include "Weapon/CCombatProjectile.h"
 #include "CRifleRound.generated.h"
 
 class ACPlayer;
 class UMaterialInterface;
 class UParticleSystem;
+class USoundBase;
 class UStaticMeshComponent;
 
 UCLASS()
-class PORTFOLIO_API ACRifleRound : public ACShockwaveProjectile, public ICombatResultReceiver
+class PORTFOLIO_API ACRifleRound : public ACCombatProjectile, public ICombatResultReceiver
 {
 	GENERATED_BODY()
 
 public:
 	ACRifleRound();
 
-	void LaunchRound(const FShockwaveLaunchSettings& InSettings, const FVector& InDirection, AActor* InWeapon,
-		const FActionDataKey& InActionDataKey, uint64 InSourceGeneration);
+	void LaunchRound(const FProjectileLaunchSettings& InSettings, const FVector& InDirection, AActor* InWeapon,
+		const FActionDataKey& InActionDataKey, uint64 InSourceGeneration, bool bInBurstRound = false);
 	void ReceiveCombatResultPacket(const FCombatResultPacket& InCombatResultPacket) override;
 
 	bool CanReflectOnParry() const { return bReflectableShot; }
+	bool IsReflected() const { return bIsReflected; }
+	USoundBase* GetCharacterHitSound() const { return CharacterHitSound; }
 	bool IsReflectedHitAgainst(const AActor* InActor) const;
 	bool ResolveReflectionDamageSpec(FDamageSpec& OutDamageSpec) const;
 
@@ -44,6 +47,9 @@ private:
 	UPROPERTY(EditDefaultsOnly, Category = "Round")
 	UParticleSystem* ContactSpark = nullptr;
 
+	UPROPERTY(EditDefaultsOnly, Category = "Round")
+	USoundBase* CharacterHitSound = nullptr;
+
 	UPROPERTY(EditDefaultsOnly, Category = "Reflection")
 	bool bEnableParryReflection = false;
 
@@ -59,7 +65,7 @@ private:
 	UPROPERTY(EditDefaultsOnly, Category = "Reflection")
 	UMaterialInterface* ReflectedCoreMaterial = nullptr;
 
-	FShockwaveLaunchSettings IncomingFlight;
+	FProjectileLaunchSettings IncomingFlight;
 	FVector IncomingDirection = FVector::ZeroVector;
 	TWeakObjectPtr<AActor> ReflectedTarget;
 	FDelegateHandle ActorSpawnedHandle;

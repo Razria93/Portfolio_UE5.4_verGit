@@ -12,6 +12,8 @@ UCEnemyCombatParticipationComponent::UCEnemyCombatParticipationComponent()
 	PrimaryComponentTick.bCanEverTick = false;
 }
 
+// Component Reference
+
 // ===== Component Reference =====
 
 void UCEnemyCombatParticipationComponent::InitializeReferences(const FCharacterComponentReferences& InReferences)
@@ -36,28 +38,7 @@ void UCEnemyCombatParticipationComponent::ClearAIController()
 	ClearAIController(true);
 }
 
-void UCEnemyCombatParticipationComponent::ClearAIController(const bool bReleaseCombatTarget)
-{
-	ActiveAssignmentLock = FCombatParticipationAssignmentLock();
-
-	if (IsValid(AIController_Injected))
-	{
-		if (UCWorldSubsystem_CombatParticipation* subsystem = GetParticipationSubsystem())
-		{
-			subsystem->HardReleaseParticipationForParticipant(AIController_Injected);
-		}
-	}
-
-	if (bReleaseCombatTarget && IsValid(CombatTargetComponent_Injected) && AppliedSnapshot.IsAssigned())
-	{
-		CombatTargetComponent_Injected->RequestClearCombatTargetIfCurrent(AppliedSnapshot.TargetActor, AppliedSnapshot.CombatTargetRevision, ECombatTargetChangeReason::ParticipationRevoked);
-	}
-
-	UnbindParticipationSubsystem();
-	AIController_Injected = nullptr;
-	LastAssignmentRevision = 0;
-	ClearAppliedSnapshot();
-}
+// Evidence Ingress
 
 // ===== Evidence Ingress =====
 
@@ -86,6 +67,8 @@ void UCEnemyCombatParticipationComponent::ReportHitReactiveEvidence(AActor* InTa
 	}
 }
 
+// HitReactive Evidence Lifetime
+
 // ===== HitReactive Evidence Lifetime =====
 
 void UCEnemyCombatParticipationComponent::StartHitReactiveEvidencePostReactionTTL(AActor* InTarget, const uint64 InResultSerial)
@@ -98,6 +81,8 @@ void UCEnemyCombatParticipationComponent::StartHitReactiveEvidencePostReactionTT
 	}
 }
 
+// Evidence Removal
+
 // ===== Evidence Removal =====
 
 void UCEnemyCombatParticipationComponent::WithdrawEvidence(ECombatParticipationSource InSource, AActor* InTarget, const bool bAllowInvestigateHandoff)
@@ -109,6 +94,8 @@ void UCEnemyCombatParticipationComponent::WithdrawEvidence(ECombatParticipationS
 		subsystem->WithdrawEvidence(AIController_Injected, InSource, InTarget, bAllowInvestigateHandoff);
 	}
 }
+
+// Assignment Query
 
 // ===== Assignment Query =====
 
@@ -148,6 +135,8 @@ bool UCEnemyCombatParticipationComponent::TryGetCurrentEngageAssignment(FCombatT
 	return true;
 }
 
+// Assignment Lock
+
 // ===== Assignment Lock =====
 
 bool UCEnemyCombatParticipationComponent::AcquireParticipationAssignmentLock(const FCombatTargetSnapshot& InTargetSnapshot, const int32 InAssignmentRevision)
@@ -185,6 +174,8 @@ void UCEnemyCombatParticipationComponent::ReleaseParticipationAssignmentLock()
 	}
 }
 
+// Participation Release
+
 // ===== Participation Release =====
 
 void UCEnemyCombatParticipationComponent::SetParticipationSuppressed(const bool bSuppressed)
@@ -217,6 +208,8 @@ void UCEnemyCombatParticipationComponent::HardReleaseParticipationForOwnerDeath(
 	ClearAIController();
 }
 
+// Lifecycle
+
 // ===== Lifecycle =====
 
 void UCEnemyCombatParticipationComponent::BeginPlay()
@@ -233,6 +226,8 @@ void UCEnemyCombatParticipationComponent::EndPlay(const EEndPlayReason::Type End
 
 	Super::EndPlay(EndPlayReason);
 }
+
+// Participation System
 
 // ===== Participation System =====
 
@@ -275,6 +270,8 @@ void UCEnemyCombatParticipationComponent::UnbindCombatTargetComponent()
 
 	CombatTargetComponent_Injected->OnCombatTargetChanged.RemoveAll(this);
 }
+
+// Participation Assignment
 
 // ===== Participation Assignment =====
 
@@ -376,4 +373,27 @@ void UCEnemyCombatParticipationComponent::RecordAppliedSnapshot(const FEngageAss
 void UCEnemyCombatParticipationComponent::ClearAppliedSnapshot()
 {
 	AppliedSnapshot = FCombatParticipationAppliedSnapshot();
+}
+
+void UCEnemyCombatParticipationComponent::ClearAIController(const bool bReleaseCombatTarget)
+{
+	ActiveAssignmentLock = FCombatParticipationAssignmentLock();
+
+	if (IsValid(AIController_Injected))
+	{
+		if (UCWorldSubsystem_CombatParticipation* subsystem = GetParticipationSubsystem())
+		{
+			subsystem->HardReleaseParticipationForParticipant(AIController_Injected);
+		}
+	}
+
+	if (bReleaseCombatTarget && IsValid(CombatTargetComponent_Injected) && AppliedSnapshot.IsAssigned())
+	{
+		CombatTargetComponent_Injected->RequestClearCombatTargetIfCurrent(AppliedSnapshot.TargetActor, AppliedSnapshot.CombatTargetRevision, ECombatTargetChangeReason::ParticipationRevoked);
+	}
+
+	UnbindParticipationSubsystem();
+	AIController_Injected = nullptr;
+	LastAssignmentRevision = 0;
+	ClearAppliedSnapshot();
 }

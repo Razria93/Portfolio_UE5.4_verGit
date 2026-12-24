@@ -1,80 +1,55 @@
 #pragma once
 
 #include "CoreMinimal.h"
-#include "Camera/CameraTypes.h"
-#include "GameFramework/Actor.h"
-#include "Type/CHealthTypes.h"
+#include "System/Combat/CCombatEncounter.h"
+#include "Type/CBossEncounterTypes.h"
 #include "CBossEncounter.generated.h"
 
 class ACEnemy;
-class AGameModeBase;
-class APlayerController;
-class APawn;
-class SWidget;
-class UCHealthComponent;
-class UCReactionComponent;
-class ULocalPlayer;
-struct FReactionExecutionLifecycleEvent;
+class UCCombatSignalTargetComponent;
+struct FCombatSignalTargetPacket;
+struct FCombatTargetChange;
+struct FExecutionOutcomePacket;
 
 UCLASS()
-class PORTFOLIO_API ACBossEncounter : public AActor
+class PORTFOLIO_API ACBossEncounter : public ACCombatEncounter
 {
 	GENERATED_BODY()
-	friend class FEncounterResultWaitsForRemovalTest;
+	friend class FEncounterVictoryRecordTest;
+
+public:
+	ACBossEncounter();
 
 private:
-	enum class EResult : uint8
-	{
-		InProgress,
-		Victory,
-		Defeat,
-	};
-
 	UPROPERTY(EditInstanceOnly, Category = "Encounter")
 	TObjectPtr<ACEnemy> Boss;
 
-	// Encounter Runtime
+	UPROPERTY()
+	TObjectPtr<UTexture2D> VictoryShade;
+
+	UPROPERTY()
+	TObjectPtr<UTexture2D> VictoryEmblem;
+
+	// Victory Record
 	TWeakObjectPtr<UCHealthComponent> BossHealth;
-	TWeakObjectPtr<UCHealthComponent> PlayerHealth;
-	TWeakObjectPtr<APlayerController> LocalController;
-
-	TWeakObjectPtr<AActor> PendingRemoval;
-	TWeakObjectPtr<UCReactionComponent> PlayerDeathReaction;
-	FTimerHandle ResultTimer;
-	FMinimalViewInfo DefeatView;
-	bool bHasDefeatView = false;
-
-	TWeakObjectPtr<ULocalPlayer> ResultPlayer;
-	TSharedPtr<SWidget> ResultWidget;
-	EResult Result = EResult::InProgress;
-	bool bReadyToPresent = false;
-	bool bRestartRequested = false;
+	TWeakObjectPtr<UCCombatSignalTargetComponent> PlayerSignals;
+	FBossVictoryRecord VictoryRecord;
+	double CombatStartedAt = -1.;
 
 protected:
 	// Lifecycle
-	virtual void BeginPlay() override;
 	virtual void EndPlay(const EEndPlayReason::Type InEndPlayReason) override;
-	virtual void CalcCamera(float InDeltaTime, FMinimalViewInfo& OutResult) override;
+	virtual void StartEncounter() override;
+	virtual void OnPlayerChanged(const ACPlayer* InPlayer) override;
 
 private:
-	// Local Player Observation
-	void HandlePlayerLogin(AGameModeBase* InGameMode, APlayerController* InController);
-	void BindLocalController(APlayerController* InController);
-
-	UFUNCTION()
-	void HandlePlayerPawnChanged(APawn* InPreviousPawn, APawn* InPawn);
+	// Victory Record
+	void HandleBossTargetChanged(const FCombatTargetChange& InChange);
+	void StartCombatClock(AActor* InPlayer);
+	void HandleAcceptedContact(const FCombatSignalTargetPacket& InPacket);
+	void HandleExecutionApplied(const FExecutionOutcomePacket& InPacket);
 
 	// Encounter Result
 	void HandleBossDeadStateChanged(EDeadState InPreviousState, EDeadState InNewState);
-	void HandlePlayerDeadStateChanged(EDeadState InPreviousState, EDeadState InNewState);
-	void ResolveEncounter(EResult InResult, AActor* InDefeatedActor);
-	void HandlePlayerDeathReaction(const FReactionExecutionLifecycleEvent& InEvent);
-	void FinalizePlayerDeath();
-
-	UFUNCTION()
-	void HandleDefeatedActorDestroyed(AActor* InActor);
-
-	void BeginResultPresentation();
-	void PresentResult();
-	void RestartEncounter();
+	virtual TSharedPtr<SWidget> CreateVictoryWidget() override;
 };

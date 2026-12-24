@@ -2,6 +2,8 @@
 
 #include "ProjectGlobal.h"
 
+#include "Component/CBalanceComponent.h"
+
 #include "GameFramework/Character.h"
 
 // Decision
@@ -39,6 +41,18 @@ FExecutionDecisionResult UCReaction_Hit::ResolveExecutionDecision(const FExecuti
 	result.Decision = EExecutionDecision::Accept;
 	result.Relationship = relationship;
 	return result;
+}
+
+// Intervention
+
+bool UCReaction_Hit::AllowIntervention(const FExecutionInterventionQuery& InQuery) const
+{
+	if (InQuery.IsValidMinimal() && IsIncomingReactionType(InQuery, EReactionType::CollapseIn) && IsValid(OwnerCharacter_Injected))
+	{
+		const UCBalanceComponent* balance = OwnerCharacter_Injected->FindComponentByClass<UCBalanceComponent>();
+		if (balance && balance->IsPendingReflectedRoundCollapse(InQuery.IncomingPart.GetReactionContext().BalanceLifecycleSerial)) return true;
+	}
+	return Super::AllowIntervention(InQuery);
 }
 
 // Observable Overlay

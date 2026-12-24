@@ -167,7 +167,6 @@ bool FHUDWidgetConstructionTest::RunTest(const FString& Parameters)
 		if (slot && resource && resource->GetName().StartsWith(TEXT("T_HUDAction")))
 			actionPositions.Add(resource->GetName(), slot->GetPosition());
 	});
-	TestEqual(TEXT("Eight action slots render icons, including the Shield Breaker preview"), actionPositions.Num(), 8);
 	FHUDActionViewData actionsView;
 	actionsView.Guard = EHUDActionState::Ready;
 	actionsView.Dodge = EHUDActionState::Active;
@@ -189,10 +188,11 @@ bool FHUDWidgetConstructionTest::RunTest(const FString& Parameters)
 			&& cell->GetVisibility() == ESlateVisibility::HitTestInvisible) ++partialAfterActionUpdate;
 	});
 	TestEqual(TEXT("Action-only update leaves health geometry untouched"), partialAfterActionUpdate, partialCells);
-	const TCHAR* actions[] = { TEXT("Rush"), TEXT("Guard"), TEXT("Dodge"), TEXT("Execution"),
+	const TCHAR* actions[] = { TEXT("Rush"), TEXT("Guard"), TEXT("Dodge"), TEXT("Execution"), TEXT("Overdrive"), TEXT("Counter"),
 		TEXT("Triplet"), TEXT("Slash"), TEXT("Shockwave"), TEXT("ShieldBreaker") };
-	const FVector2D positions[] = { {0,132}, {92,28}, {184,132}, {92,236}, {292,132}, {384,28}, {476,132}, {384,236} };
+	const FVector2D positions[] = { {0,132}, {92,28}, {184,132}, {92,236}, {0,236}, {184,236}, {292,132}, {384,28}, {476,132}, {384,236} };
 	static_assert(UE_ARRAY_COUNT(actions) == UE_ARRAY_COUNT(positions));
+	TestEqual(TEXT("Every action slot renders its own icon"), actionPositions.Num(), static_cast<int32>(UE_ARRAY_COUNT(actions)));
 	for (int32 i = 0; i < UE_ARRAY_COUNT(actions); ++i)
 	{
 		const FVector2D* position = actionPositions.Find(FString(TEXT("T_HUDAction")) + actions[i]);
@@ -272,8 +272,9 @@ bool FHUDWidgetLifecycleTest::RunTest(const FString& Parameters)
 			TestEqual(TEXT("Target name retained"), widget->TargetName->GetText().ToString(), FString(TEXT("REBUILD TARGET")));
 			TestEqual(TEXT("Parry highlight takes priority over active guard"), widget->GuardSlot.Icon->GetColorAndOpacity(), FLinearColor(1.f, 0.9f, 0.4f, 1.f));
 			TestEqual(TEXT("Execution ready uses normal ink"), widget->ExecutionSlot.Icon->GetColorAndOpacity(), FLinearColor(0.9f, 0.91f, 0.86f, 1.f));
-			TestEqual(TEXT("Counter readiness survives reconstruction"), widget->MobilitySlot.Icon->GetColorAndOpacity(), FLinearColor(0.9f, 0.91f, 0.86f, 1.f));
-			TestEqual(TEXT("Shared slot restores R"), widget->MobilitySlot.Key->GetText().ToString(), FString(TEXT("R")));
+			TestEqual(TEXT("Counter readiness survives reconstruction"), widget->CounterSlot.Icon->GetColorAndOpacity(), FLinearColor(0.9f, 0.91f, 0.86f, 1.f));
+			TestEqual(TEXT("Counter slot restores R"), widget->CounterSlot.Key->GetText().ToString(), FString(TEXT("R")));
+			TestEqual(TEXT("Dodge slot retains Shift"), widget->MobilitySlot.Key->GetText().ToString(), FString(TEXT("Shift")));
 			if (pass > 0) TestTrue(TEXT("New action image replaces previous reference"), widget->GuardSlot.Icon.Get() != previousGuard.Get());
 			previousGuard = widget->GuardSlot.Icon;
 
@@ -416,10 +417,10 @@ bool FHUDRenderPreviewTest::RunTest(const FString& Parameters)
 	data.Actions.bCounterOpportunityOpen = false;
 	data.Actions.CounterRush = EHUDActionState::Active;
 	data.Actions.bCounterAttackOpportunityOpen = true;
-	data.Actions.CounterAttack = { EHUDActionState::Ready, 800, true };
+	data.Actions.CounterAttack = { EHUDActionState::Ready, 600, true };
 	widget->ApplyActionViewData(data.Actions);
 	drawPreview(fullHD, TEXT("-followup"));
-	data.Actions.CounterAttack = { EHUDActionState::Unavailable, 800, false };
+	data.Actions.CounterAttack = { EHUDActionState::Unavailable, 600, false };
 	widget->ApplyActionViewData(data.Actions);
 	drawPreview(fullHD, TEXT("-followup-low-bu"));
 
@@ -560,7 +561,8 @@ bool FHUDExecutionIconTest::RunTest(const FString& Parameters)
 	widget->Initialize();
 	widget->TakeWidget();
 	if (!TestNotNull(TEXT("Execution image"), widget->ExecutionSlot.Icon.Get())
-		|| !TestNotNull(TEXT("Mobility image"), widget->MobilitySlot.Icon.Get())) return false;
+		|| !TestNotNull(TEXT("Mobility image"), widget->MobilitySlot.Icon.Get())
+		|| !TestNotNull(TEXT("Counter image"), widget->CounterSlot.Icon.Get())) return false;
 	FHUDActionViewData opportunity;
 	opportunity.Dodge = EHUDActionState::Ready;
 	widget->ApplyActionViewData(opportunity);
@@ -574,30 +576,79 @@ bool FHUDExecutionIconTest::RunTest(const FString& Parameters)
 	opportunity.GroundDashCooldownEndTime = -0.01;
 	widget->ApplyActionViewData(opportunity);
 	TestTrue(TEXT("Elapsed cooldown hides the footer"), widget->GroundDashSlot.Footer->GetVisibility() == ESlateVisibility::Collapsed);
-	TestEqual(TEXT("Default shared-slot key"), widget->MobilitySlot.Key->GetText().ToString(), FString(TEXT("Shift")));
-	TestTrue(TEXT("Default shared-slot icon"), widget->MobilitySlot.Icon->GetBrush().GetResourceObject() == widget->DodgeIcon);
-	TestTrue(TEXT("Dodge cost is hidden"), widget->MobilitySlot.Footer->GetVisibility() == ESlateVisibility::Collapsed);
+	TestEqual(TEXT("Dodge key"), widget->MobilitySlot.Key->GetText().ToString(), FString(TEXT("Shift")));
+	TestTrue(TEXT("Dodge icon"), widget->MobilitySlot.Icon->GetBrush().GetResourceObject() == widget->DodgeIcon);
+	const FVector2D dodgePosition = CastChecked<UCanvasPanelSlot>(widget->MobilitySlot.Frame->Slot)->GetPosition();
+	const FVector2D executionPosition = CastChecked<UCanvasPanelSlot>(widget->ExecutionSlot.Frame->Slot)->GetPosition();
+	TestEqual(TEXT("R occupies the Shift column and F row"), CastChecked<UCanvasPanelSlot>(widget->CounterSlot.Frame->Slot)->GetPosition(),
+		FVector2D(dodgePosition.X, executionPosition.Y));
+	const FLinearColor readyTint = widget->MobilitySlot.Icon->GetColorAndOpacity();
+	const FLinearColor disabledTint = widget->CounterSlot.Icon->GetColorAndOpacity();
+	const FLinearColor unavailableCostTint(0.68f, 0.72f, 0.76f, 0.95f);
+	const FLinearColor readyBurstCostTint(0.9f, 0.35f, 0.25f);
+	opportunity.OverdriveCost = 650;
+	widget->ApplyActionViewData(opportunity);
+	TestEqual(TEXT("Overdrive displays actual supplied cost"), widget->OverdriveSlot.Footer->GetText().ToString(), FString(TEXT("650 BU")));
+	TestEqual(TEXT("Unavailable Overdrive cost is gray"), widget->OverdriveSlot.Footer->GetColorAndOpacity().GetSpecifiedColor(), unavailableCostTint);
+	opportunity.bOverdriveReady = true;
+	widget->ApplyActionViewData(opportunity);
+	TestEqual(TEXT("Ready Overdrive cost uses BU tint"), widget->OverdriveSlot.Footer->GetColorAndOpacity().GetSpecifiedColor(), readyBurstCostTint);
+	TestEqual(TEXT("Ready Overdrive icon is white"), widget->OverdriveSlot.Icon->GetColorAndOpacity(), readyTint);
 	opportunity.bCounterOpportunityOpen = true;
 	opportunity.CounterRush = EHUDActionState::Ready;
+	opportunity.Dodge = EHUDActionState::Active;
+	opportunity.bPerfectDodgeActive = true;
+	opportunity.OverdriveSeconds = 1;
 	widget->ApplyActionViewData(opportunity);
-	TestEqual(TEXT("Just-dodge opportunity changes key to R"), widget->MobilitySlot.Key->GetText().ToString(), FString(TEXT("R")));
-	TestTrue(TEXT("First R uses existing rush icon"), widget->MobilitySlot.Icon->GetBrush().GetResourceObject() == widget->CounterIcon);
-	TestTrue(TEXT("Rush cost is hidden"), widget->MobilitySlot.Footer->GetVisibility() == ESlateVisibility::Collapsed);
+	const FLinearColor activeTint = widget->OverdriveSlot.Icon->GetColorAndOpacity();
+	TestEqual(TEXT("Active Overdrive cost is gray"), widget->OverdriveSlot.Footer->GetColorAndOpacity().GetSpecifiedColor(), unavailableCostTint);
+	TestEqual(TEXT("Active Overdrive icon uses execution tint"), activeTint, FLinearColor(1.f, 0.19f, 0.09f, 1.f));
+	opportunity.OverdriveSeconds = 0;
+	opportunity.bOverdriveReady = false;
+	widget->ApplyActionViewData(opportunity);
+	TestEqual(TEXT("Expired Overdrive cost stays visible"), widget->OverdriveSlot.Footer->GetVisibility(), ESlateVisibility::HitTestInvisible);
+	TestEqual(TEXT("Expired Overdrive cost is gray"), widget->OverdriveSlot.Footer->GetColorAndOpacity().GetSpecifiedColor(), unavailableCostTint);
+	TestEqual(TEXT("Expired Overdrive icon is gray"), widget->OverdriveSlot.Icon->GetColorAndOpacity(), disabledTint);
+	TestEqual(TEXT("Perfect dodge matches active Overdrive"), widget->MobilitySlot.Icon->GetColorAndOpacity(), activeTint);
+	TestEqual(TEXT("Counter has its own R key"), widget->CounterSlot.Key->GetText().ToString(), FString(TEXT("R")));
+	TestTrue(TEXT("First R uses existing rush icon"), widget->CounterSlot.Icon->GetBrush().GetResourceObject() == widget->CounterIcon);
+	TestEqual(TEXT("Available rush is white during Perfect Dodge"), widget->CounterSlot.Icon->GetColorAndOpacity(), readyTint);
+	TestTrue(TEXT("Rush cost is hidden"), widget->CounterSlot.Footer->GetVisibility() == ESlateVisibility::Collapsed);
 	opportunity.CounterRush = EHUDActionState::Active;
 	opportunity.bCounterOpportunityOpen = false;
+	opportunity.bPerfectDodgeActive = false;
+	widget->ApplyActionViewData(opportunity);
+	TestTrue(TEXT("Moving rush keeps its own icon"), widget->CounterSlot.Icon->GetBrush().GetResourceObject() == widget->CounterIcon);
+	TestEqual(TEXT("Moving rush uses active tint"), widget->CounterSlot.Icon->GetColorAndOpacity(), activeTint);
+	TestTrue(TEXT("Moving rush has no cost"), widget->CounterSlot.Footer->GetVisibility() == ESlateVisibility::Collapsed);
+
 	opportunity.bCounterAttackOpportunityOpen = true;
 	opportunity.CounterAttack.Cost = 725;
 	opportunity.Triplet.Cost = 510;
 	widget->ApplyActionViewData(opportunity);
-	TestEqual(TEXT("Follow-up reuses R"), widget->MobilitySlot.Key->GetText().ToString(), FString(TEXT("R")));
-	TestTrue(TEXT("Follow-up uses separate icon"), widget->MobilitySlot.Icon->GetBrush().GetResourceObject() == widget->CounterAttackIcon);
-	TestEqual(TEXT("Unaffordable follow-up shows configured BU cost"), widget->MobilitySlot.Footer->GetText().ToString(), FString(TEXT("725 BU")));
+	TestTrue(TEXT("Unaffordable follow-up shows combo icon"), widget->CounterSlot.Icon->GetBrush().GetResourceObject() == widget->CounterAttackIcon);
+	TestEqual(TEXT("Unaffordable combo uses disabled tint"), widget->CounterSlot.Icon->GetColorAndOpacity(), disabledTint);
+	TestEqual(TEXT("Unaffordable cost is gray"), widget->CounterSlot.Footer->GetColorAndOpacity().GetSpecifiedColor(), unavailableCostTint);
+	TestEqual(TEXT("Open window preserves active rush border"), widget->CounterSlot.Frame->GetBrush().OutlineSettings.Color.GetSpecifiedColor(), activeTint);
+	TestEqual(TEXT("Unaffordable follow-up shows configured BU cost"), widget->CounterSlot.Footer->GetText().ToString(), FString(TEXT("725 BU")));
 	TestEqual(TEXT("Beta slot displays the supplied cost"), widget->TripletSlot.Footer->GetText().ToString(), FString(TEXT("510 BE")));
+	opportunity.CounterAttack = { EHUDActionState::Ready, 725, true };
+	widget->ApplyActionViewData(opportunity);
+	TestTrue(TEXT("Ready follow-up uses combo icon"), widget->CounterSlot.Icon->GetBrush().GetResourceObject() == widget->CounterAttackIcon);
+	TestEqual(TEXT("Available combo icon is white"), widget->CounterSlot.Icon->GetColorAndOpacity(), readyTint);
+	TestEqual(TEXT("Border still shows active rush"), widget->CounterSlot.Frame->GetBrush().OutlineSettings.Color.GetSpecifiedColor(), activeTint);
 	opportunity.CounterRush = EHUDActionState::Unavailable;
 	opportunity.bCounterAttackOpportunityOpen = false;
+	opportunity.CounterAttack = { EHUDActionState::Active };
 	widget->ApplyActionViewData(opportunity);
-	TestEqual(TEXT("Closed opportunity restores Shift"), widget->MobilitySlot.Key->GetText().ToString(), FString(TEXT("Shift")));
-	TestTrue(TEXT("Closing opportunity collapses the cost"), widget->MobilitySlot.Footer->GetVisibility() == ESlateVisibility::Collapsed);
+	TestTrue(TEXT("Active combo still has combo icon"), widget->CounterSlot.Icon->GetBrush().GetResourceObject() == widget->CounterAttackIcon);
+	TestEqual(TEXT("Active combo matches active Overdrive"), widget->CounterSlot.Icon->GetColorAndOpacity(), activeTint);
+	TestTrue(TEXT("Closing opportunity collapses the cost"), widget->CounterSlot.Footer->GetVisibility() == ESlateVisibility::Collapsed);
+	opportunity.CounterAttack = {};
+	widget->ApplyActionViewData(opportunity);
+	TestEqual(TEXT("Finished combo restores unavailable tint"), widget->CounterSlot.Icon->GetColorAndOpacity(), disabledTint);
+	TestTrue(TEXT("Finished combo restores rush icon"), widget->CounterSlot.Icon->GetBrush().GetResourceObject() == widget->CounterIcon);
+	TestEqual(TEXT("Dodge key remains Shift"), widget->MobilitySlot.Key->GetText().ToString(), FString(TEXT("Shift")));
 	FHUDActionViewData standard;
 	standard.Execution = EHUDActionState::Ready;
 	standard.ExecutionOutcome = EExecutionOutcomePolicy::Standard;

@@ -2,7 +2,11 @@
 
 #include "Component/CBalanceComponent.h"
 #include "Component/CHealthComponent.h"
+#include "Component/CWeaponComponent.h"
+#include "Character/Enemy/CEnemy.h"
+#include "Weapon/CWeaponActor.h"
 #include "UI/CEnemyOverheadHUDWidget.h"
+#include "TimerManager.h"
 
 UCEnemyOverheadHUDComponent::UCEnemyOverheadHUDComponent()
 {
@@ -39,10 +43,15 @@ void UCEnemyOverheadHUDComponent::BeginPlay()
 		Balance_Injected->OnBalanceValuesChanged.AddUObject(this, &ThisClass::RefreshGauges);
 
 	RefreshGauges();
+	const ACEnemy* enemy = Cast<ACEnemy>(GetOwner());
+	if (IsValid(enemy) && enemy->HasIsolatedAttack())
+		GetWorld()->GetTimerManager().SetTimer(IsolationPresentationTimer, this, &ThisClass::RefreshIsolation, .1f, true);
 }
 
 void UCEnemyOverheadHUDComponent::EndPlay(const EEndPlayReason::Type InEndPlayReason)
 {
+	GetWorld()->GetTimerManager().ClearTimer(IsolationPresentationTimer);
+	IsolationOverlay.Restore();
 	if (IsValid(Health_Injected))
 	{
 		Health_Injected->OnHealthValuesChanged.RemoveAll(this);
@@ -74,7 +83,33 @@ void UCEnemyOverheadHUDComponent::RefreshGauges()
 	widget->ApplyGauges(healthFraction, shieldFraction, balanceRemaining, balanceMaximum);
 }
 
+void UCEnemyOverheadHUDComponent::RefreshIsolation()
+{
+	const ACEnemy* enemy = Cast<ACEnemy>(GetOwner());
+	const bool bIsolated = IsValid(enemy) && enemy->IsIsolatedInCombat();
+	const UCWeaponComponent* weaponComp = IsValid(enemy) ? enemy->GetWeaponComp() : nullptr;
+	if (auto* widget = Cast<UCEnemyOverheadHUDWidget>(GetUserWidgetObject()))
+		widget->SetIsolationStatus(bIsolated, IsValid(weaponComp) ? weaponComp->GetCurrentWeaponType() : EWeaponType::None);
+
+	ACWeaponActor* weapon = bIsolated && IsValid(weaponComp) ? weaponComp->GetWeaponActor() : nullptr;
+	const double now = GetWorld()->GetTimeSeconds();
+	if (weapon != LitWeapon.Get() || (!weapon && !IsolationOverlay.Leases.IsEmpty()))
+	{
+		IsolationOverlay.Restore();
+		LitWeapon = weapon;
+		if (IsValid(weapon))
+		{
+			TArray<UMeshComponent*> parts;
+			weapon->GetWeaponBodyMeshes(parts);
+			IsolationOverlay.Start(this, parts, enemy->GetIsolationWeaponMaterial(), TEXT("Alpha"));
+			IsolationFlashUntil = now + .25;
+		}
+	}
+	if (weapon) IsolationOverlay.SetWeight(FMath::Lerp(.78f, 1.f, static_cast<float>(FMath::Clamp((IsolationFlashUntil - now) / .25, 0., 1.))));
+}
+
 void UCEnemyOverheadHUDComponent::HandleDeadStateChanged(EDeadState InPreviousState, EDeadState InCurrentState)
 {
 	RefreshGauges();
+	RefreshIsolation();
 }

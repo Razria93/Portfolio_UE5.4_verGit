@@ -11,10 +11,10 @@ struct FDefenseGuardTuning
 	GENERATED_BODY()
 
 	UPROPERTY(EditAnywhere, Category = "Guard", meta = (ClampMin = "0.0"))
-	float GuardShieldDamageTakenMultiplier = 1.f;
+	float GuardDamageTakenMultiplier = 0.5f;
 
 	UPROPERTY(EditAnywhere, Category = "Guard", meta = (ClampMin = "0.0"))
-	float GuardDamageTakenMultiplier = 0.5f;
+	float GuardShieldDamageTakenMultiplier = 1.f;
 };
 
 USTRUCT(BlueprintType)

@@ -22,4 +22,10 @@ public:
 private:
 	UPROPERTY(EditAnywhere, Category = "Rifle")
 	ERifleShotPhase Phase = ERifleShotPhase::Release;
+
+	UPROPERTY(EditAnywhere, Category = "Rifle", meta = (ClampMin = "1", ClampMax = "3"))
+	int32 RoundNumber = 1;
+
+	UPROPERTY(EditAnywhere, Category = "Rifle")
+	bool bFinalRound = true;
 };

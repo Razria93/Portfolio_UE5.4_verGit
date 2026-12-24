@@ -31,6 +31,14 @@ enum class ECombatSignalSourceRejectReason : uint8
 	ClosedHitWindow,
 };
 
+// Projectile Launch
+
+struct FProjectileLaunchDamage
+{
+	FDamageSpec DamageSpec;
+	float OutgoingHPDamageMultiplier = 1.f;
+};
+
 // Payload
 
 USTRUCT(BlueprintType)
@@ -104,6 +112,9 @@ public:
 
 	UPROPERTY(Transient)
 	FDamageSpec DamageSpec = FDamageSpec();
+
+	UPROPERTY(Transient)
+	float OutgoingHPDamageMultiplier = 1.f;
 
 	UPROPERTY(Transient)
 	FDamageRequestAmount DamageRequestAmount = FDamageRequestAmount();

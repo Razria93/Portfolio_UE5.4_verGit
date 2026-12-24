@@ -56,6 +56,8 @@ namespace
 	}
 }
 
+// Construction
+
 UCEnemyCombatTargetFacingComponent::UCEnemyCombatTargetFacingComponent()
 {
 	PrimaryComponentTick.bCanEverTick = false;
@@ -80,6 +82,30 @@ void UCEnemyCombatTargetFacingComponent::InitializeReferences(const FCharacterCo
 	SynchronizeAIControllerBindingFromOwner(TEXT("InitializeReferences"));
 
 	SynchronizeCombatTargetFacing(TEXT("InitializeReferences"));
+}
+
+// Component Reference Validation
+
+bool UCEnemyCombatTargetFacingComponent::ValidateRequiredComponentReferences() const
+{
+	bool bValid = true;
+
+	const FRequiredReference requiredReferences[] =
+	{
+		{ GetOwner(), TEXT("AActor Owner") },
+		{ CombatTargetComponent_Injected, TEXT("UCCombatTargetComponent") },
+		{ MovementComponent_Injected, TEXT("UCMovementComponent") },
+		{ ReactionComponent_Injected, TEXT("UCReactionComponent") },
+		{ BalanceComponent_Injected, TEXT("UCBalanceComponent") },
+		{ HealthComponent_Injected, TEXT("UCHealthComponent") },
+	};
+
+	for (const FRequiredReference& reference : requiredReferences)
+	{
+		bValid &= FReferenceValidation::EnsureRequiredReference(reference.Object, reference.Label, GetOwner(), this);
+	}
+
+	return bValid;
 }
 
 // AI Controller Binding
@@ -326,37 +352,6 @@ void UCEnemyCombatTargetFacingComponent::HandleDeadStateChanged(const EDeadState
 
 // Deferred Facing Synchronization
 
-AAIController* UCEnemyCombatTargetFacingComponent::ResolveOwnerAIController() const
-{
-	const APawn* ownerPawn = Cast<APawn>(GetOwner());
-	return IsValid(ownerPawn) ? Cast<AAIController>(ownerPawn->GetController()) : nullptr;
-}
-
-void UCEnemyCombatTargetFacingComponent::SynchronizeAIControllerBindingFromOwner(const TCHAR* InEvent)
-{
-	AAIController* ownerAIController = ResolveOwnerAIController();
-	if (AIController_Bound == ownerAIController) return;
-
-	const EMovementRotationMode previousRotationMode = IsValid(MovementComponent_Injected)
-		? MovementComponent_Injected->GetCurrentMovementRotationMode()
-		: EMovementRotationMode::None;
-	AActor* previousGameplayFocusActor = IsValid(AIController_Bound)
-		? AIController_Bound->GetFocusActorForPriority(EAIFocusPriority::Gameplay)
-		: nullptr;
-
-	if (IsValid(AIController_Bound))
-	{
-		AIController_Bound->ClearFocus(EAIFocusPriority::Gameplay);
-	}
-
-	AIController_Bound = ownerAIController;
-	RecordCombatTargetFacingDecision(
-		InEvent ? InEvent : TEXT("OwnerControllerBindingSync"),
-		IsValid(ownerAIController) ? TEXT("BoundFromOwner") : TEXT("OwnerControllerMissing"),
-		previousRotationMode,
-		previousGameplayFocusActor);
-}
-
 void UCEnemyCombatTargetFacingComponent::QueueDeferredCombatTargetFacingSync()
 {
 	if (ShouldSuppressCombatTargetFacing())
@@ -420,6 +415,37 @@ void UCEnemyCombatTargetFacingComponent::CancelDeferredCombatTargetFacingSync()
 
 	bDeferredCombatTargetFacingSyncQueued = false;
 	DeferredCombatTargetFacingSyncTimerHandle.Invalidate();
+}
+
+void UCEnemyCombatTargetFacingComponent::SynchronizeAIControllerBindingFromOwner(const TCHAR* InEvent)
+{
+	AAIController* ownerAIController = ResolveOwnerAIController();
+	if (AIController_Bound == ownerAIController) return;
+
+	const EMovementRotationMode previousRotationMode = IsValid(MovementComponent_Injected)
+		? MovementComponent_Injected->GetCurrentMovementRotationMode()
+		: EMovementRotationMode::None;
+	AActor* previousGameplayFocusActor = IsValid(AIController_Bound)
+		? AIController_Bound->GetFocusActorForPriority(EAIFocusPriority::Gameplay)
+		: nullptr;
+
+	if (IsValid(AIController_Bound))
+	{
+		AIController_Bound->ClearFocus(EAIFocusPriority::Gameplay);
+	}
+
+	AIController_Bound = ownerAIController;
+	RecordCombatTargetFacingDecision(
+		InEvent ? InEvent : TEXT("OwnerControllerBindingSync"),
+		IsValid(ownerAIController) ? TEXT("BoundFromOwner") : TEXT("OwnerControllerMissing"),
+		previousRotationMode,
+		previousGameplayFocusActor);
+}
+
+AAIController* UCEnemyCombatTargetFacingComponent::ResolveOwnerAIController() const
+{
+	const APawn* ownerPawn = Cast<APawn>(GetOwner());
+	return IsValid(ownerPawn) ? Cast<AAIController>(ownerPawn->GetController()) : nullptr;
 }
 
 // Facing Synchronization
@@ -561,28 +587,4 @@ bool UCEnemyCombatTargetFacingComponent::ShouldSuppressCombatTargetFacing() cons
 {
 	return (IsValid(HealthComponent_Injected) && HealthComponent_Injected->IsDead())
 		|| (IsValid(BalanceComponent_Injected) && BalanceComponent_Injected->ShouldSuppressCombatTargetFacing());
-}
-
-// Component Reference Validation
-
-bool UCEnemyCombatTargetFacingComponent::ValidateRequiredComponentReferences() const
-{
-	bool bValid = true;
-
-	const FRequiredReference requiredReferences[] =
-	{
-		{ GetOwner(), TEXT("AActor Owner") },
-		{ CombatTargetComponent_Injected, TEXT("UCCombatTargetComponent") },
-		{ MovementComponent_Injected, TEXT("UCMovementComponent") },
-		{ ReactionComponent_Injected, TEXT("UCReactionComponent") },
-		{ BalanceComponent_Injected, TEXT("UCBalanceComponent") },
-		{ HealthComponent_Injected, TEXT("UCHealthComponent") },
-	};
-
-	for (const FRequiredReference& reference : requiredReferences)
-	{
-		bValid &= FReferenceValidation::EnsureRequiredReference(reference.Object, reference.Label, GetOwner(), this);
-	}
-
-	return bValid;
 }

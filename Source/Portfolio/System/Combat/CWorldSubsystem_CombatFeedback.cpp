@@ -19,6 +19,11 @@ void UCWorldSubsystem_CombatFeedback::Deinitialize()
 	Super::Deinitialize();
 }
 
+void UCWorldSubsystem_CombatFeedback::Tick(float InDeltaTime)
+{
+	RefreshTimeEffects();
+}
+
 // Request
 
 void UCWorldSubsystem_CombatFeedback::RequestHitStop(const FHitStopRequest& InHitStopRequest)
@@ -58,6 +63,33 @@ void UCWorldSubsystem_CombatFeedback::RequestCameraShake(const FCameraShakeReque
 	OnCameraShakeRequested.Broadcast(InCameraShakeRequest);
 }
 
+uint64 UCWorldSubsystem_CombatFeedback::RequestPerfectDodgeSlow(AActor* InPlayer, AActor* InAttacker, float InDuration, float InDilation)
+{
+	const uint64 serial = ++NextSlowSerial;
+	AddTimeEffect(InPlayer, InDuration, InDilation, true, serial);
+	if (InAttacker != InPlayer) AddTimeEffect(InAttacker, InDuration, InDilation, true, serial);
+	return serial;
+}
+
+uint64 UCWorldSubsystem_CombatFeedback::RequestPerfectDodgeSlow(AActor* InPlayer, AActor* InAttacker,
+	const FCombatPresentationEnvelope& InEnvelope, float InDilation)
+{
+	if (!InEnvelope.IsValid() || InEnvelope.Duration() <= 0. || !FMath::IsFinite(InDilation)
+		|| InDilation < 0.f || InDilation > 1.f || (!IsValid(InPlayer) && !IsValid(InAttacker))) return 0;
+	const uint64 serial = ++NextSlowSerial;
+	AddEnvelopeTimeEffect(InPlayer, InEnvelope, InDilation, serial);
+	if (InAttacker != InPlayer) AddEnvelopeTimeEffect(InAttacker, InEnvelope, InDilation, serial);
+	return serial;
+}
+
+void UCWorldSubsystem_CombatFeedback::CancelPerfectDodgeSlow(uint64 InSerial)
+{
+	if (InSerial == 0) return;
+	for (auto& pair : ActorTimeEffects)
+		pair.Value.Effects.RemoveAll([InSerial](const FTimeEffect& InEffect) { return InEffect.OwnerSerial == InSerial; });
+	RefreshTimeEffects();
+}
+
 // HitStop
 
 void UCWorldSubsystem_CombatFeedback::ApplyHitStop(AActor* InActor, float InDuration, float InDilation)
@@ -95,33 +127,6 @@ void UCWorldSubsystem_CombatFeedback::AddTimeEffect(AActor* InActor, float InDur
 	if (bHitStop) FCombatFeedbackDebug::RecordCombatFeedbackHitStopAppliedForAudit(InActor, InDuration, InDilation);
 }
 
-uint64 UCWorldSubsystem_CombatFeedback::RequestPerfectDodgeSlow(AActor* InPlayer, AActor* InAttacker, float InDuration, float InDilation)
-{
-	const uint64 serial = ++NextSlowSerial;
-	AddTimeEffect(InPlayer, InDuration, InDilation, true, serial);
-	if (InAttacker != InPlayer) AddTimeEffect(InAttacker, InDuration, InDilation, true, serial);
-	return serial;
-}
-
-void UCWorldSubsystem_CombatFeedback::CancelPerfectDodgeSlow(uint64 InSerial)
-{
-	if (InSerial == 0) return;
-	for (auto& pair : ActorTimeEffects)
-		pair.Value.Effects.RemoveAll([InSerial](const FTimeEffect& InEffect) { return InEffect.OwnerSerial == InSerial; });
-	RefreshTimeEffects();
-}
-
-uint64 UCWorldSubsystem_CombatFeedback::RequestPerfectDodgeSlow(AActor* InPlayer, AActor* InAttacker,
-	const FCombatPresentationEnvelope& InEnvelope, float InDilation)
-{
-	if (!InEnvelope.IsValid() || InEnvelope.Duration() <= 0. || !FMath::IsFinite(InDilation)
-		|| InDilation < 0.f || InDilation > 1.f || (!IsValid(InPlayer) && !IsValid(InAttacker))) return 0;
-	const uint64 serial = ++NextSlowSerial;
-	AddEnvelopeTimeEffect(InPlayer, InEnvelope, InDilation, serial);
-	if (InAttacker != InPlayer) AddEnvelopeTimeEffect(InAttacker, InEnvelope, InDilation, serial);
-	return serial;
-}
-
 void UCWorldSubsystem_CombatFeedback::AddEnvelopeTimeEffect(AActor* InActor,
 	const FCombatPresentationEnvelope& InEnvelope, float InDilation, uint64 InSerial)
 {
@@ -142,11 +147,6 @@ void UCWorldSubsystem_CombatFeedback::AddEnvelopeTimeEffect(AActor* InActor,
 	effect.Envelope.Start(InEnvelope, now);
 	effect.CurveKeepAlive.Reset(InEnvelope.BlendCurve);
 	state->Effects.Add(MoveTemp(effect));
-	RefreshTimeEffects();
-}
-
-void UCWorldSubsystem_CombatFeedback::Tick(float InDeltaTime)
-{
 	RefreshTimeEffects();
 }
 

@@ -3,6 +3,7 @@
 #include "Character/Player/CPlayer.h"
 #include "Character/Enemy/CEnemy.h"
 #include "Component/CHealthComponent.h"
+#include "Component/CCombatResourceComponent.h"
 #include "Component/CBalanceComponent.h"
 #include "Component/CCombatTargetComponent.h"
 #include "Component/CEnemyOverheadHUDComponent.h"
@@ -71,6 +72,13 @@ void UCCombatHUDPresenterComponent::SetControlledPlayer(ACPlayer* InPlayer)
 	RefreshTarget();
 }
 
+// Encounter Presentation
+
+void UCCombatHUDPresenterComponent::SetCombatHUDVisible(bool bVisible)
+{
+	if (Widget) Widget->SetVisibility(bVisible ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
+}
+
 // Lifecycle
 
 void UCCombatHUDPresenterComponent::BeginPlay()
@@ -106,7 +114,7 @@ void UCCombatHUDPresenterComponent::TickComponent(float DeltaTime, ELevelTick Ti
 	Super::TickComponent(DeltaTime, TickType, ThisTickFunction);
 
 	RefreshActions();
-	RefreshTargetLethalHealth();
+	RefreshTargetStatus();
 }
 
 // Player Reference Cache
@@ -117,6 +125,7 @@ void UCCombatHUDPresenterComponent::CachePlayerReferences(ACPlayer* InPlayer)
 	PlayerCombatTarget = Player.IsValid() ? Player->GetCombatTargetComp() : nullptr;
 
 	PlayerHealth = Player.IsValid() ? Player->GetHealthComp() : nullptr;
+	PlayerResources = Player.IsValid() ? Player->GetCombatResourceComp() : nullptr;
 	Defense = Player.IsValid() ? Player->FindComponentByClass<UCDefenseComponent>() : nullptr;
 
 	Actions = Player.IsValid() ? Player->FindComponentByClass<UCActionComponent>() : nullptr;
@@ -131,10 +140,12 @@ void UCCombatHUDPresenterComponent::CachePlayerReferences(ACPlayer* InPlayer)
 void UCCombatHUDPresenterComponent::BindPlayerEvents()
 {
 	if (Player.IsValid())
-	{
 		Player->OnEndPlay.AddUniqueDynamic(this, &ThisClass::HandlePlayerEndPlay);
-		Player->OnBetaEnergyValuesChanged.AddUObject(this, &ThisClass::RefreshView);
-		Player->OnBurstGaugeValuesChanged.AddUObject(this, &ThisClass::RefreshView);
+
+	if (PlayerResources.IsValid())
+	{
+		PlayerResources->OnBetaEnergyValuesChanged.AddUObject(this, &ThisClass::HandleEnergyValuesChanged);
+		PlayerResources->OnBurstGaugeValuesChanged.AddUObject(this, &ThisClass::HandleEnergyValuesChanged);
 	}
 
 	if (PlayerCombatTarget.IsValid())
@@ -150,10 +161,12 @@ void UCCombatHUDPresenterComponent::BindPlayerEvents()
 void UCCombatHUDPresenterComponent::UnbindPlayerEvents()
 {
 	if (Player.IsValid())
-	{
 		Player->OnEndPlay.RemoveDynamic(this, &ThisClass::HandlePlayerEndPlay);
-		Player->OnBetaEnergyValuesChanged.RemoveAll(this);
-		Player->OnBurstGaugeValuesChanged.RemoveAll(this);
+
+	if (PlayerResources.IsValid())
+	{
+		PlayerResources->OnBetaEnergyValuesChanged.RemoveAll(this);
+		PlayerResources->OnBurstGaugeValuesChanged.RemoveAll(this);
 	}
 
 	if (PlayerCombatTarget.IsValid())
@@ -269,6 +282,12 @@ void UCCombatHUDPresenterComponent::RefreshView()
 			ViewData.TargetHealth = ReadHealth(TargetHealth.Get());
 			ViewData.TargetShield = ReadShield(TargetHealth.Get());
 			ViewData.bTargetLethalHealth = ReadTargetLethalHealth();
+			if (TargetHealth.IsValid() && TargetHealth->UsesBossBreakRules() && TargetHealth->IsAlive())
+			{
+				ViewData.bTargetShieldBroken = TargetHealth->GetMaxShield() > 0.f && TargetHealth->GetCurrentShield() <= 0.f;
+				ViewData.ArmorBreakSeconds = FMath::CeilToInt(TargetHealth->GetArmorBreakSecondsRemaining());
+				ViewData.ArmorBreakDamagePercent = FMath::RoundToInt((TargetHealth->GetIncomingHPDamageMultiplier() - 1.f) * 100.f);
+			}
 
 			const ACEnemy* enemy = Cast<ACEnemy>(Target.Get());
 			ViewData.TargetName = enemy && !enemy->GetCombatHUDDisplayName().IsEmpty() ? enemy->GetCombatHUDDisplayName() : NSLOCTEXT("CombatHUD", "Target", "TARGET");
@@ -292,13 +311,16 @@ void UCCombatHUDPresenterComponent::RefreshActions()
 	if (Player.IsValid() && !Player->IsActorBeingDestroyed() && PlayerHealth.IsValid() && PlayerHealth->IsAlive())
 	{
 		EActionRequestRejectReason reason;
+		next.OverdriveCost = Player->GetOverdriveBurstCost();
+		next.OverdriveSeconds = FMath::CeilToInt(Player->GetOverdriveSecondsRemaining());
+		next.OverdriveDamagePercent = FMath::RoundToInt((Player->GetOutgoingHPDamageMultiplier() - 1.f) * 100.f);
+		next.OverdriveSpeedPercent = FMath::RoundToInt((Player->GetBasicAttackSpeedMultiplier() - 1.f) * 100.f);
+		next.bOverdriveReady = Player->CanActivateOverdrive() && ActionOrchestrator.IsValid()
+			&& ActionOrchestrator->QueryCombatActionAvailability(ECombatActionIntent::Overdrive, reason);
 		if (ActionOrchestrator.IsValid())
 		{
 			next.Guard = ActionOrchestrator->QueryCombatActionAvailability(ECombatActionIntent::Guard, reason) ? EHUDActionState::Ready : EHUDActionState::Unavailable;
 			next.Dodge = ActionOrchestrator->QueryCombatActionAvailability(ECombatActionIntent::Dodge, reason) ? EHUDActionState::Ready : EHUDActionState::Unavailable;
-
-			next.CounterRush = ActionOrchestrator->QueryCombatActionAvailability(ECombatActionIntent::CounterRush, reason)
-				? EHUDActionState::Ready : EHUDActionState::Unavailable;
 		}
 
 		next.bCounterOpportunityOpen = Defense.IsValid() && Defense->GetOpenCounterOpportunityTarget();
@@ -340,18 +362,15 @@ void UCCombatHUDPresenterComponent::RefreshActions()
 		if (Actions.IsValid() && Actions->FindPreparedActionContext(shieldBreakerKey, shieldBreakerContext))
 			next.ShieldBreaker = readBetaSkill(EActionType::ShieldBreaker, ECombatActionIntent::ShieldBreaker);
 
-		const uint64 attackSerial = bExternalInputAllowed ? Player->GetReadyCounterAttackSerial() : 0;
-		next.bCounterAttackOpportunityOpen = attackSerial != 0;
-		if (next.bCounterAttackOpportunityOpen)
+		const FCounterInputChoice counter = Player->QueryCounterInput();
+		if (counter.Intent == ECombatActionIntent::CounterRush)
+			next.CounterRush = EHUDActionState::Ready;
+		else if (counter.Intent == ECombatActionIntent::CounterAttack)
 		{
-			next.CounterAttack.Cost = Player->GetCounterAttackBurstCost();
-			next.CounterAttack.bCanAfford = Player->CanAffordCounterAttack();
-			next.CounterAttack.State = readActionState(EActionType::CounterAttack, ECombatActionIntent::CounterAttack);
-
-			// Match the R input priority when a newer first-rush opportunity is also usable.
-			if (next.CounterRush == EHUDActionState::Ready && Defense.IsValid())
-				next.bCounterAttackOpportunityOpen = next.CounterAttack.State == EHUDActionState::Ready
-					&& Defense->GetCounterRushSerial() <= attackSerial;
+			next.bCounterAttackOpportunityOpen = true;
+			next.CounterAttack.Cost = counter.BurstCost;
+			next.CounterAttack.bCanAfford = counter.bCanAfford;
+			next.CounterAttack.State = counter.bCanExecute ? EHUDActionState::Ready : EHUDActionState::Unavailable;
 		}
 
 		if (bExternalInputAllowed && Defense.IsValid() && Defense->IsGuardingPose())
@@ -366,6 +385,9 @@ void UCCombatHUDPresenterComponent::RefreshActions()
 
 		if (bExternalInputAllowed && Actions.IsValid() && Actions->IsActiveActionType(EActionType::CounterRush))
 			next.CounterRush = EHUDActionState::Active;
+
+		if (bExternalInputAllowed && Actions.IsValid() && Actions->IsActiveActionType(EActionType::CounterAttack))
+			next.CounterAttack.State = EHUDActionState::Active;
 
 		if (Execution.IsValid())
 		{
@@ -401,19 +423,37 @@ bool UCCombatHUDPresenterComponent::ReadTargetLethalHealth() const
 	const FExecutionCollaborationRuntimeSnapshot session = TargetExecution->GetExecutionCollaborationRuntimeSnapshot();
 	if (session.bHasActiveSession && !session.bIsSourceRole)
 		return session.CollaborationContext.OutcomePolicy == EExecutionOutcomePolicy::Lethal;
-	return TargetExecution->IsInLethalExecutionHealthRange();
+	return TargetExecution->IsInLethalExecutionHealthRange(Execution.Get());
 }
 
-void UCCombatHUDPresenterComponent::RefreshTargetLethalHealth()
+void UCCombatHUDPresenterComponent::RefreshTargetStatus()
 {
-	// Session/policy can change without a health event. Only publish changed hints.
 	const bool lethal = ReadTargetLethalHealth();
-	if (ViewData.bTargetLethalHealth == lethal) return;
+	const int32 seconds = TargetHealth.IsValid() ? FMath::CeilToInt(TargetHealth->GetArmorBreakSecondsRemaining()) : 0;
+	const int32 percent = seconds > 0 ? FMath::RoundToInt((TargetHealth->GetIncomingHPDamageMultiplier() - 1.f) * 100.f) : 0;
+	if (ViewData.bTargetLethalHealth == lethal && ViewData.ArmorBreakSeconds == seconds
+		&& ViewData.ArmorBreakDamagePercent == percent) return;
+
 	ViewData.bTargetLethalHealth = lethal;
+	ViewData.ArmorBreakSeconds = seconds;
+	ViewData.ArmorBreakDamagePercent = percent;
 	if (Widget) Widget->ApplyViewData(ViewData);
 }
 
 // Event Handlers
+
+void UCCombatHUDPresenterComponent::HandleEnergyValuesChanged()
+{
+	if (!Player.IsValid()) return;
+
+	// Training sets both balances before notifying the HUD about each resource.
+	if (ViewData.PlayerBetaEnergy.Current == Player->GetCurrentBetaEnergy()
+		&& ViewData.PlayerBetaEnergy.Maximum == Player->GetMaxBetaEnergy()
+		&& ViewData.PlayerBurstGauge.Current == Player->GetCurrentBurstGauge()
+		&& ViewData.PlayerBurstGauge.Maximum == Player->GetMaxBurstGauge()) return;
+
+	RefreshView();
+}
 
 void UCCombatHUDPresenterComponent::HandlePlayerCombatResult(const FCombatSignalTargetPacket& Packet)
 {

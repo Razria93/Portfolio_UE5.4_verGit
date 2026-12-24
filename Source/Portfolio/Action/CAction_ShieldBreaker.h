@@ -6,6 +6,7 @@
 
 class ACShieldBreakerKick;
 class ACPlayer;
+struct FRootMotionSource;
 struct FShieldBreakerKickSettings;
 
 UCLASS()
@@ -27,4 +28,6 @@ private:
 private:
 	UPROPERTY(Transient)
 	TObjectPtr<ACShieldBreakerKick> Kick;
+
+	TSharedPtr<FRootMotionSource> AdvanceSource;
 };

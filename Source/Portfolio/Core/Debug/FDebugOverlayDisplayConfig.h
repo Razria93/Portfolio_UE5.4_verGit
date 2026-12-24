@@ -35,5 +35,6 @@ struct FDebugOverlayPanelVisibility
 
 namespace DebugOverlayDisplayConfig
 {
+	bool IsCharacterSectionVisible(bool bInEnemy);
 	FDebugOverlayPanelVisibility GetPanelVisibility();
 }

@@ -6,9 +6,11 @@
 #include "Component/CBalanceComponent.h"
 #include "Component/CCombatSignalTargetComponent.h"
 #include "Component/CCombatTargetComponent.h"
+#include "Component/CCombatTimedEffectComponent.h"
 #include "Component/CDefenseComponent.h"
 #include "Component/CHealthComponent.h"
 #include "Weapon/CRifleRound.h"
+#include "Weapon/CShockwaveProjectile.h"
 
 #include "AIController.h"
 #include "BrainComponent.h"
@@ -19,11 +21,10 @@
 #include "GameFramework/PlayerController.h"
 #include "Misc/PackageName.h"
 #include "Tests/AutomationEditorCommon.h"
-#include "UObject/UnrealType.h"
 
 namespace RifleReflectionTests
 {
-	enum class ECase { Hit, WhiteInLane, Wall, Miss, LastBalance, Exposed, LiveShot, Guard, Dodge, Unprotected, Shockwave };
+	enum class ECase { Hit, WhiteInLane, Wall, Miss, LastBalance, Exposed, LiveShot, Guard, Dodge, Unprotected, Shockwave, BoostBeforeReturn, BoostAfterReturn };
 
 	class FReflectionCase : public IAutomationLatentCommand
 	{
@@ -62,6 +63,8 @@ namespace RifleReflectionTests
 			if (Incoming.IsValid() && !bInput && ShouldPressDefense(*player, time))
 			{
 				bInput = true;
+				if (Case == ECase::BoostBeforeReturn)
+					Test.TestTrue(TEXT("Boost after incoming launch"), player->TryActivateOverdrive(701));
 				if (ExpectsReflection())
 					Test.TestTrue(TEXT("Parry input starts the guard action"), player->HandleCombatAction(ECombatActionIntent::Guard).IsAccepted());
 				if (Case == ECase::Dodge) player->HandleCombatAction(ECombatActionIntent::Dodge);
@@ -70,6 +73,14 @@ namespace RifleReflectionTests
 			{
 				bMeasuredReflection = true;
 				ImpactAndFlightCheck(*world, *player);
+				if (Case == ECase::BoostBeforeReturn)
+				{
+					auto* effects = player->FindComponentByClass<UCCombatTimedEffectComponent>();
+					if (!Test.TestNotNull(TEXT("Timed effects"), effects)) return Finish();
+					effects->ResetEffects();
+				}
+				if (Case == ECase::BoostAfterReturn)
+					Test.TestTrue(TEXT("Boost after return launch"), player->TryActivateOverdrive(702));
 			}
 			if (FiredAt >= 0.f && time - FiredAt >= (Case == ECase::Shockwave ? 2.8f : 1.45f))
 			{
@@ -94,7 +105,8 @@ namespace RifleReflectionTests
 		bool ExpectsShooterHit() const
 		{
 			return Case == ECase::Hit || Case == ECase::WhiteInLane || Case == ECase::LastBalance
-				|| Case == ECase::Exposed || Case == ECase::LiveShot;
+				|| Case == ECase::Exposed || Case == ECase::LiveShot
+				|| Case == ECase::BoostBeforeReturn || Case == ECase::BoostAfterReturn;
 		}
 
 		bool ShouldPressDefense(const ACPlayer& InPlayer, float InTime) const
@@ -132,6 +144,8 @@ namespace RifleReflectionTests
 			WhiteBalance = Striker->GetBalanceComp()->GetCurrentBalanceCount();
 			PlayerHP = InPlayer.GetHealthComp()->GetCurrentHP();
 			PlayerShield = InPlayer.GetHealthComp()->GetCurrentShield();
+			if (Case == ECase::BoostBeforeReturn || Case == ECase::BoostAfterReturn)
+				InPlayer.PrepareTrainingEnergy(0, 600);
 			Beta = InPlayer.GetCurrentBetaEnergy();
 			if (Case == ECase::Exposed)
 			{
@@ -167,12 +181,19 @@ namespace RifleReflectionTests
 			{
 				if (Packet.Result.DamageSpecKey.WeaponType != EWeaponType::Rifle) return;
 				++PlayerContacts;
+				IncomingRequest = Packet.Payload.RequestedDamage;
 				PlayerDefense = Packet.Result.DefenseOutcome;
 			});
 			ShooterAccepted = ShooterReceiver->OnCombatSignalTargetAccepted.AddLambda([this](const FCombatSignalTargetPacket& Packet)
 			{
 				const auto* round = Cast<ACRifleRound>(Packet.Payload.DamageCauser);
-				if (round && round->IsReflectedHitAgainst(Shooter.Get()) && Packet.Result.HasAppliedDamage()) ++ReflectedHits;
+				if (round && round->IsReflectedHitAgainst(Shooter.Get()) && Packet.Result.HasAppliedDamage())
+				{
+					++ReflectedHits;
+					ReturnRequest = Packet.Payload.RequestedDamage;
+					ReturnShield = Packet.Payload.DamageSpec.ShieldDamage;
+					bReturnCanParry = Packet.Payload.DamageSpec.bCanParry;
+				}
 				if (Case == ECase::Shockwave && Packet.Result.DamageSpecKey.ActionType == EActionType::Shockwave
 					&& Packet.Result.HasAppliedDamage()) ++ShockwaveHits;
 			});
@@ -210,9 +231,8 @@ namespace RifleReflectionTests
 			if (Case == ECase::Shockwave)
 			{
 				ACPlayer* player = CastChecked<ACPlayer>(InWorld.GetFirstPlayerController()->GetPawn());
-				auto* beta = FindFProperty<FIntProperty>(player->GetClass(), TEXT("CurrentBetaEnergy"));
-				if (!Test.TestNotNull(TEXT("Shockwave BE fixture available"), beta)) return false;
-				beta->SetPropertyValue_InContainer(player, 1200);
+				player->PrepareTrainingEnergy(1200, player->GetCurrentBurstGauge());
+				if (!Test.TestEqual(TEXT("Shockwave BE ready"), player->GetCurrentBetaEnergy(), 1200)) return false;
 				FiredAt = InWorld.GetTimeSeconds();
 				return Test.TestTrue(TEXT("The existing Shockwave skill starts"), player->HandleCombatAction(ECombatActionIntent::Shockwave).IsAccepted());
 			}
@@ -237,7 +257,8 @@ namespace RifleReflectionTests
 			FActionDataKey key;
 			key.ActionType = EActionType::ComboAttack;
 			key.ActionIndex = CActionIndexConstants::FirstActionIndex;
-			FShockwaveLaunchSettings flight;
+			FProjectileLaunchSettings flight;
+			flight.Speed = 2000.f;
 			flight.CollisionHalfExtent = FVector(2.);
 			flight.Range = 1500.f;
 			flight.bSuppressSourceHitStop = true;
@@ -280,6 +301,15 @@ namespace RifleReflectionTests
 				Test.TestEqual(TEXT("Shockwave has no reflected round"), Reflections, 0);
 				Test.AddInfo(FString::Printf(TEXT("Reflection check Shockwave | launched %d | applied %d"), Shockwaves, ShockwaveHits));
 				return;
+			}
+
+			if (Case == ECase::BoostBeforeReturn || Case == ECase::BoostAfterReturn)
+			{
+				Test.TestEqual(TEXT("Shooter owns incoming damage"), IncomingRequest, 50.f);
+				Test.TestEqual(TEXT("Return uses parrier at launch"), ReturnRequest, Case == ECase::BoostBeforeReturn ? 62.5f : 50.f);
+				Test.TestEqual(TEXT("No shield scaling"), ReturnShield, 25.f);
+				Test.TestFalse(TEXT("Return cannot be parried"), bReturnCanParry);
+				Test.AddInfo(FString::Printf(TEXT("%s | incoming %.2f | return %.2f | SH %.2f"), Name, IncomingRequest, ReturnRequest, ReturnShield));
 			}
 
 			Test.TestEqual(TEXT("One reflected round per successful parry"), Reflections, ExpectsReflection() ? 1 : 0);
@@ -349,6 +379,10 @@ namespace RifleReflectionTests
 		float StartAt = 0.f, FiredAt = -1.f;
 		float ShooterHP = 0.f, ShooterShield = 0.f, WhiteHP = 0.f, WhiteShield = 0.f, PlayerHP = 0.f, PlayerShield = 0.f;
 		int32 ShooterBalance = 0, WhiteBalance = 0, Beta = 0, BetaAfterParry = 0, Reflections = 0, ReflectedHits = 0, PlayerContacts = 0;
+		float IncomingRequest = 0.f;
+		float ReturnRequest = 0.f;
+		float ReturnShield = 0.f;
+		bool bReturnCanParry = false;
 		int32 Shockwaves = 0, ShockwaveHits = 0;
 		EDamageDefenseOutcome PlayerDefense = EDamageDefenseOutcome::None;
 		bool bFired = false, bInput = false, bMeasuredReflection = false;
@@ -372,6 +406,24 @@ bool FRifleReflectionTest::RunTest(const FString& Parameters)
 		ADD_LATENT_AUTOMATION_COMMAND(FEditorLoadMap(map));
 		ADD_LATENT_AUTOMATION_COMMAND(FStartPIECommand(false));
 		ADD_LATENT_AUTOMATION_COMMAND(FReflectionCase(*this, testCase.Key, testCase.Value));
+		ADD_LATENT_AUTOMATION_COMMAND(FEndPlayMapCommand());
+	}
+	return true;
+}
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FReflectionDamageTimingTest, "Portfolio.Combat.Projectile.ReflectionTimingPIE",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FReflectionDamageTimingTest::RunTest(const FString&)
+{
+	using namespace RifleReflectionTests;
+	const FString map = FPackageName::LongPackageNameToFilename(
+		TEXT("/Game/99_Environment/Droids/Maps/L_Droid_Skirmish"), FPackageName::GetMapPackageExtension());
+	for (const ECase testCase : { ECase::BoostBeforeReturn, ECase::BoostAfterReturn })
+	{
+		const TCHAR* name = testCase == ECase::BoostBeforeReturn ? TEXT("BoostBeforeReturn") : TEXT("BoostAfterReturn");
+		ADD_LATENT_AUTOMATION_COMMAND(FEditorLoadMap(map));
+		ADD_LATENT_AUTOMATION_COMMAND(FStartPIECommand(false));
+		ADD_LATENT_AUTOMATION_COMMAND(FReflectionCase(*this, testCase, name));
 		ADD_LATENT_AUTOMATION_COMMAND(FEndPlayMapCommand());
 	}
 	return true;

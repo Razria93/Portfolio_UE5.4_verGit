@@ -18,5 +18,5 @@ void UCAnimNotify_CommitExecution::Notify(USkeletalMeshComponent* MeshComp, UAni
 	UCActionComponent* actionComp = GetActionComponent(MeshComp);
 	if (!CanProcessActionNotify(actionComp, EventReference)) return;
 
-	actionComp->HandleActionNotifyCommand(EActionNotifyCommand::CommitExecution);
+	actionComp->HandleActionNotifyCommand(EActionNotifyCommand::CommitExecution, &EventReference);
 }

@@ -10,6 +10,7 @@
 #include "Component/CWeaponComponent.h"
 #include "Component/CStateComponent.h"
 #include "Component/CHealthComponent.h"
+#include "Component/CCombatTimedEffectComponent.h"
 #include "Component/CBalanceComponent.h"
 #include "Component/CObservableOverlayComponent.h"
 #include "Component/CCombatTargetComponent.h"
@@ -28,6 +29,7 @@
 #include "Component/CActionFeedbackComponent.h"
 #include "Component/CReactionFeedbackComponent.h"
 #include "Component/CCharacterFeedbackComponent.h"
+#include "System/Combat/CWorldSubsystem_CombatParticipation.h"
 #include "Type/CActionTypes.h"
 #include "Type/CReactionTypes.h"
 #include "Type/CCombatResultTypes.h"
@@ -97,6 +99,9 @@ ACEnemy::ACEnemy()
 
 	HealthComponent = CreateDefaultSubobject<UCHealthComponent>(TEXT("Health"));
 	check(HealthComponent);
+
+	CombatTimedEffectComponent = CreateDefaultSubobject<UCCombatTimedEffectComponent>(TEXT("CombatTimedEffects"));
+	check(CombatTimedEffectComponent);
 
 	BalanceComponent = CreateDefaultSubobject<UCBalanceComponent>(TEXT("Balance"));
 	check(BalanceComponent);
@@ -292,6 +297,7 @@ void ACEnemy::RecoverReferences()
 	FComponentReferenceHelper::RecoverIfInvalid(this, WeaponComponent);
 	FComponentReferenceHelper::RecoverIfInvalid(this, StateComponent);
 	FComponentReferenceHelper::RecoverIfInvalid(this, HealthComponent);
+	FComponentReferenceHelper::RecoverIfInvalid(this, CombatTimedEffectComponent);
 	FComponentReferenceHelper::RecoverIfInvalid(this, BalanceComponent);
 	FComponentReferenceHelper::RecoverIfInvalid(this, ObservableOverlayComponent);
 	FComponentReferenceHelper::RecoverIfInvalid(this, CombatTargetComponent);
@@ -324,6 +330,7 @@ void ACEnemy::BuildReferences(FCharacterComponentReferences& OutReferences)
 	OutReferences.WeaponComponent = WeaponComponent;
 	OutReferences.StateComponent = StateComponent;
 	OutReferences.HealthComponent = HealthComponent;
+	OutReferences.CombatTimedEffectComponent = CombatTimedEffectComponent;
 	OutReferences.BalanceComponent = BalanceComponent;
 	OutReferences.ObservableOverlayComponent = ObservableOverlayComponent;
 	OutReferences.CombatTargetComponent = CombatTargetComponent;
@@ -613,6 +620,13 @@ FActionRequestResult ACEnemy::HandleAIEquipmentAction(EEquipmentActionIntent InE
 
 // AI Combat Action Intent
 
+bool ACEnemy::IsIsolatedInCombat() const
+{
+	if (!HasIsolatedAttack() || !IsValid(HealthComponent) || !HealthComponent->IsAlive()) return false;
+	const auto* participation = GetWorld()->GetSubsystem<UCWorldSubsystem_CombatParticipation>();
+	return participation && participation->IsSoleEngagedParticipant(Cast<ACAIController>(GetController()), IsolationEntryDelay);
+}
+
 int32 ACEnemy::ResolveAIApproachAttackOpeningIndex(const AActor* InTarget, bool* OutNeedsFacing) const
 {
 	if (OutNeedsFacing) *OutNeedsFacing = false;
@@ -686,7 +700,8 @@ FActionRequestResult ACEnemy::HandleAICombatAction(ECombatActionIntent InCombatA
 	request.IntentType = InCombatActionIntent;
 	request.IntentEvent = EActionIntentEvent::Started;
 	request.ActionRequestSerial = actionRequestSerial;
-	request.AIComboOpeningIndex = InComboOpeningIndex;
+	request.AIComboOpeningIndex = InCombatActionIntent == ECombatActionIntent::ComboAttack && IsIsolatedInCombat()
+		? IsolatedComboOpeningIndex : InComboOpeningIndex;
 
 	CombatActionAuthorityRuntime.PendingTargetSnapshot = targetSnapshot;
 	CombatActionAuthorityRuntime.PendingParticipationRevision = participationRevision;
@@ -737,11 +752,8 @@ void ACEnemy::OnActionEvent(ACharacter* InOwnerCharacter, EActionType InActionTy
 	{
 	case EActionEventType::ActionStarted:
 	{
-		if (IsCombatActionType(InActionType) && !TryAcquireCombatActionAuthority(InActionRequestSerial))
-		{
-			return;
-		}
-		if (IsCombatActionType(InActionType) && IsValid(ReactionComponent))
+		if (IsCombatActionType(InActionType) && TryAcquireCombatActionAuthority(InActionRequestSerial)
+			&& IsValid(ReactionComponent))
 		{
 			ReactionComponent->ResetNormalHitRecovery(TEXT("AttackStarted"));
 		}

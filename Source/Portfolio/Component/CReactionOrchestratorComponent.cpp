@@ -298,7 +298,7 @@ bool UCReactionOrchestratorComponent::ResolveDamageReactionCandidate(const FDama
 
 	OutIncomingCandidate.ReactionDataKey.DamageSpecKey = InIncomingRequest.CombatSignalTargetPacket.Result.DamageSpecKey;
 	OutIncomingCandidate.ReactionDataKey.MatchMode = EReactionDataMatchMode::DamageSpec;
-	if (reactionType == EReactionType::PerfectDodge)
+	if (reactionType == EReactionType::PerfectDodge || reactionType == EReactionType::Stagger)
 		OutIncomingCandidate.ReactionDataKey.MatchMode = EReactionDataMatchMode::Global;
 	OutIncomingCandidate.ReactionDataKey.ReactionType = reactionType;
 	if (reactionType == EReactionType::Hit)
@@ -319,10 +319,10 @@ EReactionType UCReactionOrchestratorComponent::ResolveDamageReactionType(const E
 	switch (InOutcome)
 	{
 	case EDamageReactionOutcome::Hit: return EReactionType::Hit;
-	case EDamageReactionOutcome::Stagger: return EReactionType::Stagger;
 	case EDamageReactionOutcome::BlockHit: return EReactionType::BlockHit;
 	case EDamageReactionOutcome::Parry: return EReactionType::Parry;
 	case EDamageReactionOutcome::PerfectDodge: return EReactionType::PerfectDodge;
+	case EDamageReactionOutcome::Stagger: return EReactionType::Stagger;
 	case EDamageReactionOutcome::CollapseHit: return EReactionType::CollapseHit;
 	case EDamageReactionOutcome::Dead: return EReactionType::Dead;
 	default: return EReactionType::None;
@@ -434,21 +434,13 @@ bool UCReactionOrchestratorComponent::ResolveReactionContext(const FReactionCand
 	{
 		const bool bDirectionalReaction = incomingReactionDataKey.ReactionType == EReactionType::Hit
 			|| incomingReactionDataKey.ReactionType == EReactionType::Parry;
-		if (bDirectionalReaction && incomingReactionDataKey.ReactionIndex != INDEX_NONE)
-		{
-			incomingReactionDataKey.ReactionIndex = INDEX_NONE;
-		}
-		else if (incomingReactionDataKey.ReactionType == EReactionType::Stagger
-			&& incomingReactionDataKey.MatchMode == EReactionDataMatchMode::DamageSpec)
-		{
-			incomingReactionDataKey.MatchMode = EReactionDataMatchMode::Global;
-		}
-		else
+		if (!bDirectionalReaction || incomingReactionDataKey.ReactionIndex == INDEX_NONE)
 		{
 			OutRejectReason = EReactionRequestRejectReason::ReactionDataNotFound;
 			return false;
 		}
 
+		incomingReactionDataKey.ReactionIndex = INDEX_NONE;
 		if (!ResolveReactionData(incomingReactionDataKey, incomingReactionData))
 		{
 			OutRejectReason = EReactionRequestRejectReason::ReactionDataNotFound;

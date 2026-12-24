@@ -128,9 +128,33 @@ struct UCWorldSubsystem_CombatParticipation::FAssignmentRebuildContext
 	FEngageAssignmentRebuildDebugState& DebugState;
 };
 
-// -----------------------------------------------------------------------------
-// Public API
-// -----------------------------------------------------------------------------
+// Assignment State
+
+void UCWorldSubsystem_CombatParticipation::PruneBlockedEngageState()
+{
+	const float now = GetWorld()->GetTimeSeconds();
+	for (auto it = BlockedEngageByParticipant.CreateIterator(); it; ++it)
+	{
+		auto* participant = it.Key().Get();
+		const auto& state = it.Value();
+		const auto assignment = GetAssignment(participant);
+		const auto* action = IsValid(participant) && IsValid(participant->GetPawn()) ? participant->GetPawn()->FindComponentByClass<UCActionComponent>() : nullptr;
+		if (!IsCombatParticipationPairValid(participant, state.Target.Get())
+			|| !HasActiveEvidenceForParticipationPair(participant, state.Target.Get())
+			|| IsAssignmentLockActive(participant, assignment) || (action && action->IsActive())
+			|| (state.RetryAfter > 0.f ? now >= state.RetryAfter :
+				(assignment.AssignmentRevision != state.Revision || now - state.LastFailureTime > 15.f)))
+		{
+			it.RemoveCurrent();
+		}
+	}
+}
+
+bool UCWorldSubsystem_CombatParticipation::IsEngageRetryDelayed(ACAIController* InParticipant, AActor* InTarget) const
+{
+	const auto* state = BlockedEngageByParticipant.Find(InParticipant);
+	return state && state->Target.Get() == InTarget && GetWorld()->GetTimeSeconds() < state->RetryAfter;
+}
 
 // Lifecycle
 
@@ -321,6 +345,8 @@ void UCWorldSubsystem_CombatParticipation::HardReleaseParticipationForParticipan
 	if (bRemovedState) RebuildAssignments();
 }
 
+// Request-scoped native path completion; reassignment is deferred to the next rebuild.
+
 // Repeated blocked Engage movement yields the slot without changing evidence or caps.
 void UCWorldSubsystem_CombatParticipation::ReportEngageMoveResult(ACAIController* InParticipant, AActor* InTarget, const int32 InRevision, const bool bBlocked, const FVector& InLocation)
 {
@@ -349,32 +375,6 @@ void UCWorldSubsystem_CombatParticipation::ReportEngageMoveResult(ACAIController
 	if (++state.Failures >= 2) state.RetryAfter = now + 5.f;
 }
 
-bool UCWorldSubsystem_CombatParticipation::IsEngageRetryDelayed(ACAIController* InParticipant, AActor* InTarget) const
-{
-	const auto* state = BlockedEngageByParticipant.Find(InParticipant);
-	return state && state->Target.Get() == InTarget && GetWorld()->GetTimeSeconds() < state->RetryAfter;
-}
-
-void UCWorldSubsystem_CombatParticipation::PruneBlockedEngageState()
-{
-	const float now = GetWorld()->GetTimeSeconds();
-	for (auto it = BlockedEngageByParticipant.CreateIterator(); it; ++it)
-	{
-		auto* participant = it.Key().Get();
-		const auto& state = it.Value();
-		const auto assignment = GetAssignment(participant);
-		const auto* action = IsValid(participant) && IsValid(participant->GetPawn()) ? participant->GetPawn()->FindComponentByClass<UCActionComponent>() : nullptr;
-		if (!IsCombatParticipationPairValid(participant, state.Target.Get())
-			|| !HasActiveEvidenceForParticipationPair(participant, state.Target.Get())
-			|| IsAssignmentLockActive(participant, assignment) || (action && action->IsActive())
-			|| (state.RetryAfter > 0.f ? now >= state.RetryAfter :
-				(assignment.AssignmentRevision != state.Revision || now - state.LastFailureTime > 15.f)))
-		{
-			it.RemoveCurrent();
-		}
-	}
-}
-
 // Query
 
 FEngageAssignmentContext UCWorldSubsystem_CombatParticipation::GetAssignment(const ACAIController* InCAIController) const
@@ -385,6 +385,28 @@ FEngageAssignmentContext UCWorldSubsystem_CombatParticipation::GetAssignment(con
 	if (!found) return FEngageAssignmentContext();
 
 	return *found;
+}
+
+bool UCWorldSubsystem_CombatParticipation::IsSoleEngagedParticipant(const ACAIController* InParticipant, float InMinimumDuration) const
+{
+	const FEngageAssignmentContext assignment = GetAssignment(InParticipant);
+	if (assignment.CombatRole != ECombatRole::Engage || !IsCombatParticipationPairValid(InParticipant, assignment.TargetActor)) return false;
+	const FSoleEngagement* sole = SoleEngagementByPlayer.Find(assignment.TargetActor);
+	return sole && sole->Participant.Get() == InParticipant
+		&& GetWorld()->GetTimeSeconds() - sole->StartedAt >= InMinimumDuration;
+}
+
+bool UCWorldSubsystem_CombatParticipation::HasActiveEvidenceForParticipationPair(const ACAIController* InParticipant, const AActor* InTarget) const
+{
+	if (!IsCombatParticipationPairValid(InParticipant, InTarget)) return false;
+
+	for (const TPair<FCombatParticipationEvidenceKey, FCombatParticipationEvidence>& pair : EvidenceRegistry)
+	{
+		const FCombatParticipationEvidence& evidence = pair.Value;
+		if (evidence.Participant == InParticipant && evidence.TargetActor == InTarget && !IsHitReactiveEvidenceInactive(evidence)) return true;
+	}
+
+	return false;
 }
 
 FCombatParticipationDebugSnapshot UCWorldSubsystem_CombatParticipation::BuildDebugSnapshot() const
@@ -493,6 +515,17 @@ FCombatParticipationDebugSnapshot UCWorldSubsystem_CombatParticipation::BuildDeb
 	return snapshot;
 }
 
+bool UCWorldSubsystem_CombatParticipation::TryGetLastKnownTargetContext(const ACAIController* InParticipant, const AActor* InTarget, FCombatParticipationLastKnownTargetContext& OutContext) const
+{
+	OutContext = FCombatParticipationLastKnownTargetContext();
+	if (!IsValid(InParticipant) || !IsValid(InTarget)) return false;
+	const FCombatParticipationPairKey key{ const_cast<ACAIController*>(InParticipant), const_cast<AActor*>(InTarget) };
+	const FCombatParticipationLastKnownTargetContext* context = LastKnownTargetContextByParticipationPair.Find(key);
+	if (!context || !context->bHasObservation) return false;
+	OutContext = *context;
+	return true;
+}
+
 // Assignment Lock
 
 bool UCWorldSubsystem_CombatParticipation::AcquireAssignmentLock(ACAIController* InParticipant, const FCombatParticipationAssignmentLock& InAssignmentLock)
@@ -521,10 +554,6 @@ void UCWorldSubsystem_CombatParticipation::ReleaseAssignmentLock(ACAIController*
 
 	RebuildAssignments();
 }
-
-// -----------------------------------------------------------------------------
-// Assignment Rebuild
-// -----------------------------------------------------------------------------
 
 // Rebuild Entry
 
@@ -586,6 +615,7 @@ void UCWorldSubsystem_CombatParticipation::RebuildAssignments()
 
 	const TMap<ACAIController*, FEngageAssignmentContext> previousAssignments = AssignmentByParticipant;
 	AssignmentByParticipant = MoveTemp(nextAssignments);
+	RefreshSoleEngagements();
 	UnbindUnusedTargetLifecycleBindings();
 	PublishAssignmentChanges(previousAssignments);
 	DispatchPendingEvidenceExhaustedEvents();
@@ -865,6 +895,36 @@ void UCWorldSubsystem_CombatParticipation::PublishAssignmentChanges(const TMap<A
 	}
 }
 
+void UCWorldSubsystem_CombatParticipation::RefreshSoleEngagements()
+{
+	TMap<APawn*, ACAIController*> candidates;
+	for (const auto& pair : AssignmentByParticipant)
+	{
+		APawn* player = Cast<APawn>(pair.Value.TargetActor);
+		if (pair.Value.CombatRole != ECombatRole::Engage || !IsValid(player) || !player->IsPlayerControlled()) continue;
+		const APawn* pawn = IsValid(pair.Key) ? pair.Key->GetPawn() : nullptr;
+		if (!IsValid(pawn) || pawn->IsActorBeingDestroyed()) continue;
+		const auto* health = pawn->FindComponentByClass<UCHealthComponent>();
+		if (health && !health->IsAlive()) continue;
+
+		if (ACAIController** existing = candidates.Find(player))
+			*existing = nullptr;
+		else
+			candidates.Add(player, pair.Key);
+	}
+
+	TMap<TWeakObjectPtr<AActor>, FSoleEngagement> next;
+	const double now = GetWorld()->GetTimeSeconds();
+	for (const auto& pair : candidates)
+	{
+		if (!pair.Value) continue;
+		const FSoleEngagement* previous = SoleEngagementByPlayer.Find(pair.Key);
+		const double start = previous && previous->Participant.Get() == pair.Value ? previous->StartedAt : now;
+		next.Add(pair.Key, FSoleEngagement{pair.Value, start});
+	}
+	SoleEngagementByPlayer = MoveTemp(next);
+}
+
 void UCWorldSubsystem_CombatParticipation::DispatchPendingEvidenceExhaustedEvents()
 {
 	TArray<FCombatParticipationEvidenceExhaustedEvent> pendingEvents = MoveTemp(PendingEvidenceExhaustedEvents);
@@ -889,10 +949,6 @@ void UCWorldSubsystem_CombatParticipation::DispatchPendingEvidenceExhaustedEvent
 		OnCombatParticipationEvidenceExhausted.Broadcast(event);
 	}
 }
-
-// -----------------------------------------------------------------------------
-// Assignment Rebuild Support
-// -----------------------------------------------------------------------------
 
 // Assignment Warmup Support
 
@@ -936,30 +992,6 @@ bool UCWorldSubsystem_CombatParticipation::IsHitReactiveEvidenceAnchorExceeded(c
 
 	const float anchorRadius = GetHitReactiveEvidenceAnchorRadius();
 	return FVector::Dist2D(InEvidence.TargetActor->GetActorLocation(), InEvidence.HitReactiveEvidenceAnchorLocation) > anchorRadius;
-}
-
-bool UCWorldSubsystem_CombatParticipation::HasActiveEvidenceForParticipationPair(const ACAIController* InParticipant, const AActor* InTarget) const
-{
-	if (!IsCombatParticipationPairValid(InParticipant, InTarget)) return false;
-
-	for (const TPair<FCombatParticipationEvidenceKey, FCombatParticipationEvidence>& pair : EvidenceRegistry)
-	{
-		const FCombatParticipationEvidence& evidence = pair.Value;
-		if (evidence.Participant == InParticipant && evidence.TargetActor == InTarget && !IsHitReactiveEvidenceInactive(evidence)) return true;
-	}
-
-	return false;
-}
-
-bool UCWorldSubsystem_CombatParticipation::TryGetLastKnownTargetContext(const ACAIController* InParticipant, const AActor* InTarget, FCombatParticipationLastKnownTargetContext& OutContext) const
-{
-	OutContext = FCombatParticipationLastKnownTargetContext();
-	if (!IsValid(InParticipant) || !IsValid(InTarget)) return false;
-	const FCombatParticipationPairKey key{ const_cast<ACAIController*>(InParticipant), const_cast<AActor*>(InTarget) };
-	const FCombatParticipationLastKnownTargetContext* context = LastKnownTargetContextByParticipationPair.Find(key);
-	if (!context || !context->bHasObservation) return false;
-	OutContext = *context;
-	return true;
 }
 
 void UCWorldSubsystem_CombatParticipation::UpdateLastKnownTargetContextFromEvidence(const FCombatParticipationEvidence& InEvidence)
@@ -1172,10 +1204,6 @@ bool UCWorldSubsystem_CombatParticipation::IsAssignmentLockActive(const ACAICont
 	return IsValid(world) && world->GetTimeSeconds() < assignmentLock->ExpireTimeSeconds;
 }
 
-// -----------------------------------------------------------------------------
-// Target Lifecycle
-// -----------------------------------------------------------------------------
-
 // Lifecycle Binding
 
 void UCWorldSubsystem_CombatParticipation::BindParticipationTargetLifecycle(AActor* InTarget)
@@ -1310,8 +1338,6 @@ void UCWorldSubsystem_CombatParticipation::HandleTargetDeadStateChanged(const ED
 }
 
 // -----------------------------------------------------------------------------
-// Runtime Cleanup
-// -----------------------------------------------------------------------------
 
 void UCWorldSubsystem_CombatParticipation::ClearCombatParticipationRuntimeState()
 {
@@ -1337,4 +1363,5 @@ void UCWorldSubsystem_CombatParticipation::ClearCombatParticipationRuntimeState(
 	}
 	TargetHealthBindings.Reset();
 	AssignmentByParticipant.Reset();
+	SoleEngagementByPlayer.Reset();
 }

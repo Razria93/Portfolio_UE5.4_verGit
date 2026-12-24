@@ -45,6 +45,9 @@ public:
 	// Chain Window
 	void OpenReserveChainWindow();
 	void CloseReserveChainWindow();
+
+public:
+	// Intervention
 	bool AllowIntervention(const FExecutionInterventionQuery& InQuery) const override;
 	bool HasResourceHitInterventionRange() const;
 	bool IsInResourceHitInterventionRange() const;

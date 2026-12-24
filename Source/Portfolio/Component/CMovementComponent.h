@@ -95,6 +95,10 @@ public:
 	// Component Reference
 	void InitializeReferences(const FCharacterComponentReferences& InReferences);
 
+private:
+	// Component Reference Validation
+	bool ValidateRequiredComponentReferences() const;
+
 protected:
 	// Lifecycle
 	void BeginPlay() override;
@@ -153,10 +157,6 @@ public:
 	// Facing
 	bool TryFaceTarget(const FVector& InTargetLocation, float InMaxDistance, float InMaxAngle,
 		const TCHAR** OutReason = nullptr, float InTrackingDeltaSeconds = 0.f);
-
-private:
-	// Component Reference Validation
-	bool ValidateRequiredComponentReferences() const;
 
 private:
 	// Root Motion Cleanup

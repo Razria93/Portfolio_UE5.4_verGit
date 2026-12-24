@@ -6,6 +6,7 @@
 #include "CCombatHUDPresenterComponent.generated.h"
 
 class UCHealthComponent;
+class UCCombatResourceComponent;
 class UCBalanceComponent;
 class UCCombatTargetComponent;
 class UCCombatHUDWidget;
@@ -46,8 +47,9 @@ private:
 	TWeakObjectPtr<ACPlayer> Player;
 	TWeakObjectPtr<UCCombatTargetComponent> PlayerCombatTarget;
 
-	// - Health / Defense
+	// - Health / Resources / Defense
 	TWeakObjectPtr<UCHealthComponent> PlayerHealth;
+	TWeakObjectPtr<UCCombatResourceComponent> PlayerResources;
 	TWeakObjectPtr<UCDefenseComponent> Defense;
 
 	// - Action / Execution
@@ -80,6 +82,9 @@ private:
 public:
 	// Component Reference
 	void SetControlledPlayer(ACPlayer* InPlayer);
+
+	// Encounter Presentation
+	void SetCombatHUDVisible(bool bVisible);
 
 protected:
 	// Lifecycle
@@ -114,10 +119,11 @@ private:
 	void RefreshView();
 	void RefreshActions();
 	bool ReadTargetLethalHealth() const;
-	void RefreshTargetLethalHealth();
+	void RefreshTargetStatus();
 
 private:
 	// Event Handlers
+	void HandleEnergyValuesChanged();
 	void HandlePlayerCombatResult(const FCombatSignalTargetPacket& Packet);
 	void HandleTargetChanged(const FCombatTargetChange& Change);
 	void HandleDeadStateChanged(EDeadState Previous, EDeadState Current);

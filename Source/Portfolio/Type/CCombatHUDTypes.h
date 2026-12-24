@@ -140,6 +140,21 @@ struct FHUDActionViewData
 	UPROPERTY(BlueprintReadOnly)
 	bool bCounterAttackOpportunityOpen = false;
 
+	UPROPERTY(BlueprintReadOnly)
+	int32 OverdriveCost = 0;
+
+	UPROPERTY(BlueprintReadOnly)
+	int32 OverdriveSeconds = 0;
+
+	UPROPERTY(BlueprintReadOnly)
+	int32 OverdriveDamagePercent = 0;
+
+	UPROPERTY(BlueprintReadOnly)
+	int32 OverdriveSpeedPercent = 0;
+
+	UPROPERTY(BlueprintReadOnly)
+	bool bOverdriveReady = false;
+
 	bool operator==(const FHUDActionViewData& Other) const
 	{
 		return Guard == Other.Guard
@@ -158,7 +173,10 @@ struct FHUDActionViewData
 			&& Shockwave == Other.Shockwave
 			&& ShieldBreaker == Other.ShieldBreaker
 			&& CounterAttack == Other.CounterAttack
-			&& bCounterAttackOpportunityOpen == Other.bCounterAttackOpportunityOpen;
+			&& bCounterAttackOpportunityOpen == Other.bCounterAttackOpportunityOpen
+			&& OverdriveCost == Other.OverdriveCost
+			&& OverdriveSeconds == Other.OverdriveSeconds && OverdriveDamagePercent == Other.OverdriveDamagePercent
+			&& OverdriveSpeedPercent == Other.OverdriveSpeedPercent && bOverdriveReady == Other.bOverdriveReady;
 	}
 };
 
@@ -205,6 +223,15 @@ struct FCombatHUDViewData
 	// Health-policy hint, independent of source execution availability.
 	UPROPERTY(BlueprintReadOnly)
 	bool bTargetLethalHealth = false;
+
+	UPROPERTY(BlueprintReadOnly)
+	bool bTargetShieldBroken = false;
+
+	UPROPERTY(BlueprintReadOnly)
+	int32 ArmorBreakSeconds = 0;
+
+	UPROPERTY(BlueprintReadOnly)
+	int32 ArmorBreakDamagePercent = 0;
 
 	UPROPERTY(BlueprintReadOnly)
 	int32 BalanceRemaining = 0;

@@ -42,11 +42,13 @@ private:
 private:
 	UPROPERTY(Transient)
 	bool bHitWindowOpened = false;
-	uint64 HitWindowActionGeneration = 0;
-	int32 HitWindowHitIndex = 0;
 
 	UPROPERTY(Transient)
 	int32 CurrentHitWindowId = INDEX_NONE;
+	uint64 HitWindowActionGeneration = 0;
+
+	UPROPERTY(Transient)
+	int32 HitWindowHitIndex = 0;
 
 private:
 	UPROPERTY(VisibleAnywhere)
@@ -124,6 +126,7 @@ public:
 	// Query
 	FORCEINLINE EWeaponType GetWeaponType() const { return WeaponType; }
 	FORCEINLINE USkeletalMeshComponent* GetWeaponMeshComponent() const { return WeaponMeshComponent; }
+	virtual void GetWeaponBodyMeshes(TArray<class UMeshComponent*>& OutMeshes) const;
 	FORCEINLINE bool IsHitWindowOpened() const { return bHitWindowOpened; }
 	FORCEINLINE int32 GetCurrentHitWindowId() const { return CurrentHitWindowId; }
 
@@ -131,10 +134,10 @@ public:
 	// Weapon State
 	void ChangeWeaponType(EWeaponType InWeaponType);
 
-	bool TryResolveBladeContactPoint(const FHitResult& InHit, FVector& OutPoint) const;
-
 public:
 	// Weapon Attachment
+	bool TryResolveBladeContactPoint(const FHitResult& InHit, FVector& OutPoint) const;
+
 	void AttachToHandSocket();
 	void AttachToHolsterSocket();
 

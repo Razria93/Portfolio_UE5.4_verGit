@@ -15,6 +15,7 @@
 #include "GameFramework/Character.h"
 #include "Components/ShapeComponent.h"
 #include "Components/SkeletalMeshComponent.h"
+#include "Components/StaticMeshComponent.h"
 #include "NiagaraSystem.h"
 
 ACWeaponActor::ACWeaponActor()
@@ -105,12 +106,24 @@ void ACWeaponActor::EndPlay(const EEndPlayReason::Type EndPlayReason)
 	Super::EndPlay(EndPlayReason);
 }
 
+void ACWeaponActor::GetWeaponBodyMeshes(TArray<UMeshComponent*>& OutMeshes) const
+{
+	OutMeshes.Reset();
+	if (IsValid(WeaponMeshComponent) && WeaponMeshComponent->GetSkeletalMeshAsset())
+		OutMeshes.Add(WeaponMeshComponent);
+	TInlineComponentArray<UStaticMeshComponent*> staticParts(this);
+	for (UStaticMeshComponent* part : staticParts)
+		if (part->GetStaticMesh()) OutMeshes.Add(part);
+}
+
 // Weapon State
 
 void ACWeaponActor::ChangeWeaponType(EWeaponType InWeaponType)
 {
 	WeaponType = InWeaponType;
 }
+
+// Weapon Attachment
 
 bool ACWeaponActor::TryResolveBladeContactPoint(const FHitResult& InHit, FVector& OutPoint) const
 {
@@ -139,8 +152,6 @@ bool ACWeaponActor::TryResolveBladeContactPoint(const FHitResult& InHit, FVector
 	OutPoint = bUseStartHit ? startHit.ImpactPoint : endHit.ImpactPoint;
 	return true;
 }
-
-// Weapon Attachment
 
 void ACWeaponActor::AttachToHandSocket()
 {
@@ -819,6 +830,18 @@ void ACWeaponActor::CreateTrailComponents()
 			AddInstanceComponent(trailComponent);
 			trailComponent->RegisterComponent();
 			trailComponent->ConfigureAttachment(WeaponMeshComponent, definition);
+
+			if (definition.bOverrideTrailColor)
+			{
+				static const FNiagaraVariableBase colorParameter(FNiagaraTypeDefinition::GetColorDef(), TEXT("User.Color"));
+				if (system->GetExposedParameters().IndexOf(colorParameter) != INDEX_NONE)
+				{
+					const FLinearColor& color = definition.TrailColor;
+					const float intensity = FMath::Max(0.f, definition.TrailIntensity);
+					trailComponent->SetVariableLinearColor(colorParameter.GetName(),
+						FLinearColor(color.R * intensity, color.G * intensity, color.B * intensity, color.A));
+				}
+			}
 
 			SetTrailComponentActive(trailComponent, false);
 			trailComponents.Add(trailComponent);

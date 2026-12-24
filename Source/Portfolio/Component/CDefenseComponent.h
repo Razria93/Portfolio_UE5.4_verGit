@@ -10,6 +10,8 @@
 #include "Interface/ObservableOverlayPolicy.h"
 #include "CDefenseComponent.generated.h"
 
+class UAnimInstance;
+
 UCLASS(ClassGroup = (Custom), meta = (BlueprintSpawnableComponent))
 class PORTFOLIO_API UCDefenseComponent : public UActorComponent, public IObservableOverlayPolicy
 {
@@ -42,12 +44,17 @@ private:
 	FDefenseDodgeTuning DodgeTuning;
 
 	// Ownership is checked against both the action generation and montage instance.
+	// Dodge Execution Identity
 	uint64 DodgeGeneration = 0;
 	int32 DodgeMontageInstanceId = INDEX_NONE;
 	TWeakObjectPtr<class UAnimMontage> DodgeMontage;
 	bool bPerfectConsumed = false;
+
+	// Perfect Dodge Request
 	uint64 PendingPerfectSerial = 0;
 	uint64 PendingPerfectDodgeGeneration = 0;
+
+	// Perfect Dodge Execution Identity
 	uint64 PerfectGeneration = 0;
 	int32 PerfectMontageInstanceId = INDEX_NONE;
 	TWeakObjectPtr<UAnimMontage> PerfectMontage;
@@ -58,10 +65,14 @@ private:
 	FDelegateHandle CounterTargetDeathHandle;
 	uint64 CounterSerial = 0;
 	double CounterExpiresAt = 0.;
+
+	// Counter Rush Reservation
 	bool bCounterTransition = false;
 	uint64 ReservedCounterSerial = 0;
 	uint32 ReservedCounterRequestSerial = 0;
 	uint64 ReservedPerfectGeneration = 0;
+
+	// Counter Opportunity
 	bool bCounterOpportunityOpen = false;
 
 private:

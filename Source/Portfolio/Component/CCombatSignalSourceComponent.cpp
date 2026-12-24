@@ -4,6 +4,7 @@
 
 #include "Component/CCombatTargetComponent.h"
 #include "Character/Enemy/CEnemy.h"
+#include "Character/Player/CPlayer.h"
 #include "Component/CCombatSignalTargetComponent.h"
 #include "Core/Debug/FCombatSignalDebug.h"
 #include "Core/Profiling/CCombatCollisionProfiling.h"
@@ -12,6 +13,7 @@
 #include "Type/CCombatHitTypes.h"
 #include "Type/CCombatDamageTypes.h"
 #include "Type/CCombatSignalSourceTypes.h"
+#include "Weapon/CCombatProjectile.h"
 #include "Weapon/CRifleRound.h"
 
 #include "Components/ShapeComponent.h"
@@ -50,6 +52,33 @@ bool UCCombatSignalSourceComponent::ValidateRequiredComponentReferences() const
 	}
 
 	return bValid;
+}
+
+// Projectile Launch
+
+TOptional<FProjectileLaunchDamage> UCCombatSignalSourceComponent::BuildProjectileLaunchDamage(
+	const ACCombatProjectile& InProjectile, EWeaponType InWeaponType, const FActionDataKey& InActionDataKey) const
+{
+	if (!IsValid(OwnerCharacter_Injected) || InProjectile.GetOwner() != OwnerCharacter_Injected) return {};
+
+	const auto* round = Cast<ACRifleRound>(&InProjectile);
+	FProjectileLaunchDamage launch;
+	if (round && round->IsReflected())
+	{
+		if (!round->ResolveReflectionDamageSpec(launch.DamageSpec)) return {};
+	}
+	else
+	{
+		const FDamageSpec* spec = DamageSpecContainer.Find(BuildSpecKey(InWeaponType, InActionDataKey));
+		if (!spec) return {};
+
+		launch.DamageSpec = *spec;
+		if (round && round->CanReflectOnParry())
+			launch.DamageSpec.bCanParry = true;
+	}
+
+	launch.OutgoingHPDamageMultiplier = ResolveOutgoingHPDamageMultiplier();
+	return launch;
 }
 
 // Hit Window
@@ -263,7 +292,7 @@ FCombatSignalSourcePayload UCCombatSignalSourceComponent::BuildPayload(const FHi
 	combatSignalSourcePayload.TargetActor = InHitContext.OverlapContext.OtherActor;
 	combatSignalSourcePayload.HitImpactContext = InHitContext.HitImpactContext;
 	combatSignalSourcePayload.HitWindowKey = BuildHitWindowKey(InHitContext);
-	combatSignalSourcePayload.DamageSpecKey = BuildSpecKey(InHitContext);
+	combatSignalSourcePayload.DamageSpecKey = BuildSpecKey(InHitContext.WeaponContext.WeaponType, InHitContext.ActionDataKey);
 
 	return combatSignalSourcePayload;
 }
@@ -368,18 +397,14 @@ bool UCCombatSignalSourceComponent::CanSendCombatSignal(FCombatSignalSourceConte
 
 void UCCombatSignalSourceComponent::ResolveSourceDamageSpec(FCombatSignalSourceContext& InOutCombatSignalSourceContext) const
 {
-	const auto* rifleRound = Cast<ACRifleRound>(InOutCombatSignalSourceContext.DamageCauser);
-	if (rifleRound && rifleRound->IsReflectedHitAgainst(InOutCombatSignalSourceContext.TargetActor)
-		&& rifleRound->ResolveReflectionDamageSpec(InOutCombatSignalSourceContext.DamageSpec))
-	{
-		InOutCombatSignalSourceContext.bAccepted = true;
-		InOutCombatSignalSourceContext.RejectReason = ECombatSignalSourceRejectReason::None;
-		return;
-	}
+	const auto* projectile = Cast<ACCombatProjectile>(InOutCombatSignalSourceContext.DamageCauser);
+	const FProjectileLaunchDamage* launch = projectile ? projectile->GetLaunchDamage() : nullptr;
+	const FDamageSpec* spec = launch ? &launch->DamageSpec : nullptr;
+	if (!projectile)
+		spec = DamageSpecContainer.Find(InOutCombatSignalSourceContext.DamageSpecKey);
 
-	const FDamageSpec* foundDamageSpec = DamageSpecContainer.Find(InOutCombatSignalSourceContext.DamageSpecKey);
-
-	if (!foundDamageSpec)
+	// A missing launch spec must not pick up another action's data during flight.
+	if (!spec)
 	{
 		InOutCombatSignalSourceContext.DamageSpec = FDamageSpec();
 		InOutCombatSignalSourceContext.bAccepted = false;
@@ -387,14 +412,16 @@ void UCCombatSignalSourceComponent::ResolveSourceDamageSpec(FCombatSignalSourceC
 		return;
 	}
 
-	InOutCombatSignalSourceContext.DamageSpec = *foundDamageSpec;
+	InOutCombatSignalSourceContext.DamageSpec = *spec;
+	InOutCombatSignalSourceContext.OutgoingHPDamageMultiplier = launch
+		? launch->OutgoingHPDamageMultiplier
+		: ResolveOutgoingHPDamageMultiplier();
+
 	const int32 hitIndex = InOutCombatSignalSourceContext.HitContext.HitIndex;
-	if (hitIndex > 0 && foundDamageSpec->DamageByHitIndex.IsValidIndex(hitIndex - 1))
-		InOutCombatSignalSourceContext.DamageSpec.BaseDamage = foundDamageSpec->DamageByHitIndex[hitIndex - 1];
-	if (hitIndex > 0 && foundDamageSpec->ShieldDamageByHitIndex.IsValidIndex(hitIndex - 1))
-		InOutCombatSignalSourceContext.DamageSpec.ShieldDamage = foundDamageSpec->ShieldDamageByHitIndex[hitIndex - 1];
-	if (rifleRound && rifleRound->CanReflectOnParry())
-		InOutCombatSignalSourceContext.DamageSpec.bCanParry = true;
+	if (hitIndex > 0 && spec->DamageByHitIndex.IsValidIndex(hitIndex - 1))
+		InOutCombatSignalSourceContext.DamageSpec.BaseDamage = spec->DamageByHitIndex[hitIndex - 1];
+	if (hitIndex > 0 && spec->ShieldDamageByHitIndex.IsValidIndex(hitIndex - 1))
+		InOutCombatSignalSourceContext.DamageSpec.ShieldDamage = spec->ShieldDamageByHitIndex[hitIndex - 1];
 
 	InOutCombatSignalSourceContext.bAccepted = true;
 	InOutCombatSignalSourceContext.RejectReason = ECombatSignalSourceRejectReason::None;
@@ -409,9 +436,9 @@ void UCCombatSignalSourceComponent::ComputeSourceDamage(FCombatSignalSourceConte
 		return;
 	}
 
-	// Use base damage as the minimal sender-side request damage.
 	InOutCombatSignalSourceContext.DamageRequestAmount = FDamageRequestAmount();
-	InOutCombatSignalSourceContext.DamageRequestAmount.RequestDamage = InOutCombatSignalSourceContext.DamageSpec.BaseDamage;
+	InOutCombatSignalSourceContext.DamageRequestAmount.RequestDamage = InOutCombatSignalSourceContext.DamageSpec.BaseDamage
+		* InOutCombatSignalSourceContext.OutgoingHPDamageMultiplier;
 
 	InOutCombatSignalSourceContext.bAccepted = true;
 	InOutCombatSignalSourceContext.RejectReason = ECombatSignalSourceRejectReason::None;
@@ -546,15 +573,19 @@ FCombatSignalHitWindowKey UCCombatSignalSourceComponent::BuildHitWindowKey(const
 	return hitWindowKey;
 }
 
-FDamageSpecKey UCCombatSignalSourceComponent::BuildSpecKey(const FHitContext& InHitContext) const
+FDamageSpecKey UCCombatSignalSourceComponent::BuildSpecKey(EWeaponType InWeaponType, const FActionDataKey& InActionDataKey) const
 {
 	FDamageSpecKey damageSpecKey;
-
-	damageSpecKey.WeaponType = InHitContext.WeaponContext.WeaponType;
-	damageSpecKey.ActionType = InHitContext.ActionDataKey.ActionType;
-	damageSpecKey.ActionIndex = InHitContext.ActionDataKey.ActionIndex;
-
+	damageSpecKey.WeaponType = InWeaponType;
+	damageSpecKey.ActionType = InActionDataKey.ActionType;
+	damageSpecKey.ActionIndex = InActionDataKey.ActionIndex;
 	return damageSpecKey;
+}
+
+float UCCombatSignalSourceComponent::ResolveOutgoingHPDamageMultiplier() const
+{
+	const ACPlayer* player = Cast<ACPlayer>(OwnerCharacter_Injected);
+	return player ? player->GetOutgoingHPDamageMultiplier() : 1.f;
 }
 
 AController* UCCombatSignalSourceComponent::ResolveInstigatorController(AActor* InAttacker, AActor* InDamageCauser) const

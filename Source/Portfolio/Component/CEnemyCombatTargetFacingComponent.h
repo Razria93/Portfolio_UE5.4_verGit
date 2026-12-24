@@ -64,6 +64,12 @@ public:
 	// Component Reference
 	void InitializeReferences(const FCharacterComponentReferences& InReferences);
 
+private:
+	// Component Reference Validation
+	bool ValidateRequiredComponentReferences() const;
+
+public:
+
 	// AI Controller Binding
 	void SetAIController(AAIController* InAIController);
 	void ClearAIController();
@@ -107,7 +113,4 @@ private:
 	bool ShouldDeferCombatTargetFacingForReaction() const;
 	bool ShouldSuppressCombatTargetFacing() const;
 
-private:
-	// Component Reference Validation
-	bool ValidateRequiredComponentReferences() const;
 };

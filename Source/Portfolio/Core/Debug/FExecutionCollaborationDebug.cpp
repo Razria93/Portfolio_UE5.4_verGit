@@ -90,6 +90,8 @@ namespace
 	}
 }
 
+// Display Gates
+
 bool FExecutionCollaborationDebug::IsEnabled()
 {
 #if !UE_BUILD_SHIPPING
@@ -126,6 +128,8 @@ bool FExecutionCollaborationDebug::ShouldDrawWorldText()
 #endif
 }
 
+// Audit Gate
+
 bool FExecutionCollaborationDebug::ShouldAuditExecutionCollaboration()
 {
 #if !UE_BUILD_SHIPPING
@@ -134,6 +138,8 @@ bool FExecutionCollaborationDebug::ShouldAuditExecutionCollaboration()
 	return false;
 #endif
 }
+
+// Snapshot / Presentation
 
 FExecutionCollaborationDebugSnapshot FExecutionCollaborationDebug::BuildSnapshot(const ACharacter* InOwnerCharacter)
 {
@@ -242,6 +248,18 @@ void FExecutionCollaborationDebug::DrawWorldDebug(UWorld* InWorld, const FExecut
 #endif
 }
 
+// Lifecycle Audit
+
+void FExecutionCollaborationDebug::RecordStartTrace(const UObject* InOwnerObject, const TCHAR* InStage, const FString& InDetail)
+{
+	if (!ShouldAuditExecutionCollaboration()) return;
+
+	FLog::Log(FString::Printf(TEXT("[ExecutionCollaboration|StartTrace] Owner=%s | Stage=%s | %s"),
+		*GetNameSafe(InOwnerObject),
+		InStage ? InStage : TEXT("Unknown"),
+		InDetail.IsEmpty() ? TEXT("None") : *InDetail));
+}
+
 void FExecutionCollaborationDebug::RecordLifecycleEvent(const UCExecutionCollaborationComponent* InComponent, const TCHAR* InEvent, const FString& InDetail)
 {
 	if (!IsValid(InComponent)) return;
@@ -257,16 +275,6 @@ void FExecutionCollaborationDebug::RecordLifecycleEvent(const UCExecutionCollabo
 
 	if (!ShouldAuditExecutionCollaboration()) return;
 	FLog::Log(FString::Printf(TEXT("[ExecutionCollaboration|%s] Owner=%s | %s"), InEvent ? InEvent : TEXT("Unknown"), *GetNameSafe(ownerActor), *summary));
-}
-
-void FExecutionCollaborationDebug::RecordStartTrace(const UObject* InOwnerObject, const TCHAR* InStage, const FString& InDetail)
-{
-	if (!ShouldAuditExecutionCollaboration()) return;
-
-	FLog::Log(FString::Printf(TEXT("[ExecutionCollaboration|StartTrace] Owner=%s | Stage=%s | %s"),
-		*GetNameSafe(InOwnerObject),
-		InStage ? InStage : TEXT("Unknown"),
-		InDetail.IsEmpty() ? TEXT("None") : *InDetail));
 }
 
 void FExecutionCollaborationDebug::RecordOutcomeDamageApplied(const UCExecutionCollaborationComponent* InComponent, const float InAppliedDamage, const bool bInLethal)

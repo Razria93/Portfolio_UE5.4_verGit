@@ -17,5 +17,5 @@ void UCAnimNotify_ResetBalanceLifecycle::Notify(USkeletalMeshComponent* MeshComp
 	UCReactionComponent* reactionComp = GetReactionComponent(MeshComp);
 	if (!CanProcessReactionNotify(reactionComp, EventReference)) return;
 
-	reactionComp->HandleReactionNotifyCommand(EReactionNotifyCommand::ResetBalance);
+	reactionComp->HandleReactionNotifyCommand(EReactionNotifyCommand::ResetBalance, &EventReference);
 }

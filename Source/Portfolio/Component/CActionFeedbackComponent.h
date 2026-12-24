@@ -8,6 +8,18 @@
 #include "Type/CCombatOverlayPlayback.h"
 #include "CActionFeedbackComponent.generated.h"
 
+USTRUCT(BlueprintType)
+struct FWeaponGlowMaterial
+{
+	GENERATED_BODY()
+
+	UPROPERTY(EditAnywhere)
+	FActionFeedbackMatchKey Match;
+
+	UPROPERTY(EditAnywhere)
+	TObjectPtr<class UMaterialInterface> Material = nullptr;
+};
+
 UCLASS(ClassGroup = (Custom), meta = (BlueprintSpawnableComponent))
 class PORTFOLIO_API UCActionFeedbackComponent : public UActorComponent
 {
@@ -37,6 +49,9 @@ private:
 
 	UPROPERTY(EditAnywhere, Category = "ActionFeedback|Preparation")
 	class UMaterialInterface* BodyPreparationOverlayMaterial = nullptr;
+
+	UPROPERTY(EditAnywhere, Category = "ActionFeedback|Preparation")
+	TArray<FWeaponGlowMaterial> WeaponGlowMaterials;
 
 private:
 	UPROPERTY(Transient)
@@ -73,6 +88,7 @@ private:
 
 private:
 	// Matching
+	UMaterialInterface* FindWeaponGlowMaterial(const FActionFeedbackMatchKey& InMatch) const;
 	EActionFeedbackMatchTier CalculateMatchTier(const FActionFeedbackMatchKey& InDataKey, EActionFeedbackTiming InDataTiming, FName InDataTriggerKey, const FActionFeedbackRequest& InActionFeedbackRequest) const;
 
 private:

@@ -28,6 +28,6 @@ void UCAnimNotify_RifleShot::Notify(USkeletalMeshComponent* InMesh, UAnimSequenc
 	{
 	case ERifleShotPhase::Track: rifle->BeginAim(generation); break;
 	case ERifleShotPhase::Lock: rifle->LockAim(generation); break;
-	case ERifleShotPhase::Release: rifle->ReleaseRound(executor->GetActiveDataKey(), generation); break;
+	case ERifleShotPhase::Release: rifle->ReleaseRound(executor->GetActiveDataKey(), generation, RoundNumber, bFinalRound); break;
 	}
 }

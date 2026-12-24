@@ -30,30 +30,41 @@ private:
 	FVector LastPresentationLocation = FVector::ZeroVector;
 
 public:
+	// Component Reference
 	void InitializeReferences(const FCharacterComponentReferences& InReferences) override;
+
+	// Decision
 	FExecutionDecisionResult ResolveExecutionDecision(const FExecutionDecisionQuery& InQuery) const override;
-	bool WantIntervention(const FExecutionInterventionQuery& InQuery) const override;
-	bool AllowIntervention(const FExecutionInterventionQuery& InQuery) const override;
 
 	// Decision Apply
 	TUniqueFunction<void()> MakeApplyCleanup(uint32 InActionRequestSerial) const override;
 
 	// Lifecycle
 	bool Start(const FActionData& InData, uint32 InActionRequestSerial = 0) override;
-	void Interrupt(const FExecutionInterventionDirective& InDirective) override;
+
+protected:
 	bool CommitStarted(uint64 InGeneration) override;
-	bool CanChainCounterAttack() const;
-	AActor* GetRushTarget() const { return RushTarget.Get(); }
-	uint64 GetRushOpportunitySerial() const { return OpportunitySerial; }
-	const FCounterRushPlan& GetRushPlan() const { return RushPlan; }
-	void Tick(float InDeltaTime) override;
 
 public:
-	// Notify
-	void HandleStrikeWindowClosed();
-	void ApplyWeaponGlowNotify(bool bInStart, int32 InMontageInstanceId, float InPeakWeight, float InFadeIn, float InFadeOut, float InSafetyTimeout);
+	void Tick(float InDeltaTime) override;
+	void Interrupt(const FExecutionInterventionDirective& InDirective) override;
 
 protected:
 	void CleanupRuntimeEffects() override;
 	void ClearRuntime() override;
+
+public:
+	// Notify
+	void ApplyWeaponGlowNotify(bool bInStart, int32 InMontageInstanceId, float InPeakWeight, float InFadeIn, float InFadeOut, float InSafetyTimeout);
+	void HandleStrikeWindowClosed();
+
+	// Intervention
+	bool WantIntervention(const FExecutionInterventionQuery& InQuery) const override;
+	bool AllowIntervention(const FExecutionInterventionQuery& InQuery) const override;
+
+	// Query
+	bool CanChainCounterAttack() const;
+	const FCounterRushPlan& GetRushPlan() const { return RushPlan; }
+	AActor* GetRushTarget() const { return RushTarget.Get(); }
+	uint64 GetRushOpportunitySerial() const { return OpportunitySerial; }
 };

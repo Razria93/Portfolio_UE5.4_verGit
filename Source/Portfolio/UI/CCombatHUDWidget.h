@@ -5,7 +5,9 @@
 #include "Type/CCombatHUDTypes.h"
 #include "CCombatHUDWidget.generated.h"
 
+class UBorder;
 class UCanvasPanel;
+class UVerticalBox;
 class UImage;
 class UTextBlock;
 class UTexture2D;
@@ -89,9 +91,18 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category="Combat HUD|Style")
 	TObjectPtr<UTexture2D> LethalExecutionIcon;
 
+	UPROPERTY(EditDefaultsOnly, Category="Combat HUD|Style")
+	TObjectPtr<UTexture2D> OverdriveActionIcon;
+
 	// Action State Icons
 	UPROPERTY(EditDefaultsOnly, Category="Combat HUD|Style")
 	TObjectPtr<UTexture2D> GuardBreakIcon;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UTexture2D> ArmorBreakIcon;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UTexture2D> OverdriveIcon;
 
 	UPROPERTY(EditDefaultsOnly, Category="Combat HUD|Style")
 	TObjectPtr<UTexture2D> CounterAttackIcon;
@@ -112,6 +123,12 @@ private:
 	// Player Widget References
 	UPROPERTY(Transient)
 	TObjectPtr<UCanvasPanel> PlayerPanel;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UBorder> OverdriveStatus;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UTextBlock> OverdriveLabel;
 
 	UPROPERTY(Transient)
 	TObjectPtr<UCanvasPanel> PlayerHealthGrid;
@@ -157,6 +174,9 @@ private:
 	TObjectPtr<UCanvasPanel> TargetPanel;
 
 	UPROPERTY(Transient)
+	TObjectPtr<UVerticalBox> TargetStatusRows;
+
+	UPROPERTY(Transient)
 	TObjectPtr<UTextBlock> TargetName;
 
 	UPROPERTY(Transient)
@@ -164,6 +184,15 @@ private:
 
 	UPROPERTY(Transient)
 	TObjectPtr<UTextBlock> TargetBalanceValue;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UBorder> ShieldBreakStatus;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UBorder> ArmorBreakStatus;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UTextBlock> ArmorBreakLabel;
 
 	UPROPERTY(Transient)
 	TArray<TObjectPtr<UImage>> TargetCells;
@@ -195,6 +224,12 @@ private:
 
 	UPROPERTY(Transient)
 	FHUDActionSlotWidgets ExecutionSlot;
+
+	UPROPERTY(Transient)
+	FHUDActionSlotWidgets OverdriveSlot;
+
+	UPROPERTY(Transient)
+	FHUDActionSlotWidgets CounterSlot;
 
 	UPROPERTY(Transient)
 	FHUDActionSlotWidgets TripletSlot;
@@ -279,6 +314,7 @@ private:
 private:
 	// Widget Construction Helpers
 	UImage* AddImage(UCanvasPanel* Parent, FVector2D Position, FVector2D Size, FLinearColor Color);
+	UTextBlock* CreateLabel(const FString& InText, int32 InFontSize);
 	UTextBlock* AddLabel(UCanvasPanel* Parent, const FString& Text, FVector2D Position, FVector2D Size, int32 FontSize);
 	UImage* AddSlotFrame(UCanvasPanel* Parent, FVector2D Position, float Size, float Radius);
 	FHUDActionSlotWidgets AddActionSlot(FVector2D InPosition, UTexture2D* InTexture, const TCHAR* InKey, bool bHasFooter = false);
