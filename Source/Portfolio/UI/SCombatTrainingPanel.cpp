@@ -17,7 +17,7 @@
 
 namespace
 {
-	const FLinearColor Ink(0.84f, 0.91f, 0.94f);
+	const FLinearColor TrainingPanelInk(0.84f, 0.91f, 0.94f);
 	const FLinearColor Secondary(0.55f, 0.68f, 0.72f);
 	const FLinearColor Accent(0.35f, 0.89f, 0.78f);
 	const FLinearColor Surface(0.012f, 0.025f, 0.035f, 0.97f);
@@ -36,7 +36,7 @@ void SCombatTrainingPanel::Construct(const FArguments& InArgs)
 	{
 		rows->AddSlot().AutoHeight().Padding(0.f, before, 0.f, 0.f)[widget];
 	};
-	add(Text(FText::FromString(TEXT("전투 촬영실")), 28, Ink), 0);
+	add(Text(FText::FromString(TEXT("전투 촬영실")), 28, TrainingPanelInk), 0);
 	add(Text(FText::FromString(TEXT("촬영 장면")), 14, Secondary), 16);
 	add(Picker(true), 3);
 	add(Text(FText::FromString(TEXT("시연 항목")), 14, Secondary), 10);
@@ -51,7 +51,7 @@ void SCombatTrainingPanel::Construct(const FArguments& InArgs)
 	add(Text(TAttribute<FText>::CreateLambda([weakPanel] {
 		const auto* scene = SelectedScene(ResolveRoom(weakPanel));
 		return scene ? FText::FromString(scene->Cue) : FText::GetEmpty();
-	}), 15, Ink), 4);
+	}), 15, TrainingPanelInk), 4);
 	add(Text(TAttribute<FText>::CreateLambda([weakPanel] {
 		const auto* room = ResolveRoom(weakPanel);
 		if (!room) return FText::GetEmpty();
@@ -70,7 +70,7 @@ void SCombatTrainingPanel::Construct(const FArguments& InArgs)
 		if (!room) return FText::GetEmpty();
 
 		return FText::FromString(room->bExpanded ? TEXT("−   시작 조건 접기") : TEXT("+   시작 조건 조정"));
-	}), 15, Ink)], 12);
+	}), 15, TrainingPanelInk)], 12);
 	add(Advanced(), 3);
 	add(Text(TAttribute<FText>::CreateLambda([weakPanel] {
 		const auto* room = ResolveRoom(weakPanel);
@@ -97,7 +97,7 @@ void SCombatTrainingPanel::Construct(const FArguments& InArgs)
 
 			room->RetryTake();
 			return FReply::Handled();
-		})[Text(FText::FromString(TEXT("재시도  End")), 14, Ink)]]
+		})[Text(FText::FromString(TEXT("재시도  End")), 14, TrainingPanelInk)]]
 		+SHorizontalBox::Slot().HAlign(HAlign_Right)[SNew(SButton).IsFocusable(false).OnClicked_Lambda([weakPanel] {
 			auto* room = ResolveRoom(weakPanel);
 			if (!room) return FReply::Unhandled();
@@ -149,7 +149,7 @@ TSharedRef<SWidget> SCombatTrainingPanel::Picker(bool bGroup)
 		.ButtonContent()[Text(TAttribute<FText>::CreateLambda([weakPanel, bGroup] {
 			const auto* scene = SelectedScene(ResolveRoom(weakPanel));
 			return scene ? FText::FromString(bGroup ? scene->Group : scene->Label) : FText::GetEmpty();
-		}), 18, Ink)];
+		}), 18, TrainingPanelInk)];
 
 	if (bGroup) GroupPicker = picker;
 	else ScenePicker = picker;
@@ -179,7 +179,7 @@ TSharedRef<SWidget> SCombatTrainingPanel::Menu(bool bGroup)
 				room->SelectTrainingScene(key);
 				if (auto picker = weakPicker.Pin()) picker->SetIsOpen(false, false);
 				return FReply::Handled();
-			})[Text(FText::FromString(bGroup ? scene.Group : scene.Label), 17, Ink)]];
+			})[Text(FText::FromString(bGroup ? scene.Group : scene.Label), 17, TrainingPanelInk)]];
 	}
 	return menu;
 }
@@ -188,7 +188,7 @@ TSharedRef<SWidget> SCombatTrainingPanel::Field(const TCHAR* InLabel, int32 FTra
 {
 	const TWeakPtr<SCombatTrainingPanel> weakPanel = SharedThis(this);
 	return SNew(SHorizontalBox)
-		+SHorizontalBox::Slot().FillWidth(1).VAlign(VAlign_Center)[Text(FText::FromString(InLabel), 15, Ink)]
+		+SHorizontalBox::Slot().FillWidth(1).VAlign(VAlign_Center)[Text(FText::FromString(InLabel), 15, TrainingPanelInk)]
 		+SHorizontalBox::Slot().AutoWidth()[SNew(SBox).WidthOverride(98)
 			[SNew(SSpinBox<int32>).MinValue(InMin).MaxValue_Lambda([weakPanel, InValue, InMin, InMax]() -> TOptional<int32>
 				{
@@ -226,7 +226,7 @@ TSharedRef<SWidget> SCombatTrainingPanel::Advanced()
 		.OnCheckStateChanged_Lambda([weakPanel](ECheckBoxState state) {
 			if (auto* room = ResolveRoom(weakPanel)) room->Draft.bLock = state == ECheckBoxState::Checked;
 		})
-		[Text(FText::FromString(TEXT("대상 락온")), 15, Ink)]);
+		[Text(FText::FromString(TEXT("대상 락온")), 15, TrainingPanelInk)]);
 	add(Field(TEXT("적 HP (%)"), &FTrainingSetup::TargetHP, 1, 100));
 	add(Field(TEXT("적 실드 (%)"), &FTrainingSetup::TargetShield, 0, 100));
 	add(Field(TEXT("남은 Balance (칸)"), &FTrainingSetup::RemainingBalance, 0, 18));
