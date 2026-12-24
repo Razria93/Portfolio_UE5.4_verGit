@@ -10,6 +10,7 @@ class UCActionOrchestratorComponent;
 class UCCombatSignalSourceComponent;
 class UCCombatSignalTargetComponent;
 class UCCombatTargetComponent;
+class UCCombatTimedEffectComponent;
 class UCEnemyCombatTargetFacingComponent;
 class UCEnemyCombatParticipationComponent;
 class UCEnemyHitReactiveComponent;
@@ -38,6 +39,7 @@ struct FCharacterComponentReferences
 	UCWeaponComponent* WeaponComponent = nullptr;
 	UCStateComponent* StateComponent = nullptr;
 	UCHealthComponent* HealthComponent = nullptr;
+	UCCombatTimedEffectComponent* CombatTimedEffectComponent = nullptr;
 	UCBalanceComponent* BalanceComponent = nullptr;
 	UCDefenseComponent* DefenseComponent = nullptr;
 	UCObservableOverlayComponent* ObservableOverlayComponent = nullptr;

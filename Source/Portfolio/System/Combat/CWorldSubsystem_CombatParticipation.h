@@ -88,6 +88,13 @@ private:
 	UPROPERTY()
 	TMap<class ACAIController*, FEngageAssignmentContext> AssignmentByParticipant;
 
+	struct FSoleEngagement
+	{
+		TWeakObjectPtr<ACAIController> Participant;
+		double StartedAt = 0.;
+	};
+	TMap<TWeakObjectPtr<AActor>, FSoleEngagement> SoleEngagementByPlayer;
+
 private:
 	struct FBlockedEngageState
 	{
@@ -140,7 +147,7 @@ public:
 
 	// Query
 	FEngageAssignmentContext GetAssignment(const class ACAIController* InCAIController) const;
-	bool IsSoleEngagedParticipant(const class ACAIController* InParticipant) const;
+	bool IsSoleEngagedParticipant(const class ACAIController* InParticipant, float InMinimumDuration) const;
 	bool HasActiveEvidenceForParticipationPair(const class ACAIController* InParticipant, const class AActor* InTarget) const;
 	FCombatParticipationDebugSnapshot BuildDebugSnapshot() const;
 	bool TryGetLastKnownTargetContext(const ACAIController* InParticipant, const AActor* InTarget, FCombatParticipationLastKnownTargetContext& OutContext) const;
@@ -178,6 +185,7 @@ private:
 
 	// Assignment Result
 	void PublishAssignmentChanges(const TMap<class ACAIController*, FEngageAssignmentContext>& InPreviousAssignments);
+	void RefreshSoleEngagements();
 	void DispatchPendingEvidenceExhaustedEvents();
 
 private:

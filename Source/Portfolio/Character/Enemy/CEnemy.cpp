@@ -10,6 +10,7 @@
 #include "Component/CWeaponComponent.h"
 #include "Component/CStateComponent.h"
 #include "Component/CHealthComponent.h"
+#include "Component/CCombatTimedEffectComponent.h"
 #include "Component/CBalanceComponent.h"
 #include "Component/CObservableOverlayComponent.h"
 #include "Component/CCombatTargetComponent.h"
@@ -98,6 +99,9 @@ ACEnemy::ACEnemy()
 
 	HealthComponent = CreateDefaultSubobject<UCHealthComponent>(TEXT("Health"));
 	check(HealthComponent);
+
+	CombatTimedEffectComponent = CreateDefaultSubobject<UCCombatTimedEffectComponent>(TEXT("CombatTimedEffects"));
+	check(CombatTimedEffectComponent);
 
 	BalanceComponent = CreateDefaultSubobject<UCBalanceComponent>(TEXT("Balance"));
 	check(BalanceComponent);
@@ -293,6 +297,7 @@ void ACEnemy::RecoverReferences()
 	FComponentReferenceHelper::RecoverIfInvalid(this, WeaponComponent);
 	FComponentReferenceHelper::RecoverIfInvalid(this, StateComponent);
 	FComponentReferenceHelper::RecoverIfInvalid(this, HealthComponent);
+	FComponentReferenceHelper::RecoverIfInvalid(this, CombatTimedEffectComponent);
 	FComponentReferenceHelper::RecoverIfInvalid(this, BalanceComponent);
 	FComponentReferenceHelper::RecoverIfInvalid(this, ObservableOverlayComponent);
 	FComponentReferenceHelper::RecoverIfInvalid(this, CombatTargetComponent);
@@ -325,6 +330,7 @@ void ACEnemy::BuildReferences(FCharacterComponentReferences& OutReferences)
 	OutReferences.WeaponComponent = WeaponComponent;
 	OutReferences.StateComponent = StateComponent;
 	OutReferences.HealthComponent = HealthComponent;
+	OutReferences.CombatTimedEffectComponent = CombatTimedEffectComponent;
 	OutReferences.BalanceComponent = BalanceComponent;
 	OutReferences.ObservableOverlayComponent = ObservableOverlayComponent;
 	OutReferences.CombatTargetComponent = CombatTargetComponent;
@@ -618,7 +624,7 @@ bool ACEnemy::IsIsolatedInCombat() const
 {
 	if (!HasIsolatedAttack() || !IsValid(HealthComponent) || !HealthComponent->IsAlive()) return false;
 	const auto* participation = GetWorld()->GetSubsystem<UCWorldSubsystem_CombatParticipation>();
-	return participation && participation->IsSoleEngagedParticipant(Cast<ACAIController>(GetController()));
+	return participation && participation->IsSoleEngagedParticipant(Cast<ACAIController>(GetController()), IsolationEntryDelay);
 }
 
 int32 ACEnemy::ResolveAIApproachAttackOpeningIndex(const AActor* InTarget, bool* OutNeedsFacing) const
@@ -746,11 +752,8 @@ void ACEnemy::OnActionEvent(ACharacter* InOwnerCharacter, EActionType InActionTy
 	{
 	case EActionEventType::ActionStarted:
 	{
-		if (IsCombatActionType(InActionType) && !TryAcquireCombatActionAuthority(InActionRequestSerial))
-		{
-			return;
-		}
-		if (IsCombatActionType(InActionType) && IsValid(ReactionComponent))
+		if (IsCombatActionType(InActionType) && TryAcquireCombatActionAuthority(InActionRequestSerial)
+			&& IsValid(ReactionComponent))
 		{
 			ReactionComponent->ResetNormalHitRecovery(TEXT("AttackStarted"));
 		}
