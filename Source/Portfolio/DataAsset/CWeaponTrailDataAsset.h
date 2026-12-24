@@ -49,6 +49,16 @@ public:
 	// Supplies world positions from TrailStart and TrailEnd to Niagara's blade endpoints.
 	UPROPERTY(EditAnywhere, Category = "Ribbon")
 	bool bDriveBladeEndpoints = false;
+
+	// Weapon ribbons only. Other effects may reuse the attachment without the tint.
+	UPROPERTY(EditAnywhere, Category = "Ribbon")
+	bool bOverrideTrailColor = false;
+
+	UPROPERTY(EditAnywhere, Category = "Ribbon", meta = (EditCondition = "bOverrideTrailColor"))
+	FLinearColor TrailColor = FLinearColor::White;
+
+	UPROPERTY(EditAnywhere, Category = "Ribbon", meta = (EditCondition = "bOverrideTrailColor", ClampMin = "0.0"))
+	float TrailIntensity = 1.f;
 };
 
 UCLASS(BlueprintType)
