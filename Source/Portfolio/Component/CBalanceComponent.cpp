@@ -38,6 +38,28 @@ void UCBalanceComponent::EndPlay(const EEndPlayReason::Type InEndPlayReason)
 
 // Query: Balance State
 
+bool UCBalanceComponent::IsPendingReflectedRoundCollapse(uint32 InLifecycleSerial) const
+{
+	return bCollapseFromReflectedRound && BalanceLifecycleState == EBalanceLifecycleState::CollapseInPending
+		&& InLifecycleSerial != 0 && InLifecycleSerial == BalanceLifecycleSerial;
+}
+
+void UCBalanceComponent::PrepareTrainingBalance(int32 InRemaining)
+{
+	if (BalanceLifecycleState != EBalanceLifecycleState::Accumulating) return;
+	const int32 oldCount = CurrentBalanceCount;
+	CurrentBalanceCount = BalanceThreshold - FMath::Clamp(InRemaining, 1, BalanceThreshold);
+	NotifyBalanceValuesChanged(oldCount);
+	if (InRemaining > 0) return;
+
+	const FBalanceAdvanceResult advance = AdvanceBalance(TEXT("TrainingCollapse"), FString());
+	if (!advance.ShouldDispatchCollapseIn()) return;
+	FBalanceLifecyclePacket packet;
+	packet.ReactionType = EReactionType::CollapseIn;
+	packet.BalanceLifecycleSerial = advance.BalanceLifecycleSerial;
+	OnBalanceLifecycleReactionRequested.Broadcast(packet);
+}
+
 bool UCBalanceComponent::IsCollapseActive() const
 {
 	return BalanceLifecycleState == EBalanceLifecycleState::CollapseInActive
@@ -157,7 +179,7 @@ FBalanceAdvanceResult UCBalanceComponent::AdvanceBalanceFromReflectedRoundHit(co
 		|| InPacket.Result.ExternalInputPolicy != EExternalCombatInputPolicy::Normal) return GetBalanceAdvanceResult();
 
 	return AdvanceBalance(TEXT("ReflectedRoundAccepted"), FString::Printf(TEXT("Round=%s | ResultSerial=%llu"),
-		*GetNameSafe(round), InPacket.ResultSerial));
+		*GetNameSafe(round), InPacket.ResultSerial), true);
 }
 
 FBalanceAdvanceResult UCBalanceComponent::GetBalanceAdvanceResult() const
@@ -170,7 +192,7 @@ FBalanceAdvanceResult UCBalanceComponent::GetBalanceAdvanceResult() const
 	return result;
 }
 
-FBalanceAdvanceResult UCBalanceComponent::AdvanceBalance(const TCHAR* InAuditEvent, const FString& InAuditDetails)
+FBalanceAdvanceResult UCBalanceComponent::AdvanceBalance(const TCHAR* InAuditEvent, const FString& InAuditDetails, bool bInReflectedRound)
 {
 	const int32 oldCount = CurrentBalanceCount;
 	ON_SCOPE_EXIT{ NotifyBalanceValuesChanged(oldCount); };
@@ -197,6 +219,7 @@ FBalanceAdvanceResult UCBalanceComponent::AdvanceBalance(const TCHAR* InAuditEve
 
 	result.BalanceLifecycleSerial = BalanceLifecycleSerial;
 	LastAbortReason = EBalanceAbortReason::None;
+	bCollapseFromReflectedRound = bInReflectedRound;
 	SetBalanceLifecycleState(EBalanceLifecycleState::CollapseInPending);
 	FBalanceDebug::RecordLifecycleEvent(this, TEXT("ThresholdCrossed"), InAuditDetails);
 	return result;
@@ -506,6 +529,7 @@ void UCBalanceComponent::ShutdownBalanceRuntime()
 	IncapacitatedPresentation = EIncapacitatedPresentation::None;
 	CurrentBalanceCount = 0;
 	BalanceLifecycleState = EBalanceLifecycleState::Accumulating;
+	bCollapseFromReflectedRound = false;
 	LastAcceptedParryResultSerialByTarget.Reset();
 	LastAcceptedTripletGenerationBySource.Reset();
 
@@ -573,6 +597,7 @@ void UCBalanceComponent::ResetBalanceRuntime()
 
 	CurrentBalanceCount = 0;
 	BalanceLifecycleState = EBalanceLifecycleState::Accumulating;
+	bCollapseFromReflectedRound = false;
 	IncapacitatedPresentation = EIncapacitatedPresentation::None;
 
 	NotifyIncapacitatedPresentationChanged(previousPresentation);

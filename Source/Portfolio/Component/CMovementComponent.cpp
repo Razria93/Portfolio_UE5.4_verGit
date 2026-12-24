@@ -59,6 +59,28 @@ void UCMovementComponent::InitializeReferences(const FCharacterComponentReferenc
 	ApplyMovementRotationMode(GetCurrentMovementRotationMode());
 }
 
+// Component Reference Validation
+
+bool UCMovementComponent::ValidateRequiredComponentReferences() const
+{
+	bool bValid = true;
+
+	const FRequiredReference requiredReferences[] =
+	{
+		{ OwnerCharacter_Injected, TEXT("ACharacter Owner") },
+		{ CharacterMovementComp_Injected, TEXT("UCharacterMovementComponent") },
+		{ StateComp_Injected, TEXT("UCStateComponent") },
+		{ HealthComp_Injected, TEXT("UCHealthComponent") },
+	};
+
+	for (const FRequiredReference& reference : requiredReferences)
+	{
+		bValid &= FReferenceValidation::EnsureRequiredReference(reference.Object, reference.Label, OwnerCharacter_Injected, this);
+	}
+
+	return bValid;
+}
+
 // Lifecycle
 
 void UCMovementComponent::BeginPlay()
@@ -256,14 +278,7 @@ void UCMovementComponent::HandleMoveInput(const FVector2D& InAxis2D)
 		return;
 	}
 
-	const FRotator controlRot = OwnerCharacter_Injected->GetControlRotation();
-	const FRotator yawRot = FRotator(0.f, controlRot.Yaw, 0.f);
-
-	const FVector forwardDirection = FRotationMatrix(yawRot).GetUnitAxis(EAxis::X);
-	const FVector rightDirection = FRotationMatrix(yawRot).GetUnitAxis(EAxis::Y);
-
-	OwnerCharacter_Injected->AddMovementInput(forwardDirection, InAxis2D.Y);
-	OwnerCharacter_Injected->AddMovementInput(rightDirection, InAxis2D.X);
+	OwnerCharacter_Injected->AddMovementInput(ResolveWorldMoveInput(InAxis2D));
 	FMovementDebug::RecordMovementInputAcceptedForAudit(OwnerCharacter_Injected, this, InAxis2D, CurrentMovementGait);
 }
 
@@ -384,28 +399,6 @@ bool UCMovementComponent::TryFaceTarget(const FVector& InTargetLocation, const f
 	const bool applied = OwnerCharacter_Injected->SetActorRotation(FRotator(current.Pitch, yaw, current.Roll));
 	if (OutReason) *OutReason = applied ? TEXT("None") : TEXT("RotationRejected");
 	return applied;
-}
-
-// Component Reference Validation
-
-bool UCMovementComponent::ValidateRequiredComponentReferences() const
-{
-	bool bValid = true;
-
-	const FRequiredReference requiredReferences[] =
-	{
-		{ OwnerCharacter_Injected, TEXT("ACharacter Owner") },
-		{ CharacterMovementComp_Injected, TEXT("UCharacterMovementComponent") },
-		{ StateComp_Injected, TEXT("UCStateComponent") },
-		{ HealthComp_Injected, TEXT("UCHealthComponent") },
-	};
-
-	for (const FRequiredReference& reference : requiredReferences)
-	{
-		bValid &= FReferenceValidation::EnsureRequiredReference(reference.Object, reference.Label, OwnerCharacter_Injected, this);
-	}
-
-	return bValid;
 }
 
 // Root Motion Cleanup

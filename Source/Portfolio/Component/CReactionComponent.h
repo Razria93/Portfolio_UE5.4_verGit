@@ -66,6 +66,7 @@ private:
 
 	// Execution Generation
 	uint64 ActiveReactionGeneration = 0;
+	uint64 LastBalanceResetNotifyGeneration = 0;
 
 	// Execution Cleanup
 	TUniqueFunction<void(const TCHAR*, bool)> ActiveExecutionCleanup;
@@ -107,6 +108,10 @@ public:
 public:
 	// Component Reference
 	void InitializeReferences(const FCharacterComponentReferences& InReferences);
+
+private:
+	// Component Reference Validation
+	bool ValidateRequiredComponentReferences() const;
 
 protected:
 	// Lifecycle
@@ -159,7 +164,7 @@ public:
 
 public:
 	// Notify Routing
-	void HandleReactionNotifyCommand(EReactionNotifyCommand InNotifyCommand);
+	void HandleReactionNotifyCommand(EReactionNotifyCommand InNotifyCommand, const struct FAnimNotifyEventReference* InEventReference = nullptr);
 
 	void HandleReactionAllowInterventionWindowBegin(FName InWindowKey);
 	void HandleReactionAllowInterventionWindowEnd(FName InWindowKey);
@@ -169,10 +174,6 @@ public:
 	void HandleReactionFeedbackWindowEnd(FName InTriggerKey);
 
 	void HandleReactionIncapacitatedPresentationNotify(EIncapacitatedPresentation InPresentation);
-
-private:
-	// Component Reference Validation
-	bool ValidateRequiredComponentReferences() const;
 
 private:
 	// Runtime Lifecycle

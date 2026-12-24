@@ -218,6 +218,12 @@ bool FCombatKnockbackReactionTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("Same executor can start next Hit"), fixture.Reaction->ApplyReactionDecision(result));
 	TestTrue(TEXT("Cancellation succeeds"), fixture.Reaction->CancelActiveReactionForSystem());
 	TestFalse(TEXT("Cancellation stops knockback"), fixture.Movement->IsKnockbackActive());
+	result = fixture.MakeResult(probe, EReactionType::BlockHit);
+	result.ResolvedContext.Knockback.Spec.bApplyOnBlockHit = true;
+	TestTrue(TEXT("Opted-in BlockHit starts"), fixture.Reaction->ApplyReactionDecision(result));
+	TestTrue(TEXT("Opted-in BlockHit starts knockback"), fixture.Movement->IsKnockbackActive());
+	TestTrue(TEXT("BlockHit cancellation succeeds"), fixture.Reaction->CancelActiveReactionForSystem());
+	TestFalse(TEXT("BlockHit cancellation stops knockback"), fixture.Movement->IsKnockbackActive());
 	for (EReactionType type : {EReactionType::BlockHit, EReactionType::Parry, EReactionType::CollapseHit,
 		EReactionType::ExecutionStandard, EReactionType::ExecutionLethal, EReactionType::Dead})
 	{
@@ -328,6 +334,7 @@ bool FCombatKnockbackPipelineTest::RunTest(const FString& Parameters)
 	TestFalse(TEXT("Airborne damage has no knockback context"), accepted.Context.Knockback.IsValid());
 	TestFalse(TEXT("Airborne damage has no movement"), fixture.Movement->IsKnockbackActive());
 	probe->Complete();
+
 	fixture.CharacterMovement->SetMovementMode(MOVE_Walking);
 	damage.DamageSpec.KnockbackHitIndex = 2;
 	for (const int32 hitIndex : { 2, 1, 2 })
@@ -339,6 +346,30 @@ bool FCombatKnockbackPipelineTest::RunTest(const FString& Parameters)
 		probe->Complete();
 	}
 	damage.DamageSpec.KnockbackHitIndex = 0;
+
+	Field<bool>(fixture.References.DefenseComponent, TEXT("bCanGuard")) = true;
+	data.ReactionDataKey.ReactionType = EReactionType::BlockHit;
+	Field<TMap<FReactionDataKey, FReactionData>>(fixture.Reaction, TEXT("ReactionDataMap")).Add(data.ReactionDataKey, data);
+	const float guardDamage = fixture.References.DefenseComponent->GetGuardDamageTakenMultiplier();
+	TestEqual(TEXT("Default guard keeps mitigated damage"), target->RequestCombatDamageTarget(1.f, damage, controller, source), guardDamage);
+	TestEqual(TEXT("Default guard resolves BlockHit"), accepted.Result.ReactionOutcome, EDamageReactionOutcome::BlockHit);
+	TestFalse(TEXT("Default guard has no knockback"), accepted.Context.Knockback.IsValid());
+	TestFalse(TEXT("Default guard has no movement"), fixture.Movement->IsKnockbackActive());
+	probe->Complete();
+
+	damage.DamageSpec.Knockback.bApplyOnBlockHit = true;
+	TestEqual(TEXT("Opted-in guard keeps mitigated damage"), target->RequestCombatDamageTarget(1.f, damage, controller, source), guardDamage);
+	TestEqual(TEXT("Opted-in guard resolves BlockHit"), accepted.Result.ReactionOutcome, EDamageReactionOutcome::BlockHit);
+	TestTrue(TEXT("Opted-in guard resolves knockback"), accepted.Context.Knockback.IsValid());
+	TestTrue(TEXT("Opted-in guard starts movement"), fixture.Movement->IsKnockbackActive());
+	probe->Complete();
+	TestFalse(TEXT("BlockHit completion stops knockback"), fixture.Movement->IsKnockbackActive());
+
+	Field<bool>(fixture.References.DefenseComponent, TEXT("bCanParry")) = true;
+	TestEqual(TEXT("Parry of opted-in attack takes no damage"), target->RequestCombatDamageTarget(1.f, damage, controller, source), 0.f);
+	TestEqual(TEXT("Parry takes precedence over opted-in guard"), accepted.Result.ReactionOutcome, EDamageReactionOutcome::Parry);
+	TestFalse(TEXT("Parry has no knockback"), accepted.Context.Knockback.IsValid());
+	TestFalse(TEXT("Parry has no movement"), fixture.Movement->IsKnockbackActive());
 	target->OnCombatSignalTargetAccepted.Clear();
 	return true;
 }
@@ -753,7 +784,7 @@ bool FKnockbackReactionDiagnosticTest::RunTest(const FString& Parameters)
 	expectReason(TEXT("NotHit"));
 	TestFalse(TEXT("Excluded reaction creates no motion"), f.Movement->IsKnockbackActive());
 	probe->Complete();
-	UAnimMontage* rootMotion = LoadObject<UAnimMontage>(nullptr, TEXT("/Game/04_Montage/Combat/Sword/Stellar/Combo/Attack_Combo_01_01_Anim_Stellar_Montage.Attack_Combo_01_01_Anim_Stellar_Montage"));
+	UAnimMontage* rootMotion = LoadObject<UAnimMontage>(nullptr, TEXT("/Game/04_Montage/Stellar/Attack/Combo01/AM_Stellar_Combo_01_01.AM_Stellar_Combo_01_01"));
 	if (TestNotNull(TEXT("Existing root motion montage"), rootMotion))
 	{
 		TestTrue(TEXT("Asset contains root motion"), rootMotion->HasRootMotion());

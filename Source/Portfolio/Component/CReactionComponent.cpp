@@ -11,6 +11,7 @@
 #include "Component/CActionComponent.h"
 #include "Component/CReactionFeedbackComponent.h"
 #include "Reaction/CReaction.h"
+#include "Notify/CCombatNotifyOwnership.h"
 #include "Core/Debug/FReactionComponentDebug.h"
 #include "Type/CWeaponTypes.h"
 #include "Type/CActionTypes.h"
@@ -23,7 +24,6 @@
 
 #include "GameFramework/Character.h"
 #include "Animation/AnimMontage.h"
-
 #include "Engine/World.h"
 #include "TimerManager.h"
 
@@ -61,6 +61,31 @@ void UCReactionComponent::InitializeReferences(const FCharacterComponentReferenc
 	ValidateRequiredComponentReferences();
 }
 
+// Component Reference Validation
+
+bool UCReactionComponent::ValidateRequiredComponentReferences() const
+{
+	bool bValid = true;
+
+	const FRequiredReference requiredReferences[] =
+	{
+		{ OwnerCharacter_Injected, TEXT("ACharacter Owner") },
+		{ MovementComp_Injected, TEXT("UCMovementComponent") },
+		{ StateComp_Injected, TEXT("UCStateComponent") },
+		{ HealthComp_Injected, TEXT("UCHealthComponent") },
+		{ ObservableOverlayComp_Injected, TEXT("UCObservableOverlayComponent") },
+		{ ActionComp_Injected, TEXT("UCActionComponent") },
+		{ ReactionFeedbackComp_Injected, TEXT("UCReactionFeedbackComponent") },
+	};
+
+	for (const FRequiredReference& reference : requiredReferences)
+	{
+		bValid &= FReferenceValidation::EnsureRequiredReference(reference.Object, reference.Label, OwnerCharacter_Injected, this);
+	}
+
+	return bValid;
+}
+
 // Lifecycle
 
 void UCReactionComponent::BeginPlay()
@@ -87,6 +112,15 @@ bool UCReactionComponent::IsActive() const
 		&& ActiveReactionType != EReactionType::Idle
 		&& ActiveReactionType != EReactionType::All
 		&& ActiveReactionType != EReactionType::Max;
+}
+
+bool UCReactionComponent::IsCurrentReactionExecution(const UCReaction* InReaction, uint64 InGeneration) const
+{
+	return IsActive()
+		&& IsValid(InReaction)
+		&& InReaction == ActiveReactionExecutor
+		&& InGeneration != 0
+		&& InGeneration == ActiveReactionGeneration;
 }
 
 EReactionType UCReactionComponent::GetActiveReactionType() const
@@ -139,15 +173,6 @@ bool UCReactionComponent::FindPreparedGlobalReactionContext(const FReactionDataK
 	OutContext.ReactionExecutor = *executor;
 
 	return true;
-}
-
-bool UCReactionComponent::IsCurrentReactionExecution(const UCReaction* InReaction, uint64 InGeneration) const
-{
-	return IsActive()
-		&& IsValid(InReaction)
-		&& InReaction == ActiveReactionExecutor
-		&& InGeneration != 0
-		&& InGeneration == ActiveReactionGeneration;
 }
 
 // Data Resolve
@@ -345,6 +370,8 @@ void UCReactionComponent::HandleApplyReactionFinished(const UCReaction* InReacti
 	EndActiveReaction(InFinishReason);
 }
 
+// Execution Cleanup
+
 bool UCReactionComponent::RegisterActiveExecutionCleanup(
 	const UCReaction* InReaction, uint64 InGeneration, TUniqueFunction<void(const TCHAR*, bool)> InCleanup)
 {
@@ -380,7 +407,7 @@ void UCReactionComponent::RequestConsumeDeferredAction(EDeferredActionConsumeKey
 
 // Notify Routing
 
-void UCReactionComponent::HandleReactionNotifyCommand(EReactionNotifyCommand InNotifyCommand)
+void UCReactionComponent::HandleReactionNotifyCommand(EReactionNotifyCommand InNotifyCommand, const FAnimNotifyEventReference* InEventReference)
 {
 	if (InNotifyCommand == EReactionNotifyCommand::None || InNotifyCommand == EReactionNotifyCommand::Max)
 	{
@@ -395,7 +422,26 @@ void UCReactionComponent::HandleReactionNotifyCommand(EReactionNotifyCommand InN
 		return;
 	}
 
-	if (ActiveReactionContext.IsValidMinimal())
+	if (InNotifyCommand == EReactionNotifyCommand::ResetBalance)
+	{
+		if (!InEventReference || !IsActiveReactionType(EReactionType::CollapseOut)
+			|| !activeExecutor->IsActive() || !ActiveReactionContext.IsValidMinimal()
+			|| !CCombatNotifyOwnership::MatchesMontageInstance(*InEventReference, activeExecutor->GetActiveMontageInstanceId()))
+		{
+			FReactionComponentDebug::RecordReactionNotifyCommandIgnoredForAudit(OwnerCharacter_Injected, activeExecutor, InNotifyCommand, TEXT("UnownedBalanceReset"));
+			return;
+		}
+
+		const uint64 generation = ActiveReactionGeneration;
+		if (LastBalanceResetNotifyGeneration == generation) return;
+
+		// Reset listeners can end this recovery or re-enter notification dispatch.
+		LastBalanceResetNotifyGeneration = generation;
+		const FReactionExecutionContext context = ActiveReactionContext;
+		OnReactionExecutionNotifyCommand.Broadcast(context, InNotifyCommand);
+		if (!IsCurrentReactionExecution(activeExecutor, generation)) return;
+	}
+	else if (ActiveReactionContext.IsValidMinimal())
 	{
 		OnReactionExecutionNotifyCommand.Broadcast(ActiveReactionContext, InNotifyCommand);
 	}
@@ -509,31 +555,6 @@ void UCReactionComponent::HandleReactionIncapacitatedPresentationNotify(const EI
 	}
 
 	OnReactionIncapacitatedPresentationRequested.Broadcast(ActiveReactionContext, InPresentation);
-}
-
-// Component Reference Validation
-
-bool UCReactionComponent::ValidateRequiredComponentReferences() const
-{
-	bool bValid = true;
-
-	const FRequiredReference requiredReferences[] =
-	{
-		{ OwnerCharacter_Injected, TEXT("ACharacter Owner") },
-		{ MovementComp_Injected, TEXT("UCMovementComponent") },
-		{ StateComp_Injected, TEXT("UCStateComponent") },
-		{ HealthComp_Injected, TEXT("UCHealthComponent") },
-		{ ObservableOverlayComp_Injected, TEXT("UCObservableOverlayComponent") },
-		{ ActionComp_Injected, TEXT("UCActionComponent") },
-		{ ReactionFeedbackComp_Injected, TEXT("UCReactionFeedbackComponent") },
-	};
-
-	for (const FRequiredReference& reference : requiredReferences)
-	{
-		bValid &= FReferenceValidation::EnsureRequiredReference(reference.Object, reference.Label, OwnerCharacter_Injected, this);
-	}
-
-	return bValid;
 }
 
 // Runtime Lifecycle
@@ -896,8 +917,10 @@ bool UCReactionComponent::StartReaction(const FReactionExecutionContext& InConte
 		return false;
 	}
 
-	if (incomingContext.ReactionDataKey.ReactionType == EReactionType::Hit
-		&& incomingContext.Knockback.IsValid() && IsValid(MovementComp_Injected)
+	const EReactionType reactionType = incomingContext.ReactionDataKey.ReactionType;
+	const bool bCanApplyKnockback = reactionType == EReactionType::Hit
+		|| (reactionType == EReactionType::BlockHit && incomingContext.Knockback.Spec.bApplyOnBlockHit);
+	if (bCanApplyKnockback && incomingContext.Knockback.IsValid() && IsValid(MovementComp_Injected)
 		&& !incomingData.Montage->HasRootMotion())
 	{
 		const TWeakObjectPtr<UCMovementComponent> movementComp = MovementComp_Injected;
@@ -921,7 +944,7 @@ bool UCReactionComponent::StartReaction(const FReactionExecutionContext& InConte
 	}
 	else if (incomingContext.Knockback.IsValid())
 	{
-		const TCHAR* reason = incomingContext.ReactionDataKey.ReactionType != EReactionType::Hit ? TEXT("NotHit")
+		const TCHAR* reason = !bCanApplyKnockback ? TEXT("NotHit")
 			: !IsValid(MovementComp_Injected) ? TEXT("MovementUnavailable") : TEXT("MontageRootMotion");
 		FCombatKnockbackDebug::Record(GetOwner(), TEXT("Reaction"), TEXT("Excluded"), reason, incomingContext.Knockback, reactionGeneration);
 	}

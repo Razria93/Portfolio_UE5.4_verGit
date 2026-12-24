@@ -177,7 +177,16 @@ bool UCReaction::Start(const FReactionData& InData)
 	CommitStarted(reactionGeneration);
 	if (!IsCurrentExecution(reactionGeneration)) return false;
 
-	const FReactionFeedbackRequest feedbackRequest = BuildFeedbackRequest(EReactionFeedbackTiming::Start);
+	FReactionFeedbackRequest feedbackRequest = BuildFeedbackRequest(EReactionFeedbackTiming::Start);
+	if (ActiveDataKey_Cached.ReactionType == EReactionType::Parry)
+	{
+		FReactionExecutionContext context;
+		if (ReactionComp_Injected->GetActiveReactionContext(context) && context.CombatSignalResultSerial != 0)
+		{
+			// The parry montage can match all weapons. Its contact cue uses the incoming weapon.
+			feedbackRequest.ReactionFeedbackMatchKey.DamageSpecKey.WeaponType = context.ReactionDataKey.DamageSpecKey.WeaponType;
+		}
+	}
 	PlayFeedbackRequest(feedbackRequest);
 	if (!IsCurrentExecution(reactionGeneration)) return false;
 
