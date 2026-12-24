@@ -278,23 +278,34 @@ git lfs pull
 
 ### 실행 절차
 
-1. 에셋 라이선스 보유자용 로컬 번들에서 `Content` 폴더를 포함한 `EncounterContent` 경로를 준비합니다. 프로젝트 루트의 PowerShell에서 아래 명령을 실행합니다.
+1. 이 안내가 포함된 버전을 체크아웃한 뒤 `git lfs pull`로 추적 파일을 준비합니다. 전투 맵과 의존 에셋의 전체 복원에는 사용 권한이 있는 별도 로컬 번들이 필요합니다. `EncounterContent` 바로 아래에 `Content`가 있어야 합니다.
+
+2. 에디터를 닫고 새 체크아웃의 `Portfolio.uproject`가 있는 폴더에서 다음 PowerShell 명령을 실행합니다. 복원 전 검사는 설치 가능한 파일도 표시하므로, 설치 후에 모든 항목의 `AlreadyInstalled`가 참인지 확인합니다.
 
    ```powershell
    $bundle = Read-Host 'EncounterContent 폴더의 전체 경로'
-   ./Scripts/Release/Restore-W09Encounters.ps1 -BundleRoot $bundle
-   ./Scripts/Release/Restore-W09Encounters.ps1 -BundleRoot $bundle -VerifyOnly
+   $restore = './Scripts/Release/Restore-W09Encounters.ps1'
+   & $restore -BundleRoot $bundle -VerifyOnly | Group-Object AlreadyInstalled
+   & $restore -BundleRoot $bundle | Out-Null
+   $items = @(& $restore -BundleRoot $bundle -VerifyOnly)
+   $pending = @($items | Where-Object { -not $_.AlreadyInstalled })
+   if ($items.Count -ne 1621 -or $pending.Count -ne 0) {
+       throw '복원 대상 수와 설치 상태를 확인하세요.'
+   }
    ```
 
-2. `Portfolio.uproject`의 Visual Studio 프로젝트 파일을 생성하고 `Development Editor | Win64`로 빌드합니다.
-3. 에디터에서 아래 맵을 열고 **Play**를 누릅니다.
+   복원 도구는 허용 목록에 없는 로컬 변경을 발견하면 멈춥니다. 복사 도중 중단하면 이미 쓴 파일은 남습니다. 복원 목록 밖의 파일은 별도로 확인하세요. 이 버전에서는 기존 LFS 파일 37개가 번들 버전으로 교체되고 1,290개가 추가됩니다. 복원 후 `Content`의 차이는 작업용 사본에만 보관합니다.
 
-| 맵 | 콘텐츠 브라우저 패키지 경로 |
-| --- | --- |
-| Annihilator 보스전 · 기본 맵 | `/Game/99_Environment/SciFi/Maps/Annihilator/L_SciFi_Annihilator` |
-| 드로이드 일반전 · Striker와 Ranger | `/Game/99_Environment/Droids/Maps/L_Droid_Skirmish` |
+3. `Portfolio.uproject`에서 Visual Studio 프로젝트 파일을 생성하고 `PortfolioEditor`를 `Development Editor | Win64`로 빌드합니다. 에디터에서 아래 맵을 열고 **Play**를 누릅니다.
 
-[전투 조작 안내](Scripts/Release/FinalSciFiContent_KR.md) · [W09 검증 결과](Docs/01_Work_List/W09_Boss_Encounter/W09_Encounter_Release_KR.md)
+| 맵 | 콘텐츠 브라우저 패키지 경로 | 용도 |
+| --- | --- | --- |
+| Annihilator 보스전 | `/Game/99_Environment/SciFi/Maps/Annihilator/L_SciFi_Annihilator` | 기본 시작 맵 · 기본 Cook |
+| 드로이드 교전 | `/Game/99_Environment/Droids/Maps/L_Droid_Skirmish` | 기본 Cook |
+| 드로이드 정비고 | `/Game/99_Environment/Droids/Maps/L_Droid_MaintenanceBay` | 기본 Cook |
+| 전투 훈련실 | `/Game/99_Environment/SciFi/Maps/Training/L_Combat_TrainingRoom` | 에디터 검증용 · 기본 Cook 제외 |
+
+베타 스킬은 **1~4**, 오버드라이브는 **T**, 카운터 러시와 후속 콤보는 **R**입니다. [이전 전투 조작 안내](Scripts/Release/FinalSciFiContent_KR.md)와 [W09 검증 기록](Docs/01_Work_List/W09_Boss_Encounter/W09_Encounter_Release_KR.md)의 맵과 수치는 당시 버전을 기준으로 합니다.
 
 <a id="실행-후-확인"></a>
 
@@ -308,7 +319,7 @@ git lfs pull
 | 프로젝트·모듈 빌드 실패 | UE 5.4와 C++ 도구 설치, Editor Target·Win64·Development 구성, 첫 컴파일 오류 확인 |
 | 시연과 다른 동작 | 사용한 코드·에셋 버전과 시연의 검증 조건을 먼저 대조 |
 
-새 환경 전체 실행은 이번 문서 정리에서 재검증하지 않았습니다. 결과를 먼저 확인하려면 웹·PDF·영상 자료를 사용하고, 로컬 실행은 코드·도구를 더 깊이 살펴보는 경로로 제공합니다.
+로컬 번들을 준비하기 어려운 경우 웹·PDF·영상 자료에서 전투 장면과 검증 결과를 확인할 수 있습니다.
 
 <a id="repository"></a>
 
