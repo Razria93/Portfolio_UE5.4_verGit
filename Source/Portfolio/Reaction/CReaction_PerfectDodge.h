@@ -22,19 +22,16 @@ public:
 	// Decision
 	FExecutionDecisionResult ResolveExecutionDecision(const FExecutionDecisionQuery& InQuery) const override;
 
-	// Intervention
-	bool WantIntervention(const FExecutionInterventionQuery& InQuery) const override;
-	bool AllowIntervention(const FExecutionInterventionQuery& InQuery) const override;
-
-
 public:
 	// Lifecycle
 	bool Start(const FReactionData& InData) override;
-	bool Interrupt(const FExecutionInterventionDirective& InDirective) override;
 
 protected:
 	void CommitStarted(uint64 InGeneration) override;
 	void StopMontage(float InBlendOutTime) override;
+
+public:
+	bool Interrupt(const FExecutionInterventionDirective& InDirective) override;
 
 public:
 	// Notify
@@ -44,6 +41,12 @@ public:
 	void ApplyBodyGlowNotify(bool bInStart, int32 InMontageInstanceId, float InPeakWeight, float InFadeIn, float InFadeOut, float InSafetyTimeout);
 	void ApplyWeaponGlowNotify(bool bInStart, int32 InMontageInstanceId, float InPeakWeight, float InFadeIn, float InFadeOut, float InSafetyTimeout);
 
+public:
+	// Intervention
+	bool WantIntervention(const FExecutionInterventionQuery& InQuery) const override;
+	bool AllowIntervention(const FExecutionInterventionQuery& InQuery) const override;
+
 private:
+	// Notify Ownership
 	bool OwnsNotifyInstance(int32 InMontageInstanceId) const;
 };

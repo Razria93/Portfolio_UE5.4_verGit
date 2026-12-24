@@ -12,6 +12,8 @@
 
 DEFINE_LOG_CATEGORY_STATIC(LogParryReplayDiagnostic, Log, All);
 
+// Editor-only listener. No writes to action, defense, weapon or HUD state.
+
 bool UCParryReplayObserver::Bind(ACharacter* Attacker, ACharacter* Defender)
 {
     Unbind();
@@ -36,15 +38,6 @@ void UCParryReplayObserver::Unbind()
     }
     if (Signal.IsValid()) Signal->OnCombatSignalTargetAccepted.Remove(AcceptedHandle);
     Weapon.Reset(); Signal.Reset(); Source.Reset(); Target.Reset();
-}
-
-double UCParryReplayObserver::Now() const { return Source.IsValid() ? Source->GetWorld()->GetTimeSeconds() : -1; }
-
-bool UCParryReplayObserver::IsFirstAttack() const
-{
-    const auto* Action = Source.IsValid() ? Source->FindComponentByClass<UCActionComponent>() : nullptr;
-    return Action && Action->IsActiveActionType(EActionType::ComboAttack)
-        && Diagnostic.Matches(Action->GetActiveActionGeneration(), Action->GetActiveActionIndex());
 }
 
 void UCParryReplayObserver::Sample()
@@ -78,6 +71,29 @@ void UCParryReplayObserver::Sample()
 
 void UCParryReplayObserver::RecordInput(double Time, float Delay) { InputAt = Time; GuardDelay = Delay; }
 
+FString UCParryReplayObserver::Describe() const
+{
+    return FString::Printf(TEXT("Classification=%s Generation=%llu Index=%d Window=%d ContactWindow=%d Contact=%d Accepted=%d ParryOpenAtContact=%d InputAt=%.6f GuardDelay=%.6f ContactAt=%.6f WindowOpenedAt=%.6f WindowClosedAt=%.6f"),
+        bBindingIncomplete ? TEXT("IncompleteObservation") : Diagnostic.Classify(), Diagnostic.Generation, Diagnostic.Index,
+        WindowId, Diagnostic.ContactWindowId, Diagnostic.bContact, Diagnostic.bAccepted, Diagnostic.bParryOpenAtContact,
+        InputAt, GuardDelay, ContactAt, OpenAt, CloseAt);
+}
+
+bool UCParryReplayObserver::CanComplete() const
+{
+    return Diagnostic.CanComplete(!bBindingIncomplete && Source.IsValid() && Target.IsValid()
+        && Weapon.IsValid() && Signal.IsValid() && AcceptedHandle.IsValid());
+}
+
+bool UCParryReplayObserver::IsFirstAttack() const
+{
+    const auto* Action = Source.IsValid() ? Source->FindComponentByClass<UCActionComponent>() : nullptr;
+    return Action && Action->IsActiveActionType(EActionType::ComboAttack)
+        && Diagnostic.Matches(Action->GetActiveActionGeneration(), Action->GetActiveActionIndex());
+}
+
+double UCParryReplayObserver::Now() const { return Source.IsValid() ? Source->GetWorld()->GetTimeSeconds() : -1; }
+
 void UCParryReplayObserver::OnWindowOpened()
 {
     Sample();
@@ -85,6 +101,7 @@ void UCParryReplayObserver::OnWindowOpened()
     Diagnostic.bWindowOpened = true; WindowId = Weapon->GetCurrentHitWindowId(); OpenAt = Now();
     UE_LOG(LogParryReplayDiagnostic, Display, TEXT("[ParryDiagnostic] WindowOpen World=%.6f Generation=%llu Window=%d"), OpenAt, Diagnostic.Generation, WindowId);
 }
+
 void UCParryReplayObserver::OnWindowClosed()
 {
     // Parry can end the source action before CollisionDisabled broadcasts.
@@ -126,18 +143,4 @@ void UCParryReplayObserver::OnAccepted(const FCombatSignalTargetPacket& Packet)
         Packet.Result.DefenseOutcome == EDamageDefenseOutcome::Parry)) return;
     UE_LOG(LogParryReplayDiagnostic, Display, TEXT("[ParryDiagnostic] Accepted World=%.6f Serial=%llu Defense=%s Classification=%s"),
         Now(), Packet.ResultSerial, *UEnum::GetValueAsString(Packet.Result.DefenseOutcome), Diagnostic.Classify());
-}
-
-bool UCParryReplayObserver::CanComplete() const
-{
-    return Diagnostic.CanComplete(!bBindingIncomplete && Source.IsValid() && Target.IsValid()
-        && Weapon.IsValid() && Signal.IsValid() && AcceptedHandle.IsValid());
-}
-
-FString UCParryReplayObserver::Describe() const
-{
-    return FString::Printf(TEXT("Classification=%s Generation=%llu Index=%d Window=%d ContactWindow=%d Contact=%d Accepted=%d ParryOpenAtContact=%d InputAt=%.6f GuardDelay=%.6f ContactAt=%.6f WindowOpenedAt=%.6f WindowClosedAt=%.6f"),
-        bBindingIncomplete ? TEXT("IncompleteObservation") : Diagnostic.Classify(), Diagnostic.Generation, Diagnostic.Index,
-        WindowId, Diagnostic.ContactWindowId, Diagnostic.bContact, Diagnostic.bAccepted, Diagnostic.bParryOpenAtContact,
-        InputAt, GuardDelay, ContactAt, OpenAt, CloseAt);
 }

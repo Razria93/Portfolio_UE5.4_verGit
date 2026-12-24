@@ -65,6 +65,75 @@ namespace
 	}
 }
 
+bool ACAIController::TryGetCurrentSightSample(const AActor* InTarget, FVector& OutLocation) const
+{
+	if (!IsValid(InTarget) || !IsValid(AIPerceptionComp)) return false;
+	const FActorPerceptionInfo* info = AIPerceptionComp->GetActorInfo(*InTarget);
+	const FAISenseID sightID = UAISense::GetSenseID<UAISense_Sight>();
+	if (!info || !info->LastSensedStimuli.IsValidIndex(sightID)) return false;
+	const FAIStimulus& sample = info->LastSensedStimuli[sightID];
+	if (!sample.WasSuccessfullySensed() || !FAISystem::IsValidLocation(sample.StimulusLocation)) return false;
+	// Read the stored observation, never a live transform between sight updates.
+	OutLocation = sample.StimulusLocation;
+	return true;
+}
+
+void ACAIController::HandleTargetSightLost(AActor* InTarget)
+{
+	UBlackboardComponent* blackboard = GetBlackboardComponent();
+	if (blackboard && blackboard->GetValueAsObject(CAIKey::CombatTarget::Actor.KeyName) == InTarget)
+	{
+		FVector lastSeenLocation;
+		if (TryGetChaseLastSeenLocation(InTarget, lastSeenLocation))
+		{
+			StopMovement();
+			blackboard->PauseObserverNotifications();
+			CAIBlackboardValueHelper::SetVectorIfChanged(blackboard, CAIKey::Chase::ChaseLastSeenLocation.KeyName, lastSeenLocation);
+			CAIBlackboardValueHelper::SetBoolIfChanged(blackboard, CAIKey::Chase::bHasCombatTargetSight.KeyName, false);
+			CAIBlackboardValueHelper::SetBoolIfChanged(blackboard, CAIKey::Alert::bInAlertRange.KeyName, false);
+			blackboard->ResumeObserverNotifications(true);
+		}
+		else
+		{
+			blackboard->ClearValue(CAIKey::CombatTarget::Actor.KeyName);
+			StopMovement();
+			RefreshCombatTargetObservation(InTarget);
+		}
+	}
+	ACEnemy* enemy = Cast<ACEnemy>(GetPawn());
+	if (IsValid(enemy) && IsValid(enemy->GetEnemyCombatTargetFacingComp()))
+	{
+		enemy->GetEnemyCombatTargetFacingComp()->SetAIController(this);
+	}
+}
+
+void ACAIController::BeginInvestigateFromObservation(AActor* InTarget, const FCombatParticipationLastKnownTargetContext& InObservation)
+{
+	if (!IsValid(InTarget) || !InObservation.bHasObservation) return;
+	// Expiry of the same memory must not restart a completed or active search.
+	if (InvestigatedObservationTarget == InTarget
+		&& InObservation.LastObservedTimeSeconds <= InvestigatedObservationTime
+		&& InObservation.LastKnownLocation.Equals(InvestigatedObservationLocation)) return;
+
+	UBlackboardComponent* blackboardComp = GetBlackboardComponent();
+	UWorld* world = GetWorld();
+	if (!IsValid(blackboardComp) || !IsValid(world)) return;
+	if (!blackboardComp->GetValueAsBool(CAIKey::Investigate::bUseInvestigate.KeyName)) return;
+	if (blackboardComp->GetValueAsBool(CAIKey::Navigation::bReturnHome.KeyName)) return;
+	const FVector investigateLocation = InObservation.LastObservedSource == ECombatParticipationSource::HitReactive
+		? ResolveHitReactiveInvestigateLocation(world, InObservation)
+		: InObservation.LastKnownLocation;
+	InvestigatedObservationTarget = InTarget;
+	InvestigatedObservationTime = InObservation.LastObservedTimeSeconds;
+	InvestigatedObservationLocation = InObservation.LastKnownLocation;
+
+	CAIBlackboardValueHelper::SetVectorIfChanged(blackboardComp, CAIKey::Perception::LastKnownLocation.KeyName, investigateLocation);
+	CAIBlackboardValueHelper::SetFloatIfChanged(blackboardComp, CAIKey::Perception::LastSeenTime.KeyName, world->GetTimeSeconds());
+	CAIBlackboardValueHelper::SetBoolIfChanged(blackboardComp, CAIKey::Investigate::bIsInvestigating.KeyName, false);
+	CAIBlackboardValueHelper::SetBoolIfChanged(blackboardComp, CAIKey::Investigate::bShouldEndInvestigate.KeyName, false);
+	CAIBlackboardValueHelper::SetBoolIfChanged(blackboardComp, CAIKey::Investigate::bShouldInvestigate.KeyName, true);
+}
+
 ACAIController::ACAIController()
 {
 	CurrentRuntimeLODTier = EAIRuntimeLODTier::Background;
@@ -118,6 +187,8 @@ void ACAIController::OnMoveCompleted(FAIRequestID RequestID, const FPathFollowin
 	Super::OnMoveCompleted(RequestID, Result);
 }
 
+// Lifecycle
+
 void ACAIController::BeginPlay()
 {
 	Super::BeginPlay();
@@ -150,6 +221,8 @@ void ACAIController::EndPlay(const EEndPlayReason::Type EndPlayReason)
 	Super::EndPlay(EndPlayReason);
 }
 
+// Team
+
 ETeamAttitude::Type ACAIController::GetTeamAttitudeTowards(const AActor& Other) const
 {
 	if (Other.IsA<ACPlayer>())
@@ -164,6 +237,8 @@ ETeamAttitude::Type ACAIController::GetTeamAttitudeTowards(const AActor& Other) 
 
 	return ETeamAttitude::Neutral;
 }
+
+// Config Setup
 
 bool ACAIController::InitializeSightConfig()
 {
@@ -526,17 +601,23 @@ void ACAIController::HandleCombatParticipationEvidenceExhausted(const FCombatPar
 	BeginInvestigateFromObservation(InEvent.TargetActor, InEvent.LastKnownTargetContext);
 }
 
-bool ACAIController::TryGetCurrentSightSample(const AActor* InTarget, FVector& OutLocation) const
+void ACAIController::CancelInvestigateForNewCombatEvidence()
 {
-	if (!IsValid(InTarget) || !IsValid(AIPerceptionComp)) return false;
-	const FActorPerceptionInfo* info = AIPerceptionComp->GetActorInfo(*InTarget);
-	const FAISenseID sightID = UAISense::GetSenseID<UAISense_Sight>();
-	if (!info || !info->LastSensedStimuli.IsValidIndex(sightID)) return false;
-	const FAIStimulus& sample = info->LastSensedStimuli[sightID];
-	if (!sample.WasSuccessfullySensed() || !FAISystem::IsValidLocation(sample.StimulusLocation)) return false;
-	// Read the stored observation, never a live transform between sight updates.
-	OutLocation = sample.StimulusLocation;
-	return true;
+	UBlackboardComponent* blackboardComp = GetBlackboardComponent();
+	if (!IsValid(blackboardComp)) return;
+
+	const bool bHasInvestigateContext = blackboardComp->GetValueAsBool(CAIKey::Investigate::bShouldInvestigate.KeyName)
+		|| blackboardComp->GetValueAsBool(CAIKey::Investigate::bIsInvestigating.KeyName)
+		|| blackboardComp->GetValueAsBool(CAIKey::Investigate::bShouldEndInvestigate.KeyName);
+	if (!bHasInvestigateContext) return;
+
+	CAIBlackboardValueHelper::SetBoolIfChanged(blackboardComp, CAIKey::Investigate::bShouldInvestigate.KeyName, false);
+	CAIBlackboardValueHelper::SetBoolIfChanged(blackboardComp, CAIKey::Investigate::bIsInvestigating.KeyName, false);
+	CAIBlackboardValueHelper::SetBoolIfChanged(blackboardComp, CAIKey::Investigate::bShouldEndInvestigate.KeyName, false);
+	blackboardComp->ClearValue(CAIKey::Investigate::InvestigateLocation.KeyName);
+	CAIBlackboardValueHelper::SetIntIfChanged(blackboardComp, CAIKey::Investigate::InvestigateIndex.KeyName, INDEX_NONE);
+	blackboardComp->ClearValue(CAIKey::Perception::LastSeenTime.KeyName);
+	blackboardComp->ClearValue(CAIKey::Perception::LastKnownLocation.KeyName);
 }
 
 bool ACAIController::HasCurrentSightOf(const AActor* InTarget) const
@@ -546,35 +627,6 @@ bool ACAIController::HasCurrentSightOf(const AActor* InTarget) const
 	FVector observedLocation;
 	return context && context->HasTarget() && context->bHasLOS
 		&& TryGetCurrentSightSample(InTarget, observedLocation);
-}
-
-void ACAIController::HandleTargetSightLost(AActor* InTarget)
-{
-	UBlackboardComponent* blackboard = GetBlackboardComponent();
-	if (blackboard && blackboard->GetValueAsObject(CAIKey::CombatTarget::Actor.KeyName) == InTarget)
-	{
-		FVector lastSeenLocation;
-		if (TryGetChaseLastSeenLocation(InTarget, lastSeenLocation))
-		{
-			StopMovement();
-			blackboard->PauseObserverNotifications();
-			CAIBlackboardValueHelper::SetVectorIfChanged(blackboard, CAIKey::Chase::ChaseLastSeenLocation.KeyName, lastSeenLocation);
-			CAIBlackboardValueHelper::SetBoolIfChanged(blackboard, CAIKey::Chase::bHasCombatTargetSight.KeyName, false);
-			CAIBlackboardValueHelper::SetBoolIfChanged(blackboard, CAIKey::Alert::bInAlertRange.KeyName, false);
-			blackboard->ResumeObserverNotifications(true);
-		}
-		else
-		{
-			blackboard->ClearValue(CAIKey::CombatTarget::Actor.KeyName);
-			StopMovement();
-			RefreshCombatTargetObservation(InTarget);
-		}
-	}
-	ACEnemy* enemy = Cast<ACEnemy>(GetPawn());
-	if (IsValid(enemy) && IsValid(enemy->GetEnemyCombatTargetFacingComp()))
-	{
-		enemy->GetEnemyCombatTargetFacingComp()->SetAIController(this);
-	}
 }
 
 bool ACAIController::TryGetTargetObservationLocation(const AActor* InTarget, FVector& OutLocation) const
@@ -607,6 +659,8 @@ bool ACAIController::TryGetChaseLastSeenLocation(const AActor* InTarget, FVector
 	return true;
 }
 
+// Remembering identity does not authorize actor-based movement or combat.
+
 bool ACAIController::RefreshCombatTargetObservation(AActor* InTarget)
 {
 	if (!IsValid(InTarget)) return false;
@@ -624,50 +678,76 @@ bool ACAIController::RefreshCombatTargetObservation(AActor* InTarget)
 	return false;
 }
 
-void ACAIController::BeginInvestigateFromObservation(AActor* InTarget, const FCombatParticipationLastKnownTargetContext& InObservation)
+// Runtime LOD Snapshot
+
+EAIRuntimeLODTier ACAIController::GetCurrentRuntimeLODTier() const
 {
-	if (!IsValid(InTarget) || !InObservation.bHasObservation) return;
-	// Expiry of the same memory must not restart a completed or active search.
-	if (InvestigatedObservationTarget == InTarget
-		&& InObservation.LastObservedTimeSeconds <= InvestigatedObservationTime
-		&& InObservation.LastKnownLocation.Equals(InvestigatedObservationLocation)) return;
-
-	UBlackboardComponent* blackboardComp = GetBlackboardComponent();
-	UWorld* world = GetWorld();
-	if (!IsValid(blackboardComp) || !IsValid(world)) return;
-	if (!blackboardComp->GetValueAsBool(CAIKey::Investigate::bUseInvestigate.KeyName)) return;
-	if (blackboardComp->GetValueAsBool(CAIKey::Navigation::bReturnHome.KeyName)) return;
-	const FVector investigateLocation = InObservation.LastObservedSource == ECombatParticipationSource::HitReactive
-		? ResolveHitReactiveInvestigateLocation(world, InObservation)
-		: InObservation.LastKnownLocation;
-	InvestigatedObservationTarget = InTarget;
-	InvestigatedObservationTime = InObservation.LastObservedTimeSeconds;
-	InvestigatedObservationLocation = InObservation.LastKnownLocation;
-
-	CAIBlackboardValueHelper::SetVectorIfChanged(blackboardComp, CAIKey::Perception::LastKnownLocation.KeyName, investigateLocation);
-	CAIBlackboardValueHelper::SetFloatIfChanged(blackboardComp, CAIKey::Perception::LastSeenTime.KeyName, world->GetTimeSeconds());
-	CAIBlackboardValueHelper::SetBoolIfChanged(blackboardComp, CAIKey::Investigate::bIsInvestigating.KeyName, false);
-	CAIBlackboardValueHelper::SetBoolIfChanged(blackboardComp, CAIKey::Investigate::bShouldEndInvestigate.KeyName, false);
-	CAIBlackboardValueHelper::SetBoolIfChanged(blackboardComp, CAIKey::Investigate::bShouldInvestigate.KeyName, true);
+	return CurrentRuntimeLODTier;
 }
 
-void ACAIController::CancelInvestigateForNewCombatEvidence()
+bool ACAIController::RefreshRuntimeLODTierFromBlackboard()
 {
-	UBlackboardComponent* blackboardComp = GetBlackboardComponent();
-	if (!IsValid(blackboardComp)) return;
+	const UBlackboardComponent* blackboardComp = GetBlackboardComponent();
+	if (!IsValid(blackboardComp))
+	{
+		SetCurrentRuntimeLODTier(EAIRuntimeLODTier::Background);
+		return false;
+	}
 
-	const bool bHasInvestigateContext = blackboardComp->GetValueAsBool(CAIKey::Investigate::bShouldInvestigate.KeyName)
-		|| blackboardComp->GetValueAsBool(CAIKey::Investigate::bIsInvestigating.KeyName)
-		|| blackboardComp->GetValueAsBool(CAIKey::Investigate::bShouldEndInvestigate.KeyName);
-	if (!bHasInvestigateContext) return;
+	SetCurrentRuntimeLODTier(FAIRuntimeLODTierResolver::ResolveTier(*blackboardComp));
+	return true;
+}
 
-	CAIBlackboardValueHelper::SetBoolIfChanged(blackboardComp, CAIKey::Investigate::bShouldInvestigate.KeyName, false);
-	CAIBlackboardValueHelper::SetBoolIfChanged(blackboardComp, CAIKey::Investigate::bIsInvestigating.KeyName, false);
-	CAIBlackboardValueHelper::SetBoolIfChanged(blackboardComp, CAIKey::Investigate::bShouldEndInvestigate.KeyName, false);
-	blackboardComp->ClearValue(CAIKey::Investigate::InvestigateLocation.KeyName);
-	CAIBlackboardValueHelper::SetIntIfChanged(blackboardComp, CAIKey::Investigate::InvestigateIndex.KeyName, INDEX_NONE);
-	blackboardComp->ClearValue(CAIKey::Perception::LastSeenTime.KeyName);
-	blackboardComp->ClearValue(CAIKey::Perception::LastKnownLocation.KeyName);
+// Perception Audit Event Sink
+
+// Blackboard / Engage Latency Audit Record
+
+void ACAIController::RecordPerceptionContextBuiltForAudit(AActor* InTargetActor)
+{
+	if (!BlackboardEngageLatencyAuditState.bEnabled) return;
+	if (!IsValid(InTargetActor)) return;
+	if (BlackboardEngageLatencyAuditState.FirstPerceptionContextTime >= 0.f) return;
+
+	UWorld* world = GetWorld();
+	BlackboardEngageLatencyAuditState.FirstPerceptionContextTime = IsValid(world) ? world->GetTimeSeconds() : 0.f;
+	BlackboardEngageLatencyAuditState.FirstPerceptionContextFrame = GFrameCounter;
+	BlackboardEngageLatencyAuditState.FirstPerceptionTargetActor = InTargetActor;
+}
+
+void ACAIController::RecordBlackboardTargetSetForAudit(AActor* InTargetActor)
+{
+	if (!BlackboardEngageLatencyAuditState.bEnabled) return;
+	if (!IsValid(InTargetActor)) return;
+	if (BlackboardEngageLatencyAuditState.FirstBlackboardTargetTime >= 0.f) return;
+
+	UWorld* world = GetWorld();
+	BlackboardEngageLatencyAuditState.FirstBlackboardTargetTime = IsValid(world) ? world->GetTimeSeconds() : 0.f;
+	BlackboardEngageLatencyAuditState.FirstBlackboardTargetFrame = GFrameCounter;
+	BlackboardEngageLatencyAuditState.FirstBlackboardTargetActor = InTargetActor;
+}
+
+void ACAIController::RecordEngageRequestSubmittedForAudit(AActor* InTargetActor)
+{
+	if (!BlackboardEngageLatencyAuditState.bEnabled) return;
+	if (!IsValid(InTargetActor)) return;
+	if (BlackboardEngageLatencyAuditState.FirstEngageRequestTime >= 0.f) return;
+
+	UWorld* world = GetWorld();
+	BlackboardEngageLatencyAuditState.FirstEngageRequestTime = IsValid(world) ? world->GetTimeSeconds() : 0.f;
+	BlackboardEngageLatencyAuditState.FirstEngageRequestFrame = GFrameCounter;
+	BlackboardEngageLatencyAuditState.FirstEngageRequestTargetActor = InTargetActor;
+}
+
+void ACAIController::RecordEngageAssignmentResolvedForAudit(AActor* InTargetActor)
+{
+	if (!BlackboardEngageLatencyAuditState.bEnabled) return;
+	if (!IsValid(InTargetActor)) return;
+	if (BlackboardEngageLatencyAuditState.FirstEngageAssignmentTime >= 0.f) return;
+
+	UWorld* world = GetWorld();
+	BlackboardEngageLatencyAuditState.FirstEngageAssignmentTime = IsValid(world) ? world->GetTimeSeconds() : 0.f;
+	BlackboardEngageLatencyAuditState.FirstEngageAssignmentFrame = GFrameCounter;
+	BlackboardEngageLatencyAuditState.FirstEngageAssignmentTargetActor = InTargetActor;
 }
 
 // Target Data
@@ -801,24 +881,6 @@ EPerceptionBuildResult ACAIController::SelectTopPriority(FPerceptionTargetContex
 
 // Runtime LOD Snapshot
 
-EAIRuntimeLODTier ACAIController::GetCurrentRuntimeLODTier() const
-{
-	return CurrentRuntimeLODTier;
-}
-
-bool ACAIController::RefreshRuntimeLODTierFromBlackboard()
-{
-	const UBlackboardComponent* blackboardComp = GetBlackboardComponent();
-	if (!IsValid(blackboardComp))
-	{
-		SetCurrentRuntimeLODTier(EAIRuntimeLODTier::Background);
-		return false;
-	}
-
-	SetCurrentRuntimeLODTier(FAIRuntimeLODTierResolver::ResolveTier(*blackboardComp));
-	return true;
-}
-
 void ACAIController::InitializeRuntimeLODTierSnapshot()
 {
 	SetCurrentRuntimeLODTier(EAIRuntimeLODTier::Background);
@@ -871,6 +933,8 @@ void ACAIController::SetPerceptionSenseEnabledForProfiling(bool bEnabled)
 
 	AIPerceptionComp->SetSenseEnabled(SightConfig->GetSenseImplementation(), bEnabled);
 }
+
+// Perception Candidate Audit
 
 // Perception Candidate Audit Lifecycle
 
@@ -948,6 +1012,8 @@ void ACAIController::RecordPerceptionTargetContextMapSizeForAudit()
 		PerceptionTargetContextMap.Num());
 }
 
+// Blackboard / Engage Latency Audit
+
 // Blackboard / Engage Latency Audit Lifecycle
 
 void ACAIController::InitializeBlackboardEngageLatencyAudit()
@@ -974,54 +1040,4 @@ bool ACAIController::ShouldAuditBlackboardEngageLatency() const
 	if (!FAIPerceptionDebug::ShouldAuditBlackboardEngageLatency()) return false;
 
 	return IsValid(ControlledPawn_Cached) && ControlledPawn_Cached->IsA<ACEnemy>();
-}
-
-// Blackboard / Engage Latency Audit Record
-
-void ACAIController::RecordPerceptionContextBuiltForAudit(AActor* InTargetActor)
-{
-	if (!BlackboardEngageLatencyAuditState.bEnabled) return;
-	if (!IsValid(InTargetActor)) return;
-	if (BlackboardEngageLatencyAuditState.FirstPerceptionContextTime >= 0.f) return;
-
-	UWorld* world = GetWorld();
-	BlackboardEngageLatencyAuditState.FirstPerceptionContextTime = IsValid(world) ? world->GetTimeSeconds() : 0.f;
-	BlackboardEngageLatencyAuditState.FirstPerceptionContextFrame = GFrameCounter;
-	BlackboardEngageLatencyAuditState.FirstPerceptionTargetActor = InTargetActor;
-}
-
-void ACAIController::RecordBlackboardTargetSetForAudit(AActor* InTargetActor)
-{
-	if (!BlackboardEngageLatencyAuditState.bEnabled) return;
-	if (!IsValid(InTargetActor)) return;
-	if (BlackboardEngageLatencyAuditState.FirstBlackboardTargetTime >= 0.f) return;
-
-	UWorld* world = GetWorld();
-	BlackboardEngageLatencyAuditState.FirstBlackboardTargetTime = IsValid(world) ? world->GetTimeSeconds() : 0.f;
-	BlackboardEngageLatencyAuditState.FirstBlackboardTargetFrame = GFrameCounter;
-	BlackboardEngageLatencyAuditState.FirstBlackboardTargetActor = InTargetActor;
-}
-
-void ACAIController::RecordEngageRequestSubmittedForAudit(AActor* InTargetActor)
-{
-	if (!BlackboardEngageLatencyAuditState.bEnabled) return;
-	if (!IsValid(InTargetActor)) return;
-	if (BlackboardEngageLatencyAuditState.FirstEngageRequestTime >= 0.f) return;
-
-	UWorld* world = GetWorld();
-	BlackboardEngageLatencyAuditState.FirstEngageRequestTime = IsValid(world) ? world->GetTimeSeconds() : 0.f;
-	BlackboardEngageLatencyAuditState.FirstEngageRequestFrame = GFrameCounter;
-	BlackboardEngageLatencyAuditState.FirstEngageRequestTargetActor = InTargetActor;
-}
-
-void ACAIController::RecordEngageAssignmentResolvedForAudit(AActor* InTargetActor)
-{
-	if (!BlackboardEngageLatencyAuditState.bEnabled) return;
-	if (!IsValid(InTargetActor)) return;
-	if (BlackboardEngageLatencyAuditState.FirstEngageAssignmentTime >= 0.f) return;
-
-	UWorld* world = GetWorld();
-	BlackboardEngageLatencyAuditState.FirstEngageAssignmentTime = IsValid(world) ? world->GetTimeSeconds() : 0.f;
-	BlackboardEngageLatencyAuditState.FirstEngageAssignmentFrame = GFrameCounter;
-	BlackboardEngageLatencyAuditState.FirstEngageAssignmentTargetActor = InTargetActor;
 }

@@ -37,12 +37,7 @@ namespace
 }
 #endif
 
-void FInvestigateDebug::Clear(UWorld* World)
-{
-#if !UE_BUILD_SHIPPING
-	Records.Remove(World);
-#endif
-}
+// Read-only visualization of the existing Investigate blackboard and movement.
 
 void FInvestigateDebug::Draw(UWorld* World, const ACEnemy* Enemy)
 {
@@ -106,5 +101,12 @@ void FInvestigateDebug::Draw(UWorld* World, const ACEnemy* Enemy)
 			DrawDebugLine(World, R.Trail.Points[I-1].Location, R.Trail.Points[I].Location, SearchColor, false, 0, 0, 3);
 	DrawDebugString(World, Enemy->GetActorLocation()+FVector(0,0,HalfHeight+45),
 		FString::Printf(TEXT("Search: %s | %d observed search goals\nPurple: actual search trail"), Searching?TEXT("Active"):TEXT("Ended"), R.Goals.Num()), nullptr, SearchColor, 0, true, Scale);
+#endif
+}
+
+void FInvestigateDebug::Clear(UWorld* World)
+{
+#if !UE_BUILD_SHIPPING
+	Records.Remove(World);
 #endif
 }

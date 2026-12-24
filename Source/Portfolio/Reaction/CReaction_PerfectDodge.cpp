@@ -36,25 +36,6 @@ FExecutionDecisionResult UCReaction_PerfectDodge::ResolveExecutionDecision(const
 	return result;
 }
 
-// Intervention
-
-bool UCReaction_PerfectDodge::WantIntervention(const FExecutionInterventionQuery& InQuery) const
-{
-	return InQuery.IsValidMinimal() && IsIncomingReactionType(InQuery, EReactionType::PerfectDodge)
-		&& InQuery.ActivePart.IsActionParticipant()
-		&& InQuery.ActivePart.ActionContext.ActionDataKey.ActionType == EActionType::Dodge
-		&& IsValid(DefenseComp_Injected)
-		&& DefenseComp_Injected->CanStartRequestedPerfectDodge(InQuery.IncomingPart.ReactionContext.CombatSignalResultSerial);
-}
-
-bool UCReaction_PerfectDodge::AllowIntervention(const FExecutionInterventionQuery& InQuery) const
-{
-	if (InQuery.IsValidMinimal() && InQuery.IncomingPart.IsActionParticipant()
-		&& InQuery.IncomingPart.ActionContext.ActionDataKey.ActionType == EActionType::CounterRush)
-		return IsValid(DefenseComp_Injected) && DefenseComp_Injected->GetCounterRushTarget() != nullptr;
-	return Super::AllowIntervention(InQuery);
-}
-
 // Lifecycle
 
 bool UCReaction_PerfectDodge::Start(const FReactionData& InData)
@@ -64,29 +45,6 @@ bool UCReaction_PerfectDodge::Start(const FReactionData& InData)
 		|| !IsValid(DefenseComp_Injected)
 		|| !DefenseComp_Injected->CanCommitRequestedPerfectDodge(context.CombatSignalResultSerial)) return false;
 	return Super::Start(InData);
-}
-
-bool UCReaction_PerfectDodge::Interrupt(const FExecutionInterventionDirective& InDirective)
-{
-	const bool bCounterRush = InDirective.IncomingPart.IsActionParticipant()
-		&& InDirective.IncomingPart.GetActionContext().ActionDataKey.ActionType == EActionType::CounterRush;
-	if (!bCounterRush) return Super::Interrupt(InDirective);
-	if (!InDirective.IsValidRequest() || InDirective.StopReason != EExecutionStopReason::Interrupted
-		|| !InDirective.ActivePart.IsReactionParticipant() || InDirective.ActivePart.GetExecutor() != this
-		|| !IsValid(ReactionComp_Injected) || !IsValid(DefenseComp_Injected)) return false;
-
-	const uint64 generation = ReactionComp_Injected->GetActiveReactionGeneration();
-	FReactionExecutionContext context;
-	if (!ReactionComp_Injected->IsCurrentReactionExecution(this, generation)
-		|| !ReactionComp_Injected->GetActiveReactionContext(context)
-		|| context.CombatSignalResultSerial == 0
-		|| context.CombatSignalResultSerial != InDirective.ActivePart.GetReactionContext().CombatSignalResultSerial) return false;
-
-	const uint32 requestSerial = InDirective.IncomingPart.GetActionContext().ActionRequestSerial;
-	if (!DefenseComp_Injected->CaptureCounterRushTarget(requestSerial, generation, GetActiveMontageInstanceId())) return false;
-	if (IsValid(ReactionFeedbackComp_Injected))
-		ReactionFeedbackComp_Injected->BeginWeaponGlowTransfer(DefenseComp_Injected->GetCounterRushSerial(), requestSerial);
-	return Super::Interrupt(InDirective);
 }
 
 void UCReaction_PerfectDodge::CommitStarted(uint64 InGeneration)
@@ -146,6 +104,29 @@ void UCReaction_PerfectDodge::StopMontage(float InBlendOutTime)
 	}
 }
 
+bool UCReaction_PerfectDodge::Interrupt(const FExecutionInterventionDirective& InDirective)
+{
+	const bool bCounterRush = InDirective.IncomingPart.IsActionParticipant()
+		&& InDirective.IncomingPart.GetActionContext().ActionDataKey.ActionType == EActionType::CounterRush;
+	if (!bCounterRush) return Super::Interrupt(InDirective);
+	if (!InDirective.IsValidRequest() || InDirective.StopReason != EExecutionStopReason::Interrupted
+		|| !InDirective.ActivePart.IsReactionParticipant() || InDirective.ActivePart.GetExecutor() != this
+		|| !IsValid(ReactionComp_Injected) || !IsValid(DefenseComp_Injected)) return false;
+
+	const uint64 generation = ReactionComp_Injected->GetActiveReactionGeneration();
+	FReactionExecutionContext context;
+	if (!ReactionComp_Injected->IsCurrentReactionExecution(this, generation)
+		|| !ReactionComp_Injected->GetActiveReactionContext(context)
+		|| context.CombatSignalResultSerial == 0
+		|| context.CombatSignalResultSerial != InDirective.ActivePart.GetReactionContext().CombatSignalResultSerial) return false;
+
+	const uint32 requestSerial = InDirective.IncomingPart.GetActionContext().ActionRequestSerial;
+	if (!DefenseComp_Injected->CaptureCounterRushTarget(requestSerial, generation, GetActiveMontageInstanceId())) return false;
+	if (IsValid(ReactionFeedbackComp_Injected))
+		ReactionFeedbackComp_Injected->BeginWeaponGlowTransfer(DefenseComp_Injected->GetCounterRushSerial(), requestSerial);
+	return Super::Interrupt(InDirective);
+}
+
 // Notify
 
 void UCReaction_PerfectDodge::SetCounterOpportunityWindow(bool bInOpen, int32 InMontageInstanceId)
@@ -186,6 +167,27 @@ void UCReaction_PerfectDodge::ApplyWeaponGlowNotify(bool bInStart, int32 InMonta
 	if (bInStart) ReactionFeedbackComp_Injected->StartWeaponGlow(false, generation, InPeakWeight, InFadeIn, InFadeOut, InSafetyTimeout);
 	else ReactionFeedbackComp_Injected->EndWeaponGlow(false, generation, InFadeOut);
 }
+
+// Intervention
+
+bool UCReaction_PerfectDodge::WantIntervention(const FExecutionInterventionQuery& InQuery) const
+{
+	return InQuery.IsValidMinimal() && IsIncomingReactionType(InQuery, EReactionType::PerfectDodge)
+		&& InQuery.ActivePart.IsActionParticipant()
+		&& InQuery.ActivePart.ActionContext.ActionDataKey.ActionType == EActionType::Dodge
+		&& IsValid(DefenseComp_Injected)
+		&& DefenseComp_Injected->CanStartRequestedPerfectDodge(InQuery.IncomingPart.ReactionContext.CombatSignalResultSerial);
+}
+
+bool UCReaction_PerfectDodge::AllowIntervention(const FExecutionInterventionQuery& InQuery) const
+{
+	if (InQuery.IsValidMinimal() && InQuery.IncomingPart.IsActionParticipant()
+		&& InQuery.IncomingPart.ActionContext.ActionDataKey.ActionType == EActionType::CounterRush)
+		return IsValid(DefenseComp_Injected) && DefenseComp_Injected->GetCounterRushTarget() != nullptr;
+	return Super::AllowIntervention(InQuery);
+}
+
+// Notify Ownership
 
 bool UCReaction_PerfectDodge::OwnsNotifyInstance(int32 InMontageInstanceId) const
 {

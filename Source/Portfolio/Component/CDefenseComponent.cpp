@@ -331,6 +331,16 @@ EDamageDefenseOutcome UCDefenseComponent::ResolveDodgeContact() const
 	return bCanConsumePerfect ? EDamageDefenseOutcome::PerfectDodge : EDamageDefenseOutcome::Dodge;
 }
 
+bool UCDefenseComponent::HasConsumedPerfectDodgeContact() const
+{
+	return bPerfectConsumed;
+}
+
+bool UCDefenseComponent::CanConsumePerfectDodgeContact() const
+{
+	return ResolveDodgeContact() == EDamageDefenseOutcome::PerfectDodge;
+}
+
 void UCDefenseComponent::ConsumePerfectDodgeContact()
 {
 	if (ResolveDodgeContact() != EDamageDefenseOutcome::PerfectDodge) return;
@@ -408,6 +418,16 @@ bool UCDefenseComponent::IsPerfectDodgeExecutionActive() const
 	return instance && instance->IsPlaying();
 }
 
+bool UCDefenseComponent::TryGetPerfectDodgeAttacker(uint64 InGeneration, int32 InMontageInstanceId, AActor*& OutAttacker) const
+{
+	OutAttacker = nullptr;
+	if (InGeneration == 0 || InGeneration != PerfectGeneration
+		|| InMontageInstanceId == INDEX_NONE || InMontageInstanceId != PerfectMontageInstanceId
+		|| !IsPerfectDodgeExecutionActive() || !PerfectAttacker.IsValid()) return false;
+	OutAttacker = PerfectAttacker.Get();
+	return true;
+}
+
 void UCDefenseComponent::BeginPerfectDodgeExecution(uint64 InGeneration, UAnimMontage* InMontage, int32 InMontageInstanceId, uint64 InResultSerial)
 {
 	if (InGeneration == 0 || !CanCommitRequestedPerfectDodge(InResultSerial)
@@ -455,7 +475,7 @@ void UCDefenseComponent::EndPerfectDodgeExecution(uint64 InGeneration, bool bCom
 	PerfectAttacker.Reset();
 }
 
-// Counter Opportunity
+// Point markers may only mutate the current PerfectDodge montage instance.
 
 bool UCDefenseComponent::SetCounterOpportunityWindow(bool bOpen, uint64 InGeneration, int32 InMontageInstanceId)
 {
@@ -503,6 +523,8 @@ uint64 UCDefenseComponent::GetCounterRushSerial() const
 {
 	return GetCounterRushTarget() ? CounterSerial : 0;
 }
+
+// Presentation lifetime, not input eligibility: includes the pre-connect preparation phase.
 
 bool UCDefenseComponent::IsCounterRushPresentationPending(uint64 InSerial) const
 {
@@ -712,24 +734,4 @@ UAnimInstance* UCDefenseComponent::GetOwnerMeshAnimInstance() const
 	if (!IsValid(OwnerCharacter_Injected)) return nullptr;
 	const USkeletalMeshComponent* mesh = OwnerCharacter_Injected->GetMesh();
 	return IsValid(mesh) ? mesh->GetAnimInstance() : nullptr;
-}
-
-bool UCDefenseComponent::HasConsumedPerfectDodgeContact() const
-{
-	return bPerfectConsumed;
-}
-
-bool UCDefenseComponent::CanConsumePerfectDodgeContact() const
-{
-	return ResolveDodgeContact() == EDamageDefenseOutcome::PerfectDodge;
-}
-
-bool UCDefenseComponent::TryGetPerfectDodgeAttacker(uint64 InGeneration, int32 InMontageInstanceId, AActor*& OutAttacker) const
-{
-	OutAttacker = nullptr;
-	if (InGeneration == 0 || InGeneration != PerfectGeneration
-		|| InMontageInstanceId == INDEX_NONE || InMontageInstanceId != PerfectMontageInstanceId
-		|| !IsPerfectDodgeExecutionActive() || !PerfectAttacker.IsValid()) return false;
-	OutAttacker = PerfectAttacker.Get();
-	return true;
 }

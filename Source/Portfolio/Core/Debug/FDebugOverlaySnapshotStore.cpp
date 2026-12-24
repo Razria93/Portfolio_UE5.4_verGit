@@ -376,6 +376,51 @@ TArray<FDebugOverlayEventEntry> FDebugOverlaySnapshotStore::GetRecentEventsCopy(
 #endif
 }
 
+TArray<FDebugOverlayEventEntry> FDebugOverlaySnapshotStore::GetRecentEventsForActorCopy(const UObject* InWorldContextObject, int32 InMaxEvents, const FString& InFilter, const AActor* InActor)
+{
+#if !UE_BUILD_SHIPPING
+	const DebugOverlaySnapshotStoreInternals::FDebugOverlayWorldStore* store = StoreLifecycle::FindStore(InWorldContextObject);
+	if (!store) return TArray<FDebugOverlayEventEntry>();
+
+	return EventRingAccess::GetRecentEventsForActorCopyFromStore(*store, InMaxEvents, DebugOverlaySnapshotStoreInternals::EventStoreCapacity, InFilter, InActor, true);
+#else
+	return TArray<FDebugOverlayEventEntry>();
+#endif
+}
+
+// Clears both world and actor event histories; preserves settings and diagnostic snapshots.
+
+void FDebugOverlaySnapshotStore::ClearEventLog(const UObject* InWorldContextObject)
+{
+#if !UE_BUILD_SHIPPING
+	DebugOverlaySnapshotStoreInternals::FDebugOverlayWorldStore* store = StoreLifecycle::FindStore(InWorldContextObject);
+	if (!store) return;
+
+	store->EventRing.Reset();
+	store->EventHistoryByActor.Reset();
+	store->Snapshot.RecentEvents.Reset();
+	store->NextEventIndex = 0;
+	store->EventCount = 0;
+	store->EventWriteSerial = 0;
+#endif
+}
+
+void FDebugOverlaySnapshotStore::RemoveActorDebugData(const UObject* InWorldContextObject, const AActor* InActor)
+{
+#if !UE_BUILD_SHIPPING
+	DebugOverlaySnapshotStoreInternals::FDebugOverlayWorldStore* store = StoreLifecycle::FindStore(InWorldContextObject);
+	if (!store) return;
+
+	EventRingAccess::RemoveActorEventHistoryFromStore(*store, InActor);
+	store->KnockbackByActor.Remove(TWeakObjectPtr<AActor>(const_cast<AActor*>(InActor)));
+	store->AttackFacingByActor.Remove(TWeakObjectPtr<AActor>(const_cast<AActor*>(InActor)));
+	if (const APawn* pawn = Cast<APawn>(InActor))
+	{
+		store->LastAIByPawn.Remove(TWeakObjectPtr<APawn>(const_cast<APawn*>(pawn)));
+	}
+#endif
+}
+
 // ===== Snapshot Query API =====
 
 bool FDebugOverlaySnapshotStore::TryGetSnapshotCopy(const UObject* InWorldContextObject, FDebugOverlaySnapshot& OutSnapshot)
@@ -431,49 +476,6 @@ bool FDebugOverlaySnapshotStore::TryGetRecentAIForActor(const UObject* InWorldCo
 	return true;
 #else
 	return false;
-#endif
-}
-
-void FDebugOverlaySnapshotStore::RemoveActorDebugData(const UObject* InWorldContextObject, const AActor* InActor)
-{
-#if !UE_BUILD_SHIPPING
-	DebugOverlaySnapshotStoreInternals::FDebugOverlayWorldStore* store = StoreLifecycle::FindStore(InWorldContextObject);
-	if (!store) return;
-
-	EventRingAccess::RemoveActorEventHistoryFromStore(*store, InActor);
-	store->KnockbackByActor.Remove(TWeakObjectPtr<AActor>(const_cast<AActor*>(InActor)));
-	store->AttackFacingByActor.Remove(TWeakObjectPtr<AActor>(const_cast<AActor*>(InActor)));
-	if (const APawn* pawn = Cast<APawn>(InActor))
-	{
-		store->LastAIByPawn.Remove(TWeakObjectPtr<APawn>(const_cast<APawn*>(pawn)));
-	}
-#endif
-}
-
-TArray<FDebugOverlayEventEntry> FDebugOverlaySnapshotStore::GetRecentEventsForActorCopy(const UObject* InWorldContextObject, int32 InMaxEvents, const FString& InFilter, const AActor* InActor)
-{
-#if !UE_BUILD_SHIPPING
-	const DebugOverlaySnapshotStoreInternals::FDebugOverlayWorldStore* store = StoreLifecycle::FindStore(InWorldContextObject);
-	if (!store) return TArray<FDebugOverlayEventEntry>();
-
-	return EventRingAccess::GetRecentEventsForActorCopyFromStore(*store, InMaxEvents, DebugOverlaySnapshotStoreInternals::EventStoreCapacity, InFilter, InActor, true);
-#else
-	return TArray<FDebugOverlayEventEntry>();
-#endif
-}
-
-void FDebugOverlaySnapshotStore::ClearEventLog(const UObject* InWorldContextObject)
-{
-#if !UE_BUILD_SHIPPING
-	DebugOverlaySnapshotStoreInternals::FDebugOverlayWorldStore* store = StoreLifecycle::FindStore(InWorldContextObject);
-	if (!store) return;
-
-	store->EventRing.Reset();
-	store->EventHistoryByActor.Reset();
-	store->Snapshot.RecentEvents.Reset();
-	store->NextEventIndex = 0;
-	store->EventCount = 0;
-	store->EventWriteSerial = 0;
 #endif
 }
 
