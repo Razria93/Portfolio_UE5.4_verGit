@@ -30,6 +30,7 @@ enum class EExecutionLethalCondition : uint8
 {
 	Disabled = 0,
 	HealthRatio,
+	HealthRatioOrStandardDamage,
 
 	Max,
 };

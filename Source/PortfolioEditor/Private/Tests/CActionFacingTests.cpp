@@ -8,6 +8,7 @@
 #include "Tests/CActionFacingProbe.h"
 #include "Animation/AnimInstance.h"
 #include "Animation/AnimMontage.h"
+#include "Animation/ActiveMontageInstanceScope.h"
 #include "Character/Player/CPlayer.h"
 #include "Component/CActionComponent.h"
 #include "Component/CEnemyCombatTargetFacingComponent.h"
@@ -33,7 +34,9 @@
 #include "GameFramework/PlayerController.h"
 #include "TimerManager.h"
 #include "Weapon/CWeaponActor.h"
+#include "Notify/CAnimNotifyState_ActionFacingTracking.h"
 #include "Notify/CAnimNotifyState_Collision.h"
+#include "Notify/CAnimNotify_RefreshActionFacing.h"
 #include <limits>
 
 namespace ActionFacingTest
@@ -463,46 +466,6 @@ bool FPlayerRequestSerialTest::RunTest(const FString&)
 	return true;
 }
 
-
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAIComboOpeningRequestTest, "Portfolio.AI.BossPatterns.ExplicitComboOpening",
-	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
-bool FAIComboOpeningRequestTest::RunTest(const FString&)
-{
-	using namespace ActionFacingTest;
-	FFixture fixture;
-	UCActionOrchestratorComponent* orchestrator = fixture.References.ActionOrchestratorComponent;
-	orchestrator->InitializeReferences(fixture.References);
-	fixture.References.ObservableOverlayComponent->InitializeReferences(fixture.References);
-	Field<EWeaponType>(fixture.References.WeaponComponent, TEXT("CurrentWeaponType")) = EWeaponType::Sword;
-	for (const int32 index : { 0, 101, 103, 104 })
-	{
-		const FActionData data = fixture.Result(0, index).ResolvedContext.ActionData;
-		Field<TMap<FActionDataKey, FActionData>>(fixture.Action, TEXT("ActionDataMap")).Add(data.ActionDataKey, data);
-	}
-	Field<TMap<UClass*, UCAction*>>(fixture.Action, TEXT("ActionExecutorMap")).Add(fixture.Probe->GetClass(), fixture.Probe);
-
-	FCombatActionRequest request;
-	request.IntentSource = EActionIntentSource::PlayerInput;
-	request.IntentType = ECombatActionIntent::ComboAttack;
-	request.IntentEvent = EActionIntentEvent::Started;
-	request.AIComboOpeningIndex = 103;
-	TestFalse(TEXT("A player cannot request the AI opening"), orchestrator->RequestCombatAction(request).IsStartedResult());
-
-	request.IntentSource = EActionIntentSource::AI;
-	TestTrue(TEXT("AI starts the requested approach opening"), orchestrator->RequestCombatAction(request).IsStartedResult());
-	TestEqual(TEXT("Approach resolves to row 103"), fixture.Action->GetActiveActionIndex(), 103);
-	request.AIComboOpeningIndex = 104;
-	TestFalse(TEXT("Cannot replace the running combo with an explicit opening"), orchestrator->RequestCombatAction(request).IsStartedResult());
-	TestEqual(TEXT("Running combo is unchanged"), fixture.Action->GetActiveActionIndex(), 103);
-	fixture.Action->CancelActiveActionForSystem();
-
-	request.AIComboOpeningIndex = INDEX_NONE;
-	TestTrue(TEXT("Default openers still start the legacy first row"), orchestrator->RequestCombatAction(request).IsStartedResult());
-	TestEqual(TEXT("Legacy opening index"), fixture.Action->GetActiveActionIndex(), 0);
-	fixture.Action->CancelActiveActionForSystem();
-	return true;
-}
-
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FActionFacingPlayerInputTest, "Portfolio.Combat.ActionFacing.PlayerInputZeroSerial",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 bool FActionFacingPlayerInputTest::RunTest(const FString& Parameters)
@@ -579,6 +542,55 @@ bool FActionFacingPlayerInputTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAIComboOpeningTest, "Portfolio.Combat.Combo.AIComboOpening",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FAIComboOpeningTest::RunTest(const FString& Parameters)
+{
+	using namespace ActionFacingTest;
+	FFixture f;
+	UCActionOrchestratorComponent* orchestrator = f.References.ActionOrchestratorComponent;
+	orchestrator->InitializeReferences(f.References);
+	f.References.ObservableOverlayComponent->InitializeReferences(f.References);
+	Field<EWeaponType>(f.References.WeaponComponent, TEXT("CurrentWeaponType")) = EWeaponType::Sword;
+	constexpr int32 alternateIndex = 100;
+	for (int32 index : {0, 1, alternateIndex})
+	{
+		const FActionData data = f.Result(0, index).ResolvedContext.ActionData;
+		Field<TMap<FActionDataKey, FActionData>>(f.Action, TEXT("ActionDataMap")).Add(data.ActionDataKey, data);
+	}
+	Field<TMap<UClass*, UCAction*>>(f.Action, TEXT("ActionExecutorMap")).Add(f.Probe->GetClass(), f.Probe);
+
+	FCombatActionRequest request;
+	request.IntentSource = EActionIntentSource::PlayerInput;
+	request.IntentType = ECombatActionIntent::ComboAttack;
+	request.IntentEvent = EActionIntentEvent::Started;
+	request.AIComboOpeningIndex = alternateIndex;
+	TestEqual(TEXT("Player cannot use an AI opening"), orchestrator->RequestCombatAction(request).RejectReason, EActionRequestRejectReason::InvalidRequest);
+
+	request.IntentSource = EActionIntentSource::AI;
+	request.AIComboOpeningIndex = alternateIndex + 1;
+	TestEqual(TEXT("Unconfigured opening is rejected"), orchestrator->RequestCombatAction(request).RejectReason, EActionRequestRejectReason::ActionDataNotFound);
+	request.AIComboOpeningIndex = alternateIndex;
+	request.ActionRequestSerial = 10;
+	TestTrue(TEXT("AI opens with the configured independent attack"), orchestrator->RequestCombatAction(request).IsStartedResult());
+	TestEqual(TEXT("Selected opening becomes active"), f.Action->GetActiveActionIndex(), alternateIndex);
+	TestEqual(TEXT("Selected opening preserves the request serial"), f.Action->GetActiveActionRequestSerial(), uint32(10));
+	TestEqual(TEXT("An active combo cannot be replaced by an opening"), orchestrator->RequestCombatAction(request).RejectReason, EActionRequestRejectReason::InvalidRequest);
+	f.Probe->Complete();
+
+	request.AIComboOpeningIndex = INDEX_NONE;
+	request.ActionRequestSerial = 11;
+	TestTrue(TEXT("Default AI combo still starts"), orchestrator->RequestCombatAction(request).IsStartedResult());
+	TestEqual(TEXT("Default AI combo still opens at zero"), f.Action->GetActiveActionIndex(), 0);
+	f.Probe->OpenReserveChainWindow();
+	request.ActionRequestSerial = 12;
+	TestTrue(TEXT("Default combo still reserves the next step"), orchestrator->RequestCombatAction(request).IsReservedResult());
+	f.Probe->ConsumeChain();
+	TestEqual(TEXT("Reserved combo advances to index one"), f.Action->GetActiveActionIndex(), 1);
+	f.Probe->Complete();
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FActionFacingRootMotionTest, "Portfolio.Combat.ActionFacing.RootMotion",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 bool FActionFacingRootMotionTest::RunTest(const FString& Parameters)
@@ -634,6 +646,140 @@ bool FActionFacingRootMotionTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("Root motion does not return to camera yaw"), FMath::Abs(FMath::FindDeltaAngleDegrees(f.Player->GetActorRotation().Yaw, -30.0)) > 30.0);
 	TestTrue(TEXT("Camera yaw unchanged"), FMath::IsNearlyZero(FMath::FindDeltaAngleDegrees(f.Controller->GetControlRotation().Yaw, -30.0)));
 	AddInfo(FString::Printf(TEXT("Root motion displacement=%.2f, yaw=%.2f"), FVector::Dist2D(before, f.Player->GetActorLocation()), f.Player->GetActorRotation().Yaw));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FNotifyActionFacingTest, "Portfolio.Combat.ActionFacing.NotifyRefresh",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FNotifyActionFacingTest::RunTest(const FString&)
+{
+	using namespace ActionFacingTest;
+	FFixture f;
+	f.World->InitializeActorsForPlay(FURL());
+	UClass* stellarClass = LoadClass<ACPlayer>(nullptr, TEXT("/Game/01_Character/01_Player/Stellar/BP_Player_Stellar.BP_Player_Stellar_C"));
+	UAnimMontage* source = LoadObject<UAnimMontage>(nullptr, TEXT("/Game/04_Montage/Stellar/Attack/Combo01/AM_Stellar_Combo_01_01.AM_Stellar_Combo_01_01"));
+	if (!TestNotNull(TEXT("Stellar class"), stellarClass) || !TestNotNull(TEXT("Authored attack montage"), source)) return false;
+
+	USkeletalMeshComponent* mesh = f.Player->GetMesh();
+	mesh->SetSkeletalMesh(stellarClass->GetDefaultObject<ACPlayer>()->GetMesh()->GetSkeletalMeshAsset());
+	mesh->SetAnimInstanceClass(stellarClass->GetDefaultObject<ACPlayer>()->GetMesh()->GetAnimClass());
+	mesh->InitAnim(true);
+	UAnimInstance* anim = mesh->GetAnimInstance();
+	if (!TestNotNull(TEXT("Anim instance"), anim)) return false;
+
+	UAnimMontage* montage = DuplicateObject<UAnimMontage>(source, GetTransientPackage());
+	montage->Notifies.Reset();
+	montage->RefreshCacheData();
+
+	auto* notify = NewObject<UCAnimNotify_RefreshActionFacing>(montage);
+	Field<EActionType>(notify, TEXT("TriggerActionType")) = EActionType::ComboAttack;
+	Field<int32>(notify, TEXT("TriggerActionIndex")) = 100;
+	Field<float>(notify, TEXT("LatestFacingPosition")) = 0.55f;
+	FAnimNotifyEvent event;
+	event.Link(montage, 0.25f);
+
+	auto* executor = NewObject<UCAction_ComboAttack>(f.Action);
+	executor->InitializeReferences(f.References);
+	auto start = [&f, executor, montage](uint32 Serial)
+	{
+		auto result = f.Result(Serial, 100);
+		result.ResolvedContext.ActionExecutor = executor;
+		result.ResolvedContext.ActionData.ActionExecutorKey = executor->GetClass();
+		result.ResolvedContext.ActionData.Montage = montage;
+		result.ResolvedContext.ActionData.bFaceCombatTargetOnStart = false;
+		return f.Action->ApplyActionDecision(result);
+	};
+	auto fire = [mesh, montage, notify, &event](int32 InstanceId)
+	{
+		FAnimNotifyEventReference reference(&event, montage);
+		reference.AddContextData<UE::Anim::FAnimNotifyMontageInstanceContext>(InstanceId);
+		static_cast<UAnimNotify*>(notify)->Notify(mesh, montage, reference);
+	};
+
+	TestTrue(TEXT("Start with montage instance"), start(100));
+	const int32 firstInstance = executor->GetActiveMontageInstanceId();
+	anim->Montage_SetPosition(montage, 0.35f);
+	fire(firstInstance);
+	TestTrue(TEXT("Active mark applies facing"), FMath::IsNearlyEqual(f.Player->GetActorRotation().Yaw, 45.0));
+	f.Target->SetActorLocation(FVector(0.f, 200.f, 0.f));
+	fire(firstInstance);
+	TestTrue(TEXT("Duplicate does not turn again"), FMath::IsNearlyEqual(f.Player->GetActorRotation().Yaw, 45.0));
+	f.Action->CancelActiveActionForSystem();
+	f.Player->SetActorRotation(FRotator::ZeroRotator);
+	fire(firstInstance);
+	TestEqual(TEXT("Cancelled execution does not turn"), f.Player->GetActorRotation().Yaw, 0.0);
+
+	TestTrue(TEXT("Start replacement"), start(101));
+	const int32 replacement = executor->GetActiveMontageInstanceId();
+	TestNotEqual(TEXT("Replacement has a different source instance"), firstInstance, replacement);
+	anim->Montage_SetPosition(montage, 0.35f);
+	fire(firstInstance);
+	TestEqual(TEXT("Previous instance does not turn replacement"), f.Player->GetActorRotation().Yaw, 0.0);
+	anim->Montage_SetPosition(montage, 0.60f);
+	fire(replacement);
+	TestEqual(TEXT("Notify dispatched after the prepared interval does not turn"), f.Player->GetActorRotation().Yaw, 0.0);
+	f.Action->CancelActiveActionForSystem();
+
+	auto* tracking = NewObject<UCAnimNotifyState_ActionFacingTracking>(montage);
+	Field<EActionType>(tracking, TEXT("TriggerActionType")) = EActionType::ComboAttack;
+	Field<int32>(tracking, TEXT("TriggerActionIndex")) = 100;
+	FAnimNotifyEvent window;
+	window.NotifyStateClass = tracking;
+	window.Link(montage, 0.25f);
+	window.EndLink.Link(montage, 0.55f);
+	auto track = [mesh, montage, tracking, &window](int32 InstanceId)
+	{
+		FAnimNotifyEventReference reference(&window, montage);
+		reference.AddContextData<UE::Anim::FAnimNotifyMontageInstanceContext>(InstanceId);
+		tracking->NotifyTick(mesh, montage, 1.f / 60.f, reference);
+	};
+
+	f.Player->GetCharacterMovement()->RotationRate.Yaw = 180.f;
+	f.Target->SetActorLocation(FVector(200.f, 200.f, 0.f));
+	TestTrue(TEXT("Start facing window montage"), start(102));
+	const int32 trackingInstance = executor->GetActiveMontageInstanceId();
+	anim->Montage_SetPosition(montage, 0.24f);
+	track(trackingInstance);
+	TestEqual(TEXT("Tracking does not turn before the authored window"), f.Player->GetActorRotation().Yaw, 0.0);
+	anim->Montage_SetPosition(montage, 0.35f);
+	track(trackingInstance);
+	TestTrue(TEXT("Tracking uses the existing rotation rate"), FMath::IsNearlyEqual(f.Player->GetActorRotation().Yaw, 3.0, 0.01));
+	f.Target->SetActorLocation(FVector(200.f, -200.f, 0.f));
+	anim->Montage_SetPosition(montage, 0.45f);
+	track(trackingInstance);
+	TestTrue(TEXT("A later tick tracks the new target heading"), FMath::IsNearlyZero(f.Player->GetActorRotation().Yaw));
+	f.Target->SetActorLocation(FVector(-200.f, 0.f, 0.f));
+	track(trackingInstance);
+	TestTrue(TEXT("The default tracking angle preserves the 90 degree limit"), FMath::IsNearlyZero(f.Player->GetActorRotation().Yaw));
+	Field<float>(tracking, TEXT("MaxTrackingAngle")) = 180.f;
+	track(trackingInstance);
+	const double lockedYaw = f.Player->GetActorRotation().Yaw;
+	TestTrue(TEXT("An opted-in window turns toward the rear target"), FMath::IsNearlyEqual(FMath::Abs(lockedYaw), 3.0, 0.01));
+	anim->Montage_SetPosition(montage, window.GetEndTriggerTime());
+	track(trackingInstance);
+	TestEqual(TEXT("Tracking stops at the authored end"), f.Player->GetActorRotation().Yaw, lockedYaw);
+	anim->Montage_SetPosition(montage, 0.64f);
+	track(trackingInstance);
+	TestEqual(TEXT("A late tracking callback after a skipped window end does not turn"), f.Player->GetActorRotation().Yaw, lockedYaw);
+	f.Action->CancelActiveActionForSystem();
+	f.Player->SetActorRotation(FRotator::ZeroRotator);
+	track(trackingInstance);
+	TestTrue(TEXT("Cancelled tracking does not turn"), FMath::IsNearlyZero(f.Player->GetActorRotation().Yaw));
+
+	TestTrue(TEXT("Start a new facing window execution"), start(103));
+	anim->Montage_SetPosition(montage, 0.35f);
+	track(trackingInstance);
+	TestTrue(TEXT("Previous window cannot turn the replacement"), FMath::IsNearlyZero(f.Player->GetActorRotation().Yaw));
+	f.Action->CancelActiveActionForSystem();
+
+	ACAIController* ai = f.World->SpawnActor<ACAIController>();
+	ai->Possess(f.Player);
+	TestTrue(TEXT("Start against remembered target"), start(104));
+	anim->Montage_SetPosition(montage, 0.35f);
+	track(executor->GetActiveMontageInstanceId());
+	fire(executor->GetActiveMontageInstanceId());
+	TestEqual(TEXT("Target outside current sight does not turn actor"), f.Player->GetActorRotation().Yaw, 0.0);
+	f.Action->CancelActiveActionForSystem();
 	return true;
 }
 

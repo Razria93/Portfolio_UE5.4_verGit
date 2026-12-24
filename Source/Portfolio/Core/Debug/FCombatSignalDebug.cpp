@@ -20,6 +20,7 @@ namespace
 		0,
 		TEXT("Print combat signal debug dump logs. 0: disabled, 1: enabled."),
 		ECVF_Default);
+
 	TAutoConsoleVariable<int32> CVarBetaEnergyAudit(
 		TEXT("Portfolio.Debug.BetaEnergyAudit"),
 		0,
@@ -181,6 +182,22 @@ void FCombatSignalDebug::RecordWeaponOverlapIgnoredForAudit(const AActor* InOwne
 
 // Weapon Actor Debug Dump
 
+void FCombatSignalDebug::RecordProjectileForAudit(const AActor* InProjectile, EWeaponType InWeaponType, const TCHAR* InEvent, uint64 InGeneration, const FHitResult* InHit)
+{
+	if (!ShouldAuditCombatSignal() || !InProjectile) return;
+	const FVector location = InProjectile->GetActorLocation();
+	FLog::Log(FString::Printf(TEXT("[Combat|%s|%s] Projectile=%s | Generation=%llu | Location=%s | Other=%s | Component=%s"),
+		InWeaponType == EWeaponType::Rifle ? TEXT("Rifle") : TEXT("Shockwave"), InEvent, *GetNameSafe(InProjectile), InGeneration, *location.ToCompactString(),
+		*GetNameSafe(InHit ? InHit->GetActor() : nullptr), *GetNameSafe(InHit ? InHit->GetComponent() : nullptr)));
+}
+
+void FCombatSignalDebug::RecordShockwaveLaunchBlockedForAudit(const AActor* InOwner, uint64 InGeneration, int32 InReleaseIndex, const FHitResult& InHit)
+{
+	if (!ShouldAuditCombatSignal()) return;
+	FLog::Log(FString::Printf(TEXT("[Combat|Shockwave|LaunchBlocked] Owner=%s | Generation=%llu | ReleaseIndex=%d | Other=%s | Component=%s"),
+		*GetNameSafe(InOwner), InGeneration, InReleaseIndex, *GetNameSafe(InHit.GetActor()), *GetNameSafe(InHit.GetComponent())));
+}
+
 void FCombatSignalDebug::PrintWeaponHitContextDebug(const FHitContext& InHitContext)
 {
 	if (!ShouldPrintCombatSignalDebug()) return;
@@ -327,7 +344,7 @@ void FCombatSignalDebug::RecordTargetAcceptedForAudit(const FCombatSignalTargetP
 	if (!ShouldAuditCombatSignal()) return;
 
 	FLog::Log(FString::Printf(
-		TEXT("[Combat|SignalTarget|Accepted] Policy=%s | Defense=%s | Reaction=%s | Source=%s | Target=%s | DamageCauser=%s | Instigator=%s | %s | RequestDamage=%.3f | MitigatedDamage=%.3f | FinalTakenDamage=%.3f | CommittedDamage=%.3f | HP=%.3f->%.3f | DeadState=%s->%s"),
+		TEXT("[Combat|SignalTarget|Accepted] Policy=%s | Defense=%s | Reaction=%s | Source=%s | Target=%s | DamageCauser=%s | Instigator=%s | %s | RequestDamage=%.3f | MitigatedDamage=%.3f | FinalTakenDamage=%.3f | CommittedDamage=%.3f | HP=%.3f->%.3f | DeadState=%s->%s | ResultSerial=%llu | SH=%.3f->%.3f | Absorbed=%.3f | Overflow=%.3f | ShieldBonus=%.3f | ShieldBroken=%d | SourceGeneration=%llu | HitIndex=%d"),
 		*UEnum::GetValueAsString(InPacket.Result.ExternalInputPolicy),
 		*UEnum::GetValueAsString(InPacket.Result.DefenseOutcome),
 		*UEnum::GetValueAsString(InPacket.Result.ReactionOutcome),
@@ -343,7 +360,16 @@ void FCombatSignalDebug::RecordTargetAcceptedForAudit(const FCombatSignalTargetP
 		InPacket.Context.HealthPointBefore,
 		InPacket.Context.HealthPointAfter,
 		*UEnum::GetValueAsString(InPacket.Result.DeadState_Before),
-		*UEnum::GetValueAsString(InPacket.Result.DeadState_After)));
+		*UEnum::GetValueAsString(InPacket.Result.DeadState_After),
+		InPacket.ResultSerial,
+		InPacket.Result.Shield.Before,
+		InPacket.Result.Shield.After,
+		InPacket.Result.Shield.Absorbed,
+		InPacket.Result.Shield.IsBroken() ? InPacket.Result.FinalTakenDamage - InPacket.Result.Shield.Absorbed : 0.f,
+		InPacket.Result.Shield.AppliedBonus,
+		InPacket.Result.Shield.IsBroken(),
+		InPacket.Payload.SourceActionGeneration,
+		InPacket.Payload.HitIndex));
 }
 
 void FCombatSignalDebug::RecordTargetRejectedForAudit(const FCombatSignalTargetPacket& InPacket)
@@ -453,21 +479,7 @@ void FCombatSignalDebug::RecordCombatResultDispatchForAudit(const FCombatSignalT
 		InResultPacket.CommittedDamage));
 }
 
-void FCombatSignalDebug::RecordProjectileForAudit(const AActor* InProjectile, EWeaponType InWeaponType, const TCHAR* InEvent, uint64 InGeneration, const FHitResult* InHit)
-{
-	if (!ShouldAuditCombatSignal() || !InProjectile) return;
-	const FVector location = InProjectile->GetActorLocation();
-	FLog::Log(FString::Printf(TEXT("[Combat|%s|%s] Projectile=%s | Generation=%llu | Location=%s | Other=%s | Component=%s"),
-		InWeaponType == EWeaponType::Rifle ? TEXT("Rifle") : TEXT("Shockwave"), InEvent, *GetNameSafe(InProjectile), InGeneration, *location.ToCompactString(),
-		*GetNameSafe(InHit ? InHit->GetActor() : nullptr), *GetNameSafe(InHit ? InHit->GetComponent() : nullptr)));
-}
-
-void FCombatSignalDebug::RecordShockwaveLaunchBlockedForAudit(const AActor* InOwner, uint64 InGeneration, int32 InReleaseIndex, const FHitResult& InHit)
-{
-	if (!ShouldAuditCombatSignal()) return;
-	FLog::Log(FString::Printf(TEXT("[Combat|Shockwave|LaunchBlocked] Owner=%s | Generation=%llu | ReleaseIndex=%d | Other=%s | Component=%s"),
-		*GetNameSafe(InOwner), InGeneration, InReleaseIndex, *GetNameSafe(InHit.GetActor()), *GetNameSafe(InHit.GetComponent())));
-}
+// Beta Energy Diagnostic Hook
 
 void FCombatSignalDebug::RecordBetaEnergyForAudit(const AActor* InOwner, const TCHAR* InEvent, int32 InPrevious, int32 InCurrent, uint64 InSerial, EActionType InActionType)
 {

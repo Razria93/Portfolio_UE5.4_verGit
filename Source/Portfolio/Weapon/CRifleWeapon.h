@@ -66,7 +66,7 @@ private:
 	UMaterialInterface* LockedGuideMaterial = nullptr;
 
 	UPROPERTY(EditDefaultsOnly, Category = "Rifle")
-	USoundBase* LockCue = nullptr;
+	USoundBase* FireSound = nullptr;
 
 	UPROPERTY(EditDefaultsOnly, Category = "Rifle")
 	TSubclassOf<ACRifleRound> RoundClass;
@@ -87,4 +87,5 @@ private:
 	int32 NextRoundNumber = 1;
 	uint64 ReleasedGeneration = 0;
 	bool bLocked = false;
+	bool bHasFiredDuringAim = false;
 };

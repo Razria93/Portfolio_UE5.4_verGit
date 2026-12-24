@@ -36,6 +36,19 @@ bool FCombatOverlayOwnershipTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("Saved overlay restored"), first->GetOverlayMaterial() == foreign);
 	TestFalse(TEXT("Reject wrong parameter"), playback.Start(first, {first}, material, TEXT("NotAnExistingParameter")));
 	TestTrue(TEXT("Failed start does not alter mesh"), first->GetOverlayMaterial() == foreign);
+
+	FCombatOverlayPlayback skill;
+	if (!TestTrue(TEXT("Buff covers original"), playback.Start(first, {first}, material, TEXT("Alpha")))) return false;
+	UMaterialInterface* buffMaterial = first->GetOverlayMaterial();
+	if (!TestTrue(TEXT("Skill covers buff"), skill.Start(first, {first}, material, TEXT("Alpha")))) return false;
+	skill.Restore();
+	TestTrue(TEXT("Skill returns to a live buff"), first->GetOverlayMaterial() == buffMaterial);
+	if (!TestTrue(TEXT("Skill covers buff again"), skill.Start(first, {first}, material, TEXT("Alpha")))) return false;
+	UMaterialInterface* skillMaterial = first->GetOverlayMaterial();
+	playback.Restore();
+	TestTrue(TEXT("Expiring buff leaves current skill visible"), first->GetOverlayMaterial() == skillMaterial);
+	skill.Restore();
+	TestTrue(TEXT("Skill skips expired buff and returns to original"), first->GetOverlayMaterial() == foreign);
 	return true;
 }
 #endif

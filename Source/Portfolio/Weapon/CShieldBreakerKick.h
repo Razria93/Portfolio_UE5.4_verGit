@@ -64,8 +64,6 @@ struct FShieldBreakerKickSettings
 	UPROPERTY(EditAnywhere, Category = "VFX")
 	TObjectPtr<UNiagaraSystem> ImpactEffect;
 
-	UPROPERTY(EditAnywhere, Category = "VFX")
-	TObjectPtr<UNiagaraSystem> BreakEffect;
 };
 
 UCLASS()
@@ -81,7 +79,6 @@ public:
 	bool BeginKick(ACharacter& InOwner, UCActionComponent& InActions, UCAction& InAction,
 		const FShieldBreakerKickSettings& InSettings);
 	UNiagaraSystem* GetImpactEffect() const { return Settings.ImpactEffect.Get(); }
-	UNiagaraSystem* GetBreakEffect() const { return Settings.BreakEffect.Get(); }
 
 private:
 	void ScanContacts(const FVector& InFrom, const FVector& InTo, const ACharacter& InOwner);

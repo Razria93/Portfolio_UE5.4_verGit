@@ -27,6 +27,7 @@
 #include "Component/CExecutionCollaborationComponent.h"
 #include "Component/CCombatHUDPresenterComponent.h"
 #include "Component/CObservableOverlayComponent.h"
+#include <limits>
 
 namespace HUDActionTest
 {
@@ -148,6 +149,69 @@ bool FHUDActionAvailabilityTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FExecutionDamageBoundaryTest, "Portfolio.Balance.ExecutionDamageBoundary",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FExecutionDamageBoundaryTest::RunTest(const FString& Parameters)
+{
+	using namespace HUDActionTest;
+	UWorld* world = UWorld::CreateWorld(EWorldType::Game, false);
+	ACPlayer* source = world->SpawnActor<ACPlayer>();
+	ACPlayer* target = world->SpawnActor<ACPlayer>();
+	auto* attacker = Comp<UCExecutionCollaborationComponent>(source);
+	auto* victim = Comp<UCExecutionCollaborationComponent>(target);
+	attacker->InitializeReferences(References(source));
+	victim->InitializeReferences(References(target));
+
+	auto& condition = Field<EExecutionLethalCondition>(victim, TEXT("LethalCondition"));
+	auto& ratio = Field<float>(victim, TEXT("LethalHealthRatio"));
+	condition = EExecutionLethalCondition::HealthRatioOrStandardDamage;
+	ratio = .5f;
+	auto checkHealth = [&](float InMax, float InHP, bool bInExpected)
+	{
+		target->GetHealthComp()->InitializeHealth(InMax, InHP, EMaxHPUpdatePolicy::ClampCurrent);
+		TestEqual(FString::Printf(TEXT("Lethal hint at %.2f / %.2f"), InHP, InMax),
+			victim->IsInLethalExecutionHealthRange(attacker), bInExpected);
+	};
+
+	Prepare(source, EActionType::Execution, CExecutionActionIndex::Lethal, UCAction_Execution::StaticClass());
+	checkHealth(800.f, 450.f, false);
+	checkHealth(800.f, 400.f, true);
+	const auto standard = Prepare(source, EActionType::Execution, CExecutionActionIndex::Standard, UCAction_Execution::StaticClass());
+	auto& rows = Field<TMap<FActionDataKey, FActionData>>(Comp<UCActionComponent>(source), TEXT("ActionDataMap"));
+	float& damage = rows.FindChecked(standard.ActionDataKey).StandardExecutionDamage;
+	for (float invalid : { -1.f, 0.f, std::numeric_limits<float>::infinity(), std::numeric_limits<float>::quiet_NaN() })
+	{
+		damage = invalid;
+		checkHealth(800.f, 450.f, false);
+	}
+
+	damage = 500.f;
+	checkHealth(330.f, 330.f, true);
+	checkHealth(800.f, 499.f, true);
+	checkHealth(800.f, 499.9f, true);
+	checkHealth(800.f, 500.f, true);
+	checkHealth(800.f, 500.1f, false);
+	checkHealth(800.f, 501.f, false);
+	checkHealth(1200.f, 599.f, true);
+	checkHealth(1200.f, 600.f, true);
+	checkHealth(1200.f, 601.f, false);
+
+	damage = 420.f;
+	checkHealth(800.f, 420.f, true);
+	checkHealth(800.f, 421.f, false);
+	condition = EExecutionLethalCondition::Disabled;
+	checkHealth(330.f, 1.f, false);
+
+	condition = EExecutionLethalCondition::HealthRatio;
+	ratio = .25f;
+	damage = 7000.f;
+	checkHealth(24000.f, 5999.f, true);
+	checkHealth(24000.f, 6000.f, true);
+	checkHealth(24000.f, 6001.f, false);
+	world->DestroyWorld(false);
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FHUDExecutionAvailabilityTest, "Portfolio.UI.CombatHUD.ExecutionAvailability",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 bool FHUDExecutionAvailabilityTest::RunTest(const FString& Parameters)
@@ -240,7 +304,50 @@ bool FHUDExecutionAvailabilityTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("Healed target still offers execution"), execution->QueryCombatExecutionAvailability(block, preview));
 	TestTrue(TEXT("Policy returns to standard above threshold"), preview == EExecutionOutcomePolicy::Standard);
 	target->GetHealthComp()->TakeHeal(74.f);
+	Field<EExecutionLethalCondition>(targetExecution, TEXT("LethalCondition")) = EExecutionLethalCondition::HealthRatioOrStandardDamage;
+	Field<float>(targetExecution, TEXT("LethalHealthRatio")) = .5f;
+	auto& rows = Field<TMap<FActionDataKey, FActionData>>(Comp<UCActionComponent>(source), TEXT("ActionDataMap"));
+	rows.FindChecked(prepared.ActionDataKey).StandardExecutionDamage = 500.f;
+	target->GetHealthComp()->InitializeHealth(800.f, 500.f, EMaxHPUpdatePolicy::ClampCurrent);
+	TestTrue(TEXT("Equality previews lethal using row zero"), execution->QueryCombatExecutionAvailability(block, preview)
+		&& preview == EExecutionOutcomePolicy::Lethal);
+	target->GetHealthComp()->TakeHeal(1.f);
+	TestTrue(TEXT("One more HP previews standard"), execution->QueryCombatExecutionAvailability(block, preview)
+		&& preview == EExecutionOutcomePolicy::Standard);
+
+	auto& geometry = Field<FExecutionStartGeometrySettings>(execution, TEXT("StartGeometrySettings"));
+	const auto previousGeometry = geometry;
+	geometry.MaxStartDistance = 200.f;
+	geometry.MaxSourceFacingAngleDegrees = 15.f;
+	target->GetHealthComp()->InitializeHealth(330.f, 330.f, EMaxHPUpdatePolicy::ClampCurrent);
+	for (float distance : { 0.f, 199.9f, 200.f, 200.1f })
+	{
+		target->SetActorLocation(FVector(distance, 0, 25));
+		const bool bExpected = distance > 0.f && distance <= 200.f;
+		TestEqual(FString::Printf(TEXT("Horizontal distance %.1f"), distance),
+			execution->QueryCombatExecutionAvailability(block, preview), bExpected);
+		TestTrue(TEXT("Blocked preview clears kind"), preview == (bExpected ? EExecutionOutcomePolicy::Lethal : EExecutionOutcomePolicy::None));
+	}
+	target->SetActorLocation(FVector(200, 0, 0));
+	for (float yaw : { -15.1f, -15.f, -14.9f, 14.9f, 15.f, 15.1f })
+	{
+		source->SetActorRotation(FRotator(0, yaw, 0));
+		FExecutionStartGeometrySnapshot measured;
+		execution->BuildSourceExecutionStartGeometrySnapshot(measured);
+		TestTrue(TEXT("Measured facing matches rotation"), FMath::IsNearlyEqual(measured.CurrentFacingAngleDegrees, FMath::Abs(yaw), .001f));
+		TestEqual(FString::Printf(TEXT("Source facing %.1f (measured %.7f)"), yaw, measured.CurrentFacingAngleDegrees),
+			execution->QueryCombatExecutionAvailability(block), measured.CurrentFacingAngleDegrees <= 15.f);
+		if (FMath::Abs(yaw) == 15.f)
+		{
+			geometry.MaxSourceFacingAngleDegrees = measured.CurrentFacingAngleDegrees;
+			TestTrue(TEXT("Measured angle equal to limit passes"), execution->QueryCombatExecutionAvailability(block));
+			geometry.MaxSourceFacingAngleDegrees = 15.f;
+		}
+	}
+	source->SetActorRotation(FRotator::ZeroRotator);
+	geometry = previousGeometry;
 	Field<EExecutionLethalCondition>(targetExecution, TEXT("LethalCondition")) = EExecutionLethalCondition::Disabled;
+	TestTrue(TEXT("Restored geometry accepts the target"), execution->QueryCombatExecutionAvailability(block));
 	TestTrue(TEXT("Successful query clears previous block reason"), block == EExecutionAvailabilityBlock::None);
 	TestFalse(TEXT("Query never starts source session"), execution->HasActiveExecutionSession());
 	TestFalse(TEXT("Query never starts target session"), Comp<UCExecutionCollaborationComponent>(target)->HasActiveExecutionSession());
@@ -392,6 +499,17 @@ bool FHUDLethalHealthPresenterTest::RunTest(const FString& Parameters)
 	player->GetCombatTargetComp()->RequestSetCombatTarget(target, ECombatTargetChangeReason::PlayerSelection);
 	presenter->SetControlledPlayer(player);
 	auto tick = [&]() { static_cast<UActorComponent*>(presenter)->TickComponent(.016f, LEVELTICK_All, nullptr); };
+	Comp<UCExecutionCollaborationComponent>(player)->InitializeReferences(References(player));
+	const auto standard = Prepare(player, EActionType::Execution, CExecutionActionIndex::Standard, UCAction_Execution::StaticClass());
+	auto& rows = Field<TMap<FActionDataKey, FActionData>>(Comp<UCActionComponent>(player), TEXT("ActionDataMap"));
+	rows.FindChecked(standard.ActionDataKey).StandardExecutionDamage = 100.f;
+	execution->LethalCondition = EExecutionLethalCondition::HealthRatioOrStandardDamage;
+	tick();
+	TestTrue(TEXT("Full health matches the player's standard damage"), presenter->GetViewData().bTargetLethalHealth);
+	TestTrue(TEXT("Damage hint alone never enables F"), presenter->GetViewData().Actions.Execution == EHUDActionState::Unavailable);
+	execution->LethalCondition = EExecutionLethalCondition::HealthRatio;
+	tick();
+	TestFalse(TEXT("Ratio-only target ignores the same attacker's damage"), presenter->GetViewData().bTargetLethalHealth);
 	target->GetHealthComp()->TakeDamage(74.f);
 	TestFalse(TEXT("Above threshold is not lethal health"), presenter->GetViewData().bTargetLethalHealth);
 	target->GetHealthComp()->TakeDamage(1.f);

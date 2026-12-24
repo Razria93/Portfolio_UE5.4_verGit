@@ -23,6 +23,8 @@ UCActionOrchestratorComponent::UCActionOrchestratorComponent()
 {
 }
 
+// Component Reference
+
 void UCActionOrchestratorComponent::InitializeReferences(const FCharacterComponentReferences& InReferences)
 {
 	OwnerCharacter_Injected = InReferences.OwnerCharacter;
@@ -61,6 +63,47 @@ bool UCActionOrchestratorComponent::ValidateRequiredComponentReferences() const
 	}
 
 	return bValid;
+}
+
+// Availability Query
+
+bool UCActionOrchestratorComponent::QueryCombatActionAvailability(ECombatActionIntent InIntent, EActionRequestRejectReason& OutReason) const
+{
+	FCombatActionRequest request;
+	request.IntentType = InIntent;
+	request.IntentEvent = EActionIntentEvent::Started;
+
+	FActionCandidate candidate;
+	if (!ResolveCombatActionCandidate(request, candidate, OutReason)) return false;
+
+	return QueryPreparedActionAvailability(candidate.ActionDataKey, true, OutReason);
+}
+
+bool UCActionOrchestratorComponent::QueryPreparedActionAvailability(const FActionDataKey& InKey, bool bExternal, EActionRequestRejectReason& OutReason) const
+{
+	if (!CanAcceptActionRequest(OutReason, bExternal)) return false;
+
+	FActionExecutionContext context;
+	if (!IsValid(ActionComp_Injected) || !ActionComp_Injected->FindPreparedActionContext(InKey, context))
+	{
+		OutReason = EActionRequestRejectReason::ActionDataNotFound;
+		return false;
+	}
+
+	const FExecutionDecisionQuery query = BuildDecisionQuery(context);
+	const FActionExecutionResult result = EvaluateActionContext(context, query);
+
+	OutReason = result.RejectReason;
+	if (!result.IsAcceptedDecision()) return false;
+
+	if (result.ApplyMode != EExecutionApplyMode::Start
+		&& result.ApplyMode != EExecutionApplyMode::Intervene)
+	{
+		OutReason = EActionRequestRejectReason::NoExecutableAction;
+		return false;
+	}
+
+	return true;
 }
 
 // Request Entry
@@ -138,49 +181,6 @@ FActionRequestResult UCActionOrchestratorComponent::RequestEquipmentAction(const
 
 	return ProcessActionCandidate(incomingCandidate);
 }
-
-// Availability Query
-
-bool UCActionOrchestratorComponent::QueryCombatActionAvailability(ECombatActionIntent InIntent, EActionRequestRejectReason& OutReason) const
-{
-	FCombatActionRequest request;
-	request.IntentType = InIntent;
-	request.IntentEvent = EActionIntentEvent::Started;
-
-	FActionCandidate candidate;
-	if (!ResolveCombatActionCandidate(request, candidate, OutReason)) return false;
-
-	return QueryPreparedActionAvailability(candidate.ActionDataKey, true, OutReason);
-}
-
-bool UCActionOrchestratorComponent::QueryPreparedActionAvailability(const FActionDataKey& InKey, bool bExternal, EActionRequestRejectReason& OutReason) const
-{
-	if (!CanAcceptActionRequest(OutReason, bExternal)) return false;
-
-	FActionExecutionContext context;
-	if (!IsValid(ActionComp_Injected) || !ActionComp_Injected->FindPreparedActionContext(InKey, context))
-	{
-		OutReason = EActionRequestRejectReason::ActionDataNotFound;
-		return false;
-	}
-
-	const FExecutionDecisionQuery query = BuildDecisionQuery(context);
-	const FActionExecutionResult result = EvaluateActionContext(context, query);
-
-	OutReason = result.RejectReason;
-	if (!result.IsAcceptedDecision()) return false;
-
-	if (result.ApplyMode != EExecutionApplyMode::Start
-		&& result.ApplyMode != EExecutionApplyMode::Intervene)
-	{
-		OutReason = EActionRequestRejectReason::NoExecutableAction;
-		return false;
-	}
-
-	return true;
-}
-
-// Request Entry
 
 FActionRequestResult UCActionOrchestratorComponent::RequestCombatAction(const FCombatActionRequest& InIncomingRequest)
 {
@@ -417,19 +417,6 @@ bool UCActionOrchestratorComponent::ResolveCombatActionCandidate(const FCombatAc
 		break;
 	}
 
-	case ECombatActionIntent::CounterAttack:
-	{
-		if (InIncomingRequest.IntentEvent != EActionIntentEvent::Started)
-		{
-			OutRejectReason = EActionRequestRejectReason::InvalidRequest;
-			return false;
-		}
-
-		incomingCandidate.ActionDataKey.ActionType = EActionType::CounterAttack;
-		incomingCandidate.ActionDataKey.ActionIndex = CActionIndexConstants::FirstActionIndex;
-		break;
-	}
-
 	case ECombatActionIntent::CounterRush:
 	{
 		if (InIncomingRequest.IntentEvent != EActionIntentEvent::Started)
@@ -439,71 +426,6 @@ bool UCActionOrchestratorComponent::ResolveCombatActionCandidate(const FCombatAc
 		}
 
 		incomingCandidate.ActionDataKey.ActionType = EActionType::CounterRush;
-		incomingCandidate.ActionDataKey.ActionIndex = CActionIndexConstants::FirstActionIndex;
-		break;
-	}
-
-	case ECombatActionIntent::ShieldBreaker:
-	{
-		if (InIncomingRequest.IntentEvent != EActionIntentEvent::Started)
-		{
-			OutRejectReason = EActionRequestRejectReason::InvalidRequest;
-			return false;
-		}
-
-		incomingCandidate.ActionDataKey.ActionType = EActionType::ShieldBreaker;
-		incomingCandidate.ActionDataKey.ActionIndex = CActionIndexConstants::FirstActionIndex;
-		break;
-	}
-
-	case ECombatActionIntent::Overdrive:
-	{
-		if (InIncomingRequest.IntentEvent != EActionIntentEvent::Started)
-		{
-			OutRejectReason = EActionRequestRejectReason::InvalidRequest;
-			return false;
-		}
-
-		incomingCandidate.ActionDataKey.ActionType = EActionType::Overdrive;
-		incomingCandidate.ActionDataKey.ActionIndex = CActionIndexConstants::FirstActionIndex;
-		break;
-	}
-
-	case ECombatActionIntent::Shockwave:
-	{
-		if (InIncomingRequest.IntentEvent != EActionIntentEvent::Started)
-		{
-			OutRejectReason = EActionRequestRejectReason::InvalidRequest;
-			return false;
-		}
-
-		incomingCandidate.ActionDataKey.ActionType = EActionType::Shockwave;
-		incomingCandidate.ActionDataKey.ActionIndex = CActionIndexConstants::FirstActionIndex;
-		break;
-	}
-
-	case ECombatActionIntent::Slash:
-	{
-		if (InIncomingRequest.IntentEvent != EActionIntentEvent::Started)
-		{
-			OutRejectReason = EActionRequestRejectReason::InvalidRequest;
-			return false;
-		}
-
-		incomingCandidate.ActionDataKey.ActionType = EActionType::Slash;
-		incomingCandidate.ActionDataKey.ActionIndex = CActionIndexConstants::FirstActionIndex;
-		break;
-	}
-
-	case ECombatActionIntent::Triplet:
-	{
-		if (InIncomingRequest.IntentEvent != EActionIntentEvent::Started)
-		{
-			OutRejectReason = EActionRequestRejectReason::InvalidRequest;
-			return false;
-		}
-
-		incomingCandidate.ActionDataKey.ActionType = EActionType::Triplet;
 		incomingCandidate.ActionDataKey.ActionIndex = CActionIndexConstants::FirstActionIndex;
 		break;
 	}
@@ -525,6 +447,43 @@ bool UCActionOrchestratorComponent::ResolveCombatActionCandidate(const FCombatAc
 	case ECombatActionIntent::Dodge:
 	{
 		incomingCandidate.ActionDataKey.ActionType = EActionType::Dodge;
+		incomingCandidate.ActionDataKey.ActionIndex = CActionIndexConstants::FirstActionIndex;
+		break;
+	}
+
+	case ECombatActionIntent::Slash:
+	case ECombatActionIntent::Triplet:
+	case ECombatActionIntent::Shockwave:
+	case ECombatActionIntent::ShieldBreaker:
+	case ECombatActionIntent::Overdrive:
+	{
+		if (InIncomingRequest.IntentEvent != EActionIntentEvent::Started)
+		{
+			OutRejectReason = EActionRequestRejectReason::InvalidRequest;
+			return false;
+		}
+
+		switch (InIncomingRequest.IntentType)
+		{
+		case ECombatActionIntent::Triplet: incomingCandidate.ActionDataKey.ActionType = EActionType::Triplet; break;
+		case ECombatActionIntent::Shockwave: incomingCandidate.ActionDataKey.ActionType = EActionType::Shockwave; break;
+		case ECombatActionIntent::ShieldBreaker: incomingCandidate.ActionDataKey.ActionType = EActionType::ShieldBreaker; break;
+		case ECombatActionIntent::Overdrive: incomingCandidate.ActionDataKey.ActionType = EActionType::Overdrive; break;
+		default: incomingCandidate.ActionDataKey.ActionType = EActionType::Slash; break;
+		}
+		incomingCandidate.ActionDataKey.ActionIndex = CActionIndexConstants::FirstActionIndex;
+		break;
+	}
+
+	case ECombatActionIntent::CounterAttack:
+	{
+		if (InIncomingRequest.IntentEvent != EActionIntentEvent::Started)
+		{
+			OutRejectReason = EActionRequestRejectReason::InvalidRequest;
+			return false;
+		}
+
+		incomingCandidate.ActionDataKey.ActionType = EActionType::CounterAttack;
 		incomingCandidate.ActionDataKey.ActionIndex = CActionIndexConstants::FirstActionIndex;
 		break;
 	}

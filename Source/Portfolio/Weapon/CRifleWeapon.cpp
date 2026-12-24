@@ -1,5 +1,6 @@
 #include "Weapon/CRifleWeapon.h"
 
+#include "Weapon/CCombatProjectile.h"
 #include "Weapon/CRifleRound.h"
 #include "Component/CActionComponent.h"
 #include "Component/CCombatSignalSourceComponent.h"
@@ -85,7 +86,6 @@ void ACRifleWeapon::LockAim(uint64 InGeneration)
 	if (!AimGeneration) return;
 	bLocked = true;
 	if (LockedGuideMaterial) AimGuide->SetMaterial(0, LockedGuideMaterial);
-	if (LockCue) UGameplayStatics::PlaySoundAtLocation(this, LockCue, RifleMesh->GetSocketLocation(MuzzleSocket));
 }
 
 void ACRifleWeapon::ReleaseRound(const FActionDataKey& InKey, uint64 InGeneration, int32 InRoundNumber, bool bInFinalRound)
@@ -100,7 +100,7 @@ void ACRifleWeapon::ReleaseRound(const FActionDataKey& InKey, uint64 InGeneratio
 	const FVector direction = socket.GetRotation().GetForwardVector();
 	++NextRoundNumber;
 	if (bInFinalRound) ReleasedGeneration = InGeneration;
-	FShockwaveLaunchSettings flight;
+	FProjectileLaunchSettings flight;
 	flight.Speed = RoundSpeed;
 	flight.Range = RoundRange;
 	flight.CollisionHalfExtent = RoundHalfExtent;
@@ -110,7 +110,7 @@ void ACRifleWeapon::ReleaseRound(const FActionDataKey& InKey, uint64 InGeneratio
 	start.Z = muzzle.Z;
 	FHitResult obstruction;
 	if (bInFinalRound) EndAim();
-	if (ACShockwaveProjectile::FindLaunchObstruction(shooter, this, start, muzzle,
+	if (ACCombatProjectile::FindLaunchObstruction(shooter, this, start, muzzle,
 		rotation.Quaternion(), flight.CollisionHalfExtent, obstruction)) return;
 
 	FActorSpawnParameters params;
@@ -121,6 +121,18 @@ void ACRifleWeapon::ReleaseRound(const FActionDataKey& InKey, uint64 InGeneratio
 	if (!IsValid(round)) return;
 
 	round->LaunchRound(flight, direction, this, InKey, InGeneration, !bInFinalRound || InRoundNumber > 1);
+	if (!IsValid(round) || round->IsActorBeingDestroyed()) return;
+
+	if (!bInFinalRound && AimGeneration == InGeneration && !bHasFiredDuringAim)
+	{
+		bHasFiredDuringAim = true;
+		AimGuide->SetHiddenInGame(true);
+	}
+
+	if (IsValid(FireSound))
+	{
+		UGameplayStatics::PlaySoundAtLocation(this, FireSound, muzzle);
+	}
 	GlintEndTime = GetWorld()->GetTimeSeconds() + MuzzleGlintSeconds;
 	SetActorTickEnabled(true);
 	MuzzleGlint->SetHiddenInGame(false);
@@ -206,6 +218,8 @@ void ACRifleWeapon::UpdateAim()
 		EndAim();
 		return;
 	}
+	if (bHasFiredDuringAim) return;
+
 	if (!bLocked)
 	{
 		AActor* shooter = GetOwner();
@@ -230,13 +244,14 @@ void ACRifleWeapon::UpdateAim()
 	FVector start = GetOwner()->GetActorLocation();
 	start.Z = muzzle.Z;
 	FHitResult hit;
-	const bool bBuried = ACShockwaveProjectile::FindLaunchObstruction(GetOwner(), this, start, muzzle,
+	const bool bBuried = ACCombatProjectile::FindLaunchObstruction(GetOwner(), this, start, muzzle,
 		direction.Rotation().Quaternion(), RoundHalfExtent, hit);
 	AimGuide->SetHiddenInGame(bBuried);
 	if (bBuried) return;
 	FVector end = muzzle + direction * RoundRange;
 	FCollisionQueryParams query(SCENE_QUERY_STAT(RifleGuide), false, GetOwner());
 	query.AddIgnoredActor(this);
+	ACCombatProjectile::ApplyProjectileQueryFilter(query);
 	if (const APawn* player = Cast<APawn>(AimTarget.Get()); player && player->IsPlayerControlled())
 		query.AddIgnoredActor(player);
 	const auto* collision = Cast<UPrimitiveComponent>(GetDefault<ACRifleRound>()->GetRootComponent());
@@ -272,6 +287,7 @@ void ACRifleWeapon::EndAim()
 	AimTarget.Reset();
 	AimGeneration = 0;
 	bLocked = false;
+	bHasFiredDuringAim = false;
 }
 
 void ACRifleWeapon::HandleShooterHit(const FCombatSignalTargetPacket& InPacket)

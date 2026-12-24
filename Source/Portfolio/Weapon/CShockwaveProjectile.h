@@ -1,16 +1,11 @@
 #pragma once
 
 #include "CoreMinimal.h"
-#include "GameFramework/Actor.h"
-#include "Type/CActionKeyTypes.h"
-#include "Type/CWeaponTypes.h"
+#include "Weapon/CCombatProjectile.h"
 #include "CShockwaveProjectile.generated.h"
 
-class UBoxComponent;
-class UCCombatSignalSourceComponent;
-class UNiagaraSystem;
 class UNiagaraComponent;
-class UProjectileMovementComponent;
+class UNiagaraSystem;
 
 USTRUCT(BlueprintType)
 struct FShockwaveLaunchSettings
@@ -46,48 +41,22 @@ struct FShockwaveLaunchSettings
 };
 
 UCLASS()
-class PORTFOLIO_API ACShockwaveProjectile : public AActor
+class PORTFOLIO_API ACShockwaveProjectile : public ACCombatProjectile
 {
 	GENERATED_BODY()
 
 public:
 	ACShockwaveProjectile();
-	void Tick(float InDeltaTime) override;
-	static bool FindLaunchObstruction(const AActor* InOwner, const AActor* InWeapon,
-		const FVector& InStart, const FVector& InEnd, const FQuat& InRotation, const FVector& InHalfExtent, FHitResult& OutHit);
 	void Launch(const FShockwaveLaunchSettings& InSettings, const FVector& InDirection, AActor* InWeapon,
 		const FActionDataKey& InActionDataKey, uint64 InSourceGeneration);
-	const FVector& GetFlightDirection() const { return FlightDirection; }
-	bool SuppressesSourceHitStop() const { return bSuppressSourceHitStop; }
 
 protected:
 	void EndPlay(const EEndPlayReason::Type InEndPlayReason) override;
-	void LifeSpanExpired() override;
-	virtual bool CanDamageActor(const AActor* InActor) const { return true; }
-	virtual void PlayBlockingImpact(const FHitResult& InHit, bool bCombatContact);
-	EWeaponType DamageWeaponType = EWeaponType::Sword;
+	void PlayBlockingImpact(const FHitResult& InHit, bool bCombatContact) override;
 
 private:
-	UFUNCTION()
-	void OnFlightStopped(const FHitResult& InHit);
-	void CloseHitWindow();
-
-	UPROPERTY(VisibleAnywhere)
-	UBoxComponent* Collision = nullptr;
-	UPROPERTY(VisibleAnywhere)
-	UProjectileMovementComponent* Flight = nullptr;
 	UPROPERTY(Transient)
 	UNiagaraComponent* ActiveFlightEffect = nullptr;
 	UPROPERTY(Transient)
 	UNiagaraSystem* ImpactEffect = nullptr;
-
-	TWeakObjectPtr<UCCombatSignalSourceComponent> CombatSource;
-	FActionDataKey ActionDataKey;
-	uint64 SourceGeneration = 0;
-	FVector LaunchOrigin = FVector::ZeroVector;
-	FVector FlightDirection = FVector::ZeroVector;
-	float FlightSpeed = 0.f;
-	float FlightRange = 0.f;
-	bool bSuppressSourceHitStop = false;
-	bool bWindowOpen = false;
 };

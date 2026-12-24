@@ -1,12 +1,12 @@
 #include "Action/CAction_ComboAttack.h"
 
+#include "Character/Player/CPlayer.h"
+#include "Component/CWeaponComponent.h"
+#include "Component/CActionComponent.h"
+#include "Weapon/CWeaponActor.h"
+
 #include "Animation/AnimInstance.h"
 #include "Animation/AnimMontage.h"
-
-#include "Component/CWeaponComponent.h"
-#include "Weapon/CWeaponActor.h"
-#include "Component/CActionComponent.h"
-
 #include "GameFramework/Character.h"
 
 // Decision
@@ -69,107 +69,6 @@ bool UCAction_ComboAttack::ReserveChain(const FActionData& InData, const uint32 
 	bReserveChainWindowOpened = false;
 
 	return true;
-}
-
-// Lifecycle
-
-void UCAction_ComboAttack::ClearRuntime()
-{
-	Super::ClearRuntime();
-
-	ReservingChainData = FActionData();
-	ReservingChainActionRequestSerial = 0;
-	bHasReservingChain = false;
-	bReserveChainWindowOpened = false;
-}
-
-// Notify
-
-void UCAction_ComboAttack::HandleSpecificNotifyCommand(EActionNotifyCommand InCommand)
-{
-	switch (InCommand)
-	{
-	case EActionNotifyCommand::OpenReserveChainWindow:
-		OpenReserveChainWindow();
-		return;
-
-	case EActionNotifyCommand::CloseReserveChainWindow:
-		CloseReserveChainWindow();
-		return;
-
-	case EActionNotifyCommand::ConsumeChain:
-		ConsumeChain();
-		return;
-
-	default:
-		return;
-	}
-}
-
-// Chain Window
-
-void UCAction_ComboAttack::OpenReserveChainWindow()
-{
-	if (!bIsActive) return;
-
-	bReserveChainWindowOpened = true;
-
-	EmitActionEvent(EActionEventType::ReserveChainWindowOpened, ActiveDataKey_Cached, ActionRequestSerial_Cached);
-}
-
-void UCAction_ComboAttack::CloseReserveChainWindow()
-{
-	if (!bReserveChainWindowOpened) return;
-
-	bReserveChainWindowOpened = false;
-
-	EmitActionEvent(EActionEventType::ReserveChainWindowClosed, ActiveDataKey_Cached, ActionRequestSerial_Cached);
-}
-
-bool UCAction_ComboAttack::AllowIntervention(const FExecutionInterventionQuery& InQuery) const
-{
-	if (!InQuery.IncomingPart.IsActionParticipant()
-		|| !CActionTypes::IsBetaSkill(InQuery.IncomingPart.GetActionContext().ActionDataKey.ActionType))
-	{
-		return Super::AllowIntervention(InQuery);
-	}
-	if (!InQuery.IsValidMinimal() || InQuery.ActivePart.GetExecutor() != this || !IsActive()) return false;
-
-	const FVector2D& range = ActiveData_Cached.TripletCancelRecoveryRange;
-	if (range.X < 0. || !FMath::IsFinite(range.Y) || range.X >= range.Y) return false;
-
-	UAnimInstance* anim = ActiveMontageAnimInstance_Cached.Get();
-	const FAnimMontageInstance* instance = IsValid(anim) && GetActiveMontageInstanceId() != INDEX_NONE
-		? anim->GetMontageInstanceForID(GetActiveMontageInstanceId()) : nullptr;
-	if (!instance || instance->Montage != ActiveMontage_Cached || !instance->IsPlaying() || instance->IsStopped()) return false;
-
-	const float position = instance->GetPosition();
-	if (!(position >= range.X && position < range.Y)) return false;
-
-	const ACWeaponActor* weapon = IsValid(WeaponComp_Injected) ? WeaponComp_Injected->GetWeaponActor() : nullptr;
-	return IsValid(weapon) && !weapon->IsHitWindowOpened();
-}
-
-bool UCAction_ComboAttack::HasResourceHitInterventionRange() const
-{
-	const FVector2D& range = ActiveData_Cached.ResourceHitInterventionRange;
-	return IsActive() && range.X >= 0. && FMath::IsFinite(range.Y) && range.X < range.Y;
-}
-
-bool UCAction_ComboAttack::IsInResourceHitInterventionRange() const
-{
-	const FVector2D& range = ActiveData_Cached.ResourceHitInterventionRange;
-	UAnimInstance* anim = ActiveMontageAnimInstance_Cached.Get();
-	const int32 instanceId = GetActiveMontageInstanceId();
-	const FAnimMontageInstance* instance = IsValid(anim) && instanceId != INDEX_NONE
-		? anim->GetMontageInstanceForID(instanceId) : nullptr;
-	if (!instance || instance->Montage != ActiveMontage_Cached || !instance->IsPlaying() || instance->IsStopped()) return false;
-
-	const float position = instance->GetPosition();
-	if (!(position >= range.X && position < range.Y)) return false;
-
-	const ACWeaponActor* weapon = IsValid(WeaponComp_Injected) ? WeaponComp_Injected->GetWeaponActor() : nullptr;
-	return IsValid(weapon) && !weapon->IsHitWindowOpened();
 }
 
 // Chain Consume
@@ -244,6 +143,115 @@ void UCAction_ComboAttack::ConsumeChain()
 
 	EmitActionEvent(EActionEventType::ActionStarted, ActiveDataKey_Cached, ActionRequestSerial_Cached);
 	EmitActionEvent(EActionEventType::ActionChained, ActiveDataKey_Cached, ActionRequestSerial_Cached);
+}
+
+// Lifecycle
+
+void UCAction_ComboAttack::ClearRuntime()
+{
+	Super::ClearRuntime();
+
+	ReservingChainData = FActionData();
+	ReservingChainActionRequestSerial = 0;
+	bHasReservingChain = false;
+	bReserveChainWindowOpened = false;
+}
+
+// Notify
+
+void UCAction_ComboAttack::HandleSpecificNotifyCommand(EActionNotifyCommand InCommand)
+{
+	switch (InCommand)
+	{
+	case EActionNotifyCommand::OpenReserveChainWindow:
+		OpenReserveChainWindow();
+		return;
+
+	case EActionNotifyCommand::CloseReserveChainWindow:
+		CloseReserveChainWindow();
+		return;
+
+	case EActionNotifyCommand::ConsumeChain:
+		ConsumeChain();
+		return;
+
+	default:
+		return;
+	}
+}
+
+// Chain Window
+
+void UCAction_ComboAttack::OpenReserveChainWindow()
+{
+	if (!bIsActive) return;
+
+	bReserveChainWindowOpened = true;
+
+	EmitActionEvent(EActionEventType::ReserveChainWindowOpened, ActiveDataKey_Cached, ActionRequestSerial_Cached);
+}
+
+void UCAction_ComboAttack::CloseReserveChainWindow()
+{
+	if (!bReserveChainWindowOpened) return;
+
+	bReserveChainWindowOpened = false;
+
+	EmitActionEvent(EActionEventType::ReserveChainWindowClosed, ActiveDataKey_Cached, ActionRequestSerial_Cached);
+}
+
+// Intervention
+
+bool UCAction_ComboAttack::AllowIntervention(const FExecutionInterventionQuery& InQuery) const
+{
+	if (!InQuery.IncomingPart.IsActionParticipant()) return Super::AllowIntervention(InQuery);
+
+	const FActionDataKey& incomingKey = InQuery.IncomingPart.GetActionContext().ActionDataKey;
+	const bool bPlayerDefense = IsValid(Cast<ACPlayer>(OwnerCharacter_Injected))
+		&& (incomingKey.ActionType == EActionType::Dodge || ResolveGuardActionPhase(incomingKey) == EGuardActionPhase::In);
+	if (!CActionTypes::IsBetaSkill(incomingKey.ActionType) && !bPlayerDefense)
+	{
+		return Super::AllowIntervention(InQuery);
+	}
+	if (!InQuery.IsValidMinimal() || InQuery.ActivePart.GetExecutor() != this || !IsActive()) return false;
+
+	const FVector2D& range = bPlayerDefense
+		? ActiveData_Cached.DefenseCancelRecoveryRange
+		: ActiveData_Cached.BetaCancelRecoveryRange;
+	if (range.X < 0. || !FMath::IsFinite(range.Y) || range.X >= range.Y) return false;
+
+	UAnimInstance* anim = ActiveMontageAnimInstance_Cached.Get();
+	const FAnimMontageInstance* instance = IsValid(anim) && GetActiveMontageInstanceId() != INDEX_NONE
+		? anim->GetMontageInstanceForID(GetActiveMontageInstanceId()) : nullptr;
+	if (!instance || instance->Montage != ActiveMontage_Cached || !instance->IsPlaying() || instance->IsStopped()) return false;
+
+	const float position = instance->GetPosition();
+	if (!(position >= range.X && position < range.Y)) return false;
+
+	const ACWeaponActor* weapon = IsValid(WeaponComp_Injected) ? WeaponComp_Injected->GetWeaponActor() : nullptr;
+	return IsValid(weapon) && !weapon->IsHitWindowOpened();
+}
+
+bool UCAction_ComboAttack::HasResourceHitInterventionRange() const
+{
+	const FVector2D& range = ActiveData_Cached.ResourceHitInterventionRange;
+	return IsActive() && range.X >= 0. && FMath::IsFinite(range.Y) && range.X < range.Y;
+}
+
+bool UCAction_ComboAttack::IsInResourceHitInterventionRange() const
+{
+	const FVector2D& range = ActiveData_Cached.ResourceHitInterventionRange;
+	UAnimInstance* anim = ActiveMontageAnimInstance_Cached.Get();
+	const int32 instanceId = GetActiveMontageInstanceId();
+	const FAnimMontageInstance* instance = IsValid(anim) && instanceId != INDEX_NONE
+		? anim->GetMontageInstanceForID(instanceId) : nullptr;
+	if (!instance || instance->Montage != ActiveMontage_Cached || !instance->IsPlaying() || instance->IsStopped()) return false;
+
+	const float position = instance->GetPosition();
+	if (!(position >= range.X && position < range.Y)) return false;
+
+	const ACWeaponActor* weapon = IsValid(WeaponComp_Injected) ? WeaponComp_Injected->GetWeaponActor() : nullptr;
+	return IsValid(weapon) && !weapon->IsHitWindowOpened();
 }
 
 // Chain Query

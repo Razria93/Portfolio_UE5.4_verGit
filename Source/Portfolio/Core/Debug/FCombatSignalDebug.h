@@ -20,6 +20,8 @@ public:
 	static void RecordWeaponOverlapAcceptedForAudit(const FHitContext& InHitContext, const TCHAR* InEvent);
 	static void RecordWeaponOverlapRejectedForAudit(const AActor* InOwnerActor, const AActor* InWeaponActor, const UPrimitiveComponent* InOverlappedComponent, const AActor* InOtherActor, const UPrimitiveComponent* InOtherComponent, int32 InHitWindowId, const TCHAR* InEvent, const TCHAR* InReason);
 	static void RecordWeaponOverlapIgnoredForAudit(const AActor* InOwnerActor, const AActor* InWeaponActor, const UPrimitiveComponent* InOverlappedComponent, const AActor* InOtherActor, const UPrimitiveComponent* InOtherComponent, int32 InHitWindowId, const TCHAR* InEvent, const TCHAR* InReason);
+	static void RecordProjectileForAudit(const AActor* InProjectile, EWeaponType InWeaponType, const TCHAR* InEvent, uint64 InGeneration, const FHitResult* InHit = nullptr);
+	static void RecordShockwaveLaunchBlockedForAudit(const AActor* InOwner, uint64 InGeneration, int32 InReleaseIndex, const FHitResult& InHit);
 
 public:
 	// Weapon Actor Debug Dump
@@ -57,10 +59,12 @@ public:
 	// Shared Dispatch Diagnostic Hook
 	static void RecordCombatResultDispatchForAudit(const FCombatSignalTargetPacket& InTargetPacket, const FCombatResultPacket& InResultPacket, const AActor* InReceiverActor, const TCHAR* InEvent);
 
-	static void RecordProjectileForAudit(const AActor* InProjectile, EWeaponType InWeaponType, const TCHAR* InEvent, uint64 InGeneration, const FHitResult* InHit = nullptr);
-	static void RecordShockwaveLaunchBlockedForAudit(const AActor* InOwner, uint64 InGeneration, int32 InReleaseIndex, const FHitResult& InHit);
+	// Beta Energy Diagnostic Hook
 	static void RecordBetaEnergyForAudit(const AActor* InOwner, const TCHAR* InEvent, int32 InPrevious, int32 InCurrent, uint64 InSerial, EActionType InActionType = EActionType::None);
 
+	// Burst Gauge Diagnostic Hook
 	static void RecordBurstGaugeForAudit(const AActor* InOwner, int32 InPrevious, int32 InCurrent, uint64 InResultSerial);
+
+	// Counter Attack Diagnostic Hook
 	static void RecordCounterAttackForAudit(const AActor* InOwner, const TCHAR* InEvent, uint64 InOpportunitySerial, uint32 InActionRequestSerial, int32 InPrevious, int32 InCurrent);
 };

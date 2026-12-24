@@ -64,10 +64,10 @@ public:
 	class UNiagaraSystem* HitVFXOverride = nullptr;
 
 	UPROPERTY(Transient)
-	double HitVFXHeightOffset = 0.;
+	class USoundBase* HitSFXOverride = nullptr;
 
 	UPROPERTY(Transient)
-	uint64 SourceActionGeneration = 0;
+	double HitVFXHeightOffset = 0.;
 
 	UPROPERTY(Transient)
 	float HitVFXScale = 1.f;
@@ -77,6 +77,9 @@ public:
 
 	UPROPERTY(Transient)
 	bool bSuppressSourceHitStop = false;
+
+	UPROPERTY(Transient)
+	uint64 SourceActionGeneration = 0;
 
 	UPROPERTY(Transient)
 	int32 HitIndex = 0;

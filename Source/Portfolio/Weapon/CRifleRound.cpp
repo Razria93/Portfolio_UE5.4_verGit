@@ -26,17 +26,14 @@ ACRifleRound::ACRifleRound()
 	}
 }
 
-void ACRifleRound::LaunchRound(const FShockwaveLaunchSettings& InSettings, const FVector& InDirection, AActor* InWeapon,
+void ACRifleRound::LaunchRound(const FProjectileLaunchSettings& InSettings, const FVector& InDirection, AActor* InWeapon,
 	const FActionDataKey& InActionDataKey, uint64 InSourceGeneration, bool bInBurstRound)
 {
 	bReflectableShot = bEnableParryReflection && InActionDataKey.ActionType == EActionType::ComboAttack
 		&& (InActionDataKey.ActionIndex == CActionIndexConstants::FirstActionIndex || bInBurstRound);
 	if (bReflectableShot)
 	{
-		IncomingFlight.Speed = InSettings.Speed;
-		IncomingFlight.Range = InSettings.Range;
-		IncomingFlight.CollisionHalfExtent = InSettings.CollisionHalfExtent;
-		IncomingFlight.bSuppressSourceHitStop = InSettings.bSuppressSourceHitStop;
+		IncomingFlight = InSettings;
 		IncomingDirection = InDirection;
 	}
 
@@ -47,7 +44,7 @@ void ACRifleRound::LaunchRound(const FShockwaveLaunchSettings& InSettings, const
 			collision->IgnoreActorWhenMoving(*it, true);
 	}
 
-	Launch(InSettings, InDirection, InWeapon, InActionDataKey, InSourceGeneration);
+	LaunchProjectile(InSettings, InDirection, InWeapon, InActionDataKey, InSourceGeneration);
 }
 
 void ACRifleRound::ReceiveCombatResultPacket(const FCombatResultPacket& InCombatResultPacket)
@@ -129,7 +126,7 @@ void ACRifleRound::LaunchReflection(ACPlayer& InPlayer, AActor* InShooter, uint6
 	key.ActionType = EActionType::Guard;
 	key.ActionIndex = CActionIndexConstants::GuardParryActionIndex;
 	FCombatSignalDebug::RecordProjectileForAudit(reflected, DamageWeaponType, TEXT("Reflected"), InParrySerial);
-	reflected->Launch(IncomingFlight, direction, nullptr, key, InParrySerial);
+	reflected->LaunchProjectile(IncomingFlight, direction, nullptr, key, InParrySerial);
 }
 
 void ACRifleRound::IgnoreOtherPawn(AActor* InActor)

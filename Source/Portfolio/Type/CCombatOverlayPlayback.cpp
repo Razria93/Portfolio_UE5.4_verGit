@@ -2,6 +2,21 @@
 #include "Components/MeshComponent.h"
 #include "Materials/MaterialInstanceDynamic.h"
 
+void UCombatOverlayLease::Release()
+{
+	bReleased = true;
+	if (!Mesh.IsValid() || Mesh->GetOverlayMaterial() != Instance) return;
+
+	UMaterialInterface* previous = Previous;
+	while (previous)
+	{
+		const UCombatOverlayLease* lease = Cast<UCombatOverlayLease>(previous->GetOuter());
+		if (!lease || lease->Instance != previous || lease->Mesh != Mesh || !lease->bReleased) break;
+		previous = lease->Previous;
+	}
+	Mesh->SetOverlayMaterial(previous);
+}
+
 bool FCombatOverlayPlayback::Start(UObject* InOuter, const TArray<UMeshComponent*>& InMeshes,
 	UMaterialInterface* InMaterial, FName InWeightParameter)
 {
@@ -16,13 +31,14 @@ bool FCombatOverlayPlayback::Start(UObject* InOuter, const TArray<UMeshComponent
 	{
 		if (!IsValid(mesh) || visited.Contains(mesh)) continue;
 		visited.Add(mesh);
-		UMaterialInstanceDynamic* instance = UMaterialInstanceDynamic::Create(InMaterial, InOuter);
+		UCombatOverlayLease* lease = NewObject<UCombatOverlayLease>(InOuter);
+		UMaterialInstanceDynamic* instance = UMaterialInstanceDynamic::Create(InMaterial, lease);
 		if (!instance) continue;
 		instance->SetScalarParameterValue(WeightParameter, 0.f);
-		FCombatOverlayLease& lease = Leases.AddDefaulted_GetRef();
-		lease.Mesh = mesh;
-		lease.Previous = mesh->GetOverlayMaterial();
-		lease.Instance = instance;
+		lease->Mesh = mesh;
+		lease->Previous = mesh->GetOverlayMaterial();
+		lease->Instance = instance;
+		Leases.Add(lease);
 		mesh->SetOverlayMaterial(instance);
 	}
 	return !Leases.IsEmpty();
@@ -33,22 +49,22 @@ void FCombatOverlayPlayback::SetWeight(float InWeight)
 	const float weight = FMath::IsFinite(InWeight) ? FMath::Clamp(InWeight, 0.f, 1.f) : 0.f;
 	for (int32 i = Leases.Num() - 1; i >= 0; --i)
 	{
-		FCombatOverlayLease& lease = Leases[i];
-		if (!lease.Mesh.IsValid() || lease.Mesh->GetOverlayMaterial() != lease.Instance)
+		UCombatOverlayLease* lease = Leases[i];
+		if (!lease->Mesh.IsValid() || lease->Mesh->GetOverlayMaterial() != lease->Instance)
 		{
 			// Another system took ownership. Do not retake it on the following tick.
+			lease->Release();
 			Leases.RemoveAtSwap(i);
 			continue;
 		}
-		lease.Instance->SetScalarParameterValue(WeightParameter, weight);
+		lease->Instance->SetScalarParameterValue(WeightParameter, weight);
 	}
 }
 
 void FCombatOverlayPlayback::Restore()
 {
-	for (const FCombatOverlayLease& lease : Leases)
-		if (lease.Mesh.IsValid() && lease.Mesh->GetOverlayMaterial() == lease.Instance)
-			lease.Mesh->SetOverlayMaterial(lease.Previous);
+	for (UCombatOverlayLease* lease : Leases)
+		lease->Release();
 	Leases.Reset();
 	WeightParameter = NAME_None;
 }

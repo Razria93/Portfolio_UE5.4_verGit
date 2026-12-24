@@ -12,8 +12,8 @@ class PORTFOLIO_API UCAction_Overdrive : public UCAction
 public:
 	FExecutionDecisionResult ResolveExecutionDecision(const FExecutionDecisionQuery& InQuery) const override;
 	bool AllowIntervention(const FExecutionInterventionQuery& InQuery) const override;
-	bool Activate();
 
 protected:
+	bool CommitStarted(uint64 InGeneration) override;
 	void CleanupRuntimeEffects() override;
 };

@@ -2,7 +2,7 @@
 
 #include "CoreMinimal.h"
 #include "GameFramework/Actor.h"
-#include "CGroundDashPresentation.generated.h"
+#include "CRushPresentation.generated.h"
 
 class ACharacter;
 class APlayerController;
@@ -17,17 +17,17 @@ class UWeaponTrailDataAsset;
 struct FCombatSignalTargetPacket;
 
 UCLASS()
-class PORTFOLIO_API ACGroundDashPresentation : public AActor
+class PORTFOLIO_API ACRushPresentation : public AActor
 {
 	GENERATED_BODY()
 
 public:
-	ACGroundDashPresentation();
+	ACRushPresentation();
 	void BeginPlay() override;
 	void Tick(float InDeltaTime) override;
 	void EndPlay(const EEndPlayReason::Type InReason) override;
 
-	static ACGroundDashPresentation* Find(const AActor& InOwner);
+	static ACRushPresentation* Find(const AActor& InOwner);
 	UAnimMontage* ResolveMontage(const UAnimMontage* InMontage) const;
 	bool IsReviewMontage(const UAnimMontage* InMontage) const { return InMontage && InMontage == ReviewMontage; }
 	bool SupportsCounterRush() const;

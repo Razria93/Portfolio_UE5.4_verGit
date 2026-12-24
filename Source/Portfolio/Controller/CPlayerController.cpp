@@ -3,8 +3,6 @@
 #include "ProjectGlobal.h"
 
 #include "Character/Player/CPlayer.h"
-#include "Component/CActionOrchestratorComponent.h"
-#include "Component/CDefenseComponent.h"
 #include "Component/CMovementComponent.h"
 #include "Component/CPlayerFeedbackComponent.h"
 #include "Component/CTargetHUDPresenterComponent.h"
@@ -17,6 +15,8 @@
 #include "Core/Debug/FDebugOverlayFocusRuntimeHelper.h"
 #endif
 #include "Type/CActionOrchestrationTypes.h"
+
+#include "Components/InputComponent.h"
 
 namespace
 {
@@ -156,8 +156,8 @@ void ACPlayerController::OnUnPossess()
 	}
 
 	CachedMovementRotationMode = EMovementRotationMode::None;
-	bWalkInputHeld = false;
 	bGroundDashInputPending = false;
+	bWalkInputHeld = false;
 	bSprintInputHeld = false;
 
 	Super::OnUnPossess();
@@ -211,10 +211,10 @@ void ACPlayerController::SetupInputComponent()
 	InputComponent->BindAction("Dodge", EInputEvent::IE_Pressed, this, &ACPlayerController::PressDodge);
 	InputComponent->BindAction("Counter", EInputEvent::IE_Pressed, this, &ACPlayerController::PressCounter);
 	InputComponent->BindAction("GroundDash", EInputEvent::IE_Pressed, this, &ACPlayerController::PressGroundDash);
+	InputComponent->BindAction("Slash", EInputEvent::IE_Pressed, this, &ACPlayerController::PressSlash);
 	InputComponent->BindAction("Triplet", EInputEvent::IE_Pressed, this, &ACPlayerController::PressTriplet);
 	InputComponent->BindAction("Shockwave", EInputEvent::IE_Pressed, this, &ACPlayerController::PressShockwave);
 	InputComponent->BindAction("ShieldBreaker", EInputEvent::IE_Pressed, this, &ACPlayerController::PressShieldBreaker);
-	InputComponent->BindAction("Slash", EInputEvent::IE_Pressed, this, &ACPlayerController::PressSlash);
 	InputComponent->BindAction("Overdrive", EInputEvent::IE_Pressed, this, &ACPlayerController::PressOverdrive);
 	InputComponent->BindAction("Execution", EInputEvent::IE_Pressed, this, &ACPlayerController::PressExecution);
 
@@ -378,27 +378,9 @@ void ACPlayerController::PressCounter()
 	ACPlayer* player = ResolveControlledPlayer(this);
 	if (!IsValid(player)) return;
 
-	const UCActionOrchestratorComponent* orchestrator = player->GetActionOrchestratorComp();
-	if (!IsValid(orchestrator)) return;
-
-	const UCDefenseComponent* defense = player->GetDefenseComp();
-	const uint64 rushSerial = IsValid(defense) ? defense->GetCounterRushSerial() : 0;
-	const uint64 attackSerial = player->GetReadyCounterAttackSerial();
-	EActionRequestRejectReason reason = EActionRequestRejectReason::None;
-
-	const bool bCounterAttackAvailable = attackSerial != 0
-		&& orchestrator->QueryCombatActionAvailability(ECombatActionIntent::CounterAttack, reason);
-	if (rushSerial != 0 && (!bCounterAttackAvailable || rushSerial > attackSerial)
-		&& orchestrator->QueryCombatActionAvailability(ECombatActionIntent::CounterRush, reason))
-	{
-		player->HandleCombatAction(ECombatActionIntent::CounterRush);
-		return;
-	}
-
-	if (bCounterAttackAvailable)
-	{
-		player->HandleCombatAction(ECombatActionIntent::CounterAttack);
-	}
+	const FCounterInputChoice choice = player->QueryCounterInput();
+	if (choice.bCanExecute)
+		player->HandleCombatAction(choice.Intent);
 }
 
 void ACPlayerController::PressGroundDash()

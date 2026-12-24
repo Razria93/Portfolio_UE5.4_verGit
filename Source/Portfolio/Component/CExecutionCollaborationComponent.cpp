@@ -64,6 +64,14 @@ bool UCExecutionCollaborationComponent::HasActiveExecutionSession() const
 	return ActiveContext.IsValidMinimal() && CollaborationState != EExecutionCollaborationState::None;
 }
 
+bool UCExecutionCollaborationComponent::IsInLethalExecutionHealthRange(const UCExecutionCollaborationComponent* InSource) const
+{
+	const float standardDamage = LethalCondition == EExecutionLethalCondition::HealthRatioOrStandardDamage && IsValid(InSource)
+		? InSource->ResolveStandardExecutionDamage()
+		: 0.f;
+	return CanResolveLethalExecutionOutcome(standardDamage);
+}
+
 FExecutionCollaborationRuntimeSnapshot UCExecutionCollaborationComponent::GetExecutionCollaborationRuntimeSnapshot() const
 {
 	FExecutionCollaborationRuntimeSnapshot snapshot;
@@ -166,7 +174,8 @@ bool UCExecutionCollaborationComponent::RequestCombatExecution()
 	sessionId.Serial = AllocateSessionSerial();
 
 	FExecutionCollaborationContext context;
-	if (!evaluation.Target->AcceptExecutionReservation(sessionId, evaluation.TargetSnapshot, evaluation.StandardExecutionDamage, context))
+	if (!evaluation.Target->AcceptExecutionReservation(
+		sessionId, evaluation.TargetSnapshot, evaluation.StandardExecutionDamage, evaluation.OutcomePolicy, context))
 	{
 		FExecutionCollaborationDebug::RecordStartTrace(OwnerCharacter_Injected, TEXT("SourceRequestRejected"), TEXT("TargetReservationRejected"));
 		return false;
@@ -412,7 +421,8 @@ bool UCExecutionCollaborationComponent::EvaluateExecutionStart(FExecutionStartEv
 		return false;
 	}
 
-	const EExecutionOutcomePolicy outcome = target->ResolveTargetExecutionOutcomePolicy();
+	OutEvaluation.StandardExecutionDamage = ResolveStandardExecutionDamage();
+	const EExecutionOutcomePolicy outcome = target->ResolveTargetExecutionOutcomePolicy(OutEvaluation.StandardExecutionDamage);
 	if (!CanResolveSourceExecutionAction(outcome, false, &OutEvaluation.FailureDetail)
 		|| !target->CanResolveTargetExecutionReaction(outcome, false, &OutEvaluation.FailureDetail))
 	{
@@ -438,7 +448,6 @@ bool UCExecutionCollaborationComponent::EvaluateExecutionStart(FExecutionStartEv
 		return false;
 	}
 
-	OutEvaluation.StandardExecutionDamage = ResolveStandardExecutionDamageForReservation();
 	float appliedDamage = 0.f;
 	if (!IsValid(target->CombatSignalTargetComp_Injected)
 		|| !target->CombatSignalTargetComp_Injected->TryResolveExecutionAppliedDamage(outcome, OutEvaluation.StandardExecutionDamage, appliedDamage))
@@ -617,7 +626,12 @@ void UCExecutionCollaborationComponent::HandleCombatTargetChanged(const FCombatT
 
 // Partner Coordination
 
-bool UCExecutionCollaborationComponent::AcceptExecutionReservation(const FExecutionSessionId& InSessionId, const FCombatTargetSnapshot& InTargetSnapshot, const float InStandardExecutionDamage, FExecutionCollaborationContext& OutContext)
+bool UCExecutionCollaborationComponent::AcceptExecutionReservation(
+	const FExecutionSessionId& InSessionId,
+	const FCombatTargetSnapshot& InTargetSnapshot,
+	const float InStandardExecutionDamage,
+	const EExecutionOutcomePolicy InExpectedOutcome,
+	FExecutionCollaborationContext& OutContext)
 {
 	OutContext = FExecutionCollaborationContext();
 
@@ -633,10 +647,10 @@ bool UCExecutionCollaborationComponent::AcceptExecutionReservation(const FExecut
 
 	if (!CanStartTargetExecution()) return false;
 
-	const EExecutionOutcomePolicy outcomePolicy = ResolveTargetExecutionOutcomePolicy();
-	if (outcomePolicy == EExecutionOutcomePolicy::None || outcomePolicy == EExecutionOutcomePolicy::Max)
+	const EExecutionOutcomePolicy outcomePolicy = ResolveTargetExecutionOutcomePolicy(InStandardExecutionDamage);
+	if (outcomePolicy != InExpectedOutcome)
 	{
-		FExecutionCollaborationDebug::RecordStartTrace(OwnerCharacter_Injected, TEXT("TargetReservationRejected"), TEXT("OutcomePolicyUnavailable"));
+		FExecutionCollaborationDebug::RecordStartTrace(OwnerCharacter_Injected, TEXT("TargetReservationRejected"), TEXT("OutcomeChangedBeforeReservation"));
 		return false;
 	}
 
@@ -1082,10 +1096,12 @@ bool UCExecutionCollaborationComponent::CanResolveSourceExecutionAction(const EE
 		return false;
 	}
 
-	if (InOutcomePolicy == EExecutionOutcomePolicy::Standard && prepared.ActionData.StandardExecutionDamage <= KINDA_SMALL_NUMBER)
+	if (InOutcomePolicy == EExecutionOutcomePolicy::Standard
+		&& (!FMath::IsFinite(prepared.ActionData.StandardExecutionDamage)
+			|| prepared.ActionData.StandardExecutionDamage <= KINDA_SMALL_NUMBER))
 	{
-		if (OutFailureDetail) *OutFailureDetail = TEXT("StandardExecutionDamageIsZero");
-		if (bLogFailure) FExecutionCollaborationDebug::RecordStartTrace(OwnerCharacter_Injected, TEXT("SourceDataRejected"), TEXT("StandardExecutionDamageIsZero"));
+		if (OutFailureDetail) *OutFailureDetail = TEXT("InvalidStandardExecutionDamage");
+		if (bLogFailure) FExecutionCollaborationDebug::RecordStartTrace(OwnerCharacter_Injected, TEXT("SourceDataRejected"), TEXT("InvalidStandardExecutionDamage"));
 		return false;
 	}
 
@@ -1117,7 +1133,7 @@ bool UCExecutionCollaborationComponent::CanResolveTargetExecutionReaction(const 
 	return true;
 }
 
-float UCExecutionCollaborationComponent::ResolveStandardExecutionDamageForReservation() const
+float UCExecutionCollaborationComponent::ResolveStandardExecutionDamage() const
 {
 	if (!IsValid(ActionComp_Injected)) return 0.f;
 
@@ -1192,16 +1208,17 @@ bool UCExecutionCollaborationComponent::IsSourceExecutionStartGeometryValid(cons
 
 // Outcome Policy
 
-EExecutionOutcomePolicy UCExecutionCollaborationComponent::ResolveTargetExecutionOutcomePolicy() const
+EExecutionOutcomePolicy UCExecutionCollaborationComponent::ResolveTargetExecutionOutcomePolicy(const float InStandardDamage) const
 {
-	return CanResolveLethalExecutionOutcome()
+	return CanResolveLethalExecutionOutcome(InStandardDamage)
 		? EExecutionOutcomePolicy::Lethal
 		: EExecutionOutcomePolicy::Standard;
 }
 
-bool UCExecutionCollaborationComponent::CanResolveLethalExecutionOutcome() const
+bool UCExecutionCollaborationComponent::CanResolveLethalExecutionOutcome(const float InStandardDamage) const
 {
-	if (LethalCondition != EExecutionLethalCondition::HealthRatio
+	const bool bCheckDamage = LethalCondition == EExecutionLethalCondition::HealthRatioOrStandardDamage;
+	if ((!bCheckDamage && LethalCondition != EExecutionLethalCondition::HealthRatio)
 		|| !IsValid(HealthComp_Injected)
 		|| !HealthComp_Injected->CanKill())
 	{
@@ -1211,8 +1228,11 @@ bool UCExecutionCollaborationComponent::CanResolveLethalExecutionOutcome() const
 	const float maxHealth = HealthComp_Injected->GetMaxHP();
 	if (maxHealth <= KINDA_SMALL_NUMBER) return false;
 
-	const float currentHealthRatio = HealthComp_Injected->GetCurrentHP() / maxHealth;
-	return currentHealthRatio <= LethalHealthRatio;
+	const float currentHealth = HealthComp_Injected->GetCurrentHP();
+	if (currentHealth / maxHealth <= LethalHealthRatio) return true;
+
+	return bCheckDamage && FMath::IsFinite(InStandardDamage)
+		&& InStandardDamage > KINDA_SMALL_NUMBER && currentHealth <= InStandardDamage;
 }
 
 // Execution Mapping
@@ -1257,7 +1277,7 @@ uint32 UCExecutionCollaborationComponent::AllocateSessionSerial()
 void UCExecutionCollaborationComponent::ResetActiveExecutionSession()
 {
 	if (!bIsSourceRole && CollaborationState == EExecutionCollaborationState::Committed && IsValid(HealthComp_Injected))
-		HealthComp_Injected->StartArmorBreakCountdown();
+		HealthComp_Injected->StartArmorBreakCountdown(ActiveContext.SessionId);
 
 	RestoreExecutionParticipantMovementIgnore();
 	ActiveContext = FExecutionCollaborationContext();

@@ -99,6 +99,9 @@ private:
 	FOutgoingHitVFXOverride OutgoingHitVFXOverride;
 
 	UPROPERTY(EditAnywhere, Category = "Feedback|Outgoing Contact")
+	TArray<FOutgoingHitVFXOverride> AdditionalOutgoingHitVFXOverrides;
+
+	UPROPERTY(EditAnywhere, Category = "Feedback|Outgoing Contact")
 	FOutgoingHitStopOverride OutgoingHitStopOverride;
 
 	UPROPERTY(EditAnywhere, Category = "Feedback|Outgoing Contact")
@@ -117,7 +120,7 @@ private:
 	float ShieldBreakOverlayDuration = 11.f / 18.f;
 
 	UPROPERTY(EditAnywhere, Category = "Feedback|Boss Break", meta = (ClampMin = "0.01", Units = "s"))
-	float ArmorBreakOverlayDuration = 0.20f;
+	float ArmorBreakOverlayDuration = 6.f / 18.f;
 
 private:
 	UPROPERTY(Transient)

@@ -1,13 +1,6 @@
 #include "Component/CActionComponent.h"
-#include "Notify/CCombatNotifyOwnership.h"
-#include "Animation/AnimMontage.h"
-#include "Animation/AnimInstance.h"
-#include "Component/CReactionFeedbackComponent.h"
 
 #include "ProjectGlobal.h"
-
-#include "Action/CAction_CounterAttack.h"
-#include "Action/CAction_CounterRush.h"
 
 #include "Component/CMovementComponent.h"
 #include "Component/CWeaponComponent.h"
@@ -22,6 +15,10 @@
 #include "Component/CReactionComponent.h"
 #include "Component/CActionFeedbackComponent.h"
 #include "Action/CAction.h"
+#include "Action/CAction_CounterAttack.h"
+#include "Action/CAction_CounterRush.h"
+#include "Action/CAction_Triplet.h"
+#include "Notify/CCombatNotifyOwnership.h"
 #include "Type/CActionTypes.h"
 #include "Type/CActionDataTypes.h"
 #include "Type/CActionFeedbackTypes.h"
@@ -33,6 +30,9 @@
 #include "Core/Debug/FDebugOverlaySnapshotStore.h"
 #include "Core/Profiling/CCombatCollisionProfilingCounters.h"
 
+#include "Animation/AnimInstance.h"
+#include "Animation/AnimMontage.h"
+#include "Components/SkeletalMeshComponent.h"
 #include "GameFramework/Character.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "Controller/CAIController.h"
@@ -79,6 +79,34 @@ void UCActionComponent::InitializeReferences(const FCharacterComponentReferences
 	ValidateRequiredComponentReferences();
 }
 
+// Component Reference Validation
+
+bool UCActionComponent::ValidateRequiredComponentReferences() const
+{
+	bool bValid = true;
+
+	const FRequiredReference requiredReferences[] =
+	{
+		{ OwnerCharacter_Injected, TEXT("ACharacter Owner") },
+		{ MovementComp_Injected, TEXT("UCMovementComponent") },
+		{ WeaponComp_Injected, TEXT("UCWeaponComponent") },
+		{ StateComp_Injected, TEXT("UCStateComponent") },
+		{ HealthComp_Injected, TEXT("UCHealthComponent") },
+		{ ObservableOverlayComp_Injected, TEXT("UCObservableOverlayComponent") },
+		{ CombatSignalSourceComp_Injected, TEXT("UCCombatSignalSourceComponent") },
+		{ ActionOrchestratorComp_Injected, TEXT("UCActionOrchestratorComponent") },
+		{ ReactionComp_Injected, TEXT("UCReactionComponent") },
+		{ ActionFeedbackComp_Injected, TEXT("UCActionFeedbackComponent") },
+	};
+
+	for (const FRequiredReference& reference : requiredReferences)
+	{
+		bValid &= FReferenceValidation::EnsureRequiredReference(reference.Object, reference.Label, OwnerCharacter_Injected, this);
+	}
+
+	return bValid;
+}
+
 // Lifecycle
 
 void UCActionComponent::BeginPlay()
@@ -118,91 +146,6 @@ void UCActionComponent::TickComponent(float DeltaTime, ELevelTick TickType, FAct
 	}
 }
 
-// Component Reference Validation
-
-bool UCActionComponent::ValidateRequiredComponentReferences() const
-{
-	bool bValid = true;
-
-	const FRequiredReference requiredReferences[] =
-	{
-		{ OwnerCharacter_Injected, TEXT("ACharacter Owner") },
-		{ MovementComp_Injected, TEXT("UCMovementComponent") },
-		{ WeaponComp_Injected, TEXT("UCWeaponComponent") },
-		{ StateComp_Injected, TEXT("UCStateComponent") },
-		{ HealthComp_Injected, TEXT("UCHealthComponent") },
-		{ ObservableOverlayComp_Injected, TEXT("UCObservableOverlayComponent") },
-		{ CombatSignalSourceComp_Injected, TEXT("UCCombatSignalSourceComponent") },
-		{ ActionOrchestratorComp_Injected, TEXT("UCActionOrchestratorComponent") },
-		{ ReactionComp_Injected, TEXT("UCReactionComponent") },
-		{ ActionFeedbackComp_Injected, TEXT("UCActionFeedbackComponent") },
-	};
-
-	for (const FRequiredReference& reference : requiredReferences)
-	{
-		bValid &= FReferenceValidation::EnsureRequiredReference(reference.Object, reference.Label, OwnerCharacter_Injected, this);
-	}
-
-	return bValid;
-}
-
-// Runtime Lifecycle
-
-void UCActionComponent::InitializeActionRuntime()
-{
-	BuildActionRuntimeMaps();
-	SetInitialActiveActionRuntimeState();
-}
-
-void UCActionComponent::UninitializeActionRuntime()
-{
-	ResetActiveActionRuntimeState();
-	ClearActionRuntimeMaps();
-}
-
-// Runtime Map
-
-void UCActionComponent::BuildActionRuntimeMaps()
-{
-	BuildActionDataMap(true);
-	BuildActionExecutorMap(true);
-}
-
-void UCActionComponent::ClearActionRuntimeMaps()
-{
-	ActionExecutorMap.Reset();
-	ActionDataMap.Reset();
-}
-
-// Active Runtime State
-
-void UCActionComponent::SetInitialActiveActionRuntimeState()
-{
-	ActiveActionGeneration = 0;
-
-	ClearPendingStartFacing();
-
-	ActiveActionType = EActionType::Idle;
-	ActiveWeaponActionPoseScopeHandle = 0;
-}
-
-void UCActionComponent::ResetActiveActionRuntimeState()
-{
-	RunActiveExecutionCleanup(TEXT("RuntimeReset"));
-	ActiveActionGeneration = 0;
-
-	ClearPendingStartFacing();
-
-	ReleaseActiveWeaponActionPoseScope();
-
-	ActiveActionType = EActionType::None;
-	ActiveActionIndex = INDEX_NONE;
-	ActiveActionRequestSerial = 0;
-	ActiveGroundDashAxis = FVector2D::ZeroVector;
-	ActiveActionData = FActionData();
-	ActiveActionExecutor = nullptr;
-}
-
 // Query
 
 bool UCActionComponent::IsActive() const
@@ -211,6 +154,15 @@ bool UCActionComponent::IsActive() const
 		&& ActiveActionType != EActionType::Idle
 		&& ActiveActionType != EActionType::All
 		&& ActiveActionType != EActionType::Max;
+}
+
+bool UCActionComponent::IsCurrentActionExecution(const UCAction* InAction, uint64 InGeneration) const
+{
+	return IsActive()
+		&& IsValid(InAction)
+		&& InAction == ActiveActionExecutor
+		&& InGeneration != 0
+		&& InGeneration == ActiveActionGeneration;
 }
 
 EActionType UCActionComponent::GetActiveActionType() const
@@ -283,15 +235,6 @@ bool UCActionComponent::CanCommitChain(const UCAction* InAction, const FActionDa
 	if (StateComp_Injected->GetCurrentExecutionState() != EExecutionState::Action) return false;
 
 	return true;
-}
-
-bool UCActionComponent::IsCurrentActionExecution(const UCAction* InAction, uint64 InGeneration) const
-{
-	return IsActive()
-		&& IsValid(InAction)
-		&& InAction == ActiveActionExecutor
-		&& InGeneration != 0
-		&& InGeneration == ActiveActionGeneration;
 }
 
 // Data Resolve
@@ -406,8 +349,7 @@ void UCActionComponent::HandleApplyActionStarted(const UCAction* InAction, const
 		return;
 	}
 
-	const auto* counter = Cast<UCAction_CounterAttack>(InAction);
-	PendingStartFacingTarget = IsValid(counter) ? counter->GetFacingTarget() : CombatTargetComp_Injected->GetCombatTargetActor();
+	PendingStartFacingTarget = ResolveActionFacingTarget();
 	PendingStartFacingGeneration = InActionGeneration;
 	FActionFacingDebug::Record(this, InActionGeneration, PendingStartFacingTarget.Get(), TEXT("Queued"), TEXT("None"));
 }
@@ -435,6 +377,8 @@ void UCActionComponent::HandleApplyActionFinished(const UCAction* InAction, uint
 	EndActiveAction(InFinishReason);
 }
 
+// Execution Cleanup
+
 bool UCActionComponent::RegisterActiveExecutionCleanup(
 	const UCAction* InAction, uint64 InGeneration, TUniqueFunction<void(const TCHAR*)> InCleanup)
 {
@@ -457,7 +401,7 @@ void UCActionComponent::RunActiveExecutionCleanup(const TCHAR* InReason)
 
 // Notify Routing
 
-void UCActionComponent::HandleActionNotifyCommand(EActionNotifyCommand InNotifyCommand)
+void UCActionComponent::HandleActionNotifyCommand(EActionNotifyCommand InNotifyCommand, const FAnimNotifyEventReference* InEventReference)
 {
 	if (InNotifyCommand == EActionNotifyCommand::None || InNotifyCommand == EActionNotifyCommand::Max)
 	{
@@ -472,7 +416,54 @@ void UCActionComponent::HandleActionNotifyCommand(EActionNotifyCommand InNotifyC
 		return;
 	}
 
+	// A queued commit can arrive after the same execution montage has restarted.
+	if (InNotifyCommand == EActionNotifyCommand::CommitExecution
+		&& (!InEventReference || !IsActiveActionType(EActionType::Execution) || !ResolveOwnedActionMontageInstance(*InEventReference)))
+	{
+		FActionComponentDebug::RecordActionNotifyCommandIgnoredForAudit(OwnerCharacter_Injected, activeExecutor, InNotifyCommand, TEXT("UnownedExecutionCommit"));
+		return;
+	}
+
 	activeExecutor->HandleNotifyCommand(InNotifyCommand);
+}
+
+void UCActionComponent::HandleActionFacingRefresh(const FAnimNotifyEventReference& InEventReference, float InLatestFacingPosition)
+{
+	const uint64 generation = ActiveActionGeneration;
+	if (!IsActive() || generation == 0 || generation == LastNotifyFacingGeneration) return;
+
+	const FAnimNotifyEvent* event = InEventReference.GetNotify();
+	const FAnimMontageInstance* instance = ResolveOwnedActionMontageInstance(InEventReference);
+	if (!event || !instance) return;
+
+	AActor* target = ResolveActionFacingTarget();
+	const float position = instance->GetPosition();
+	LastNotifyFacingGeneration = generation;
+	if (!FMath::IsFinite(position) || !FMath::IsFinite(InLatestFacingPosition)
+		|| position < event->GetTriggerTime() || position >= InLatestFacingPosition)
+	{
+		FActionFacingDebug::Record(this, generation, target, TEXT("Skipped"), TEXT("OutsideNotifyFacingWindow"), nullptr, nullptr, TEXT("Notify"));
+		return;
+	}
+
+	ApplyActionFacing(generation, target, TEXT("Notify"), ActiveActionData.StartFacingMaxAngle);
+}
+
+void UCActionComponent::HandleActionFacingTracking(const FAnimNotifyEventReference& InEventReference, float InFrameDeltaTime, float InMaxTrackingAngle)
+{
+	if (!IsActive() || ActiveActionGeneration == 0) return;
+	if (!FMath::IsFinite(InFrameDeltaTime) || InFrameDeltaTime <= 0.f) return;
+
+	const FAnimNotifyEvent* event = InEventReference.GetNotify();
+	const FAnimMontageInstance* instance = ResolveOwnedActionMontageInstance(InEventReference);
+	if (!event || !instance) return;
+
+	const float position = instance->GetPosition();
+	if (!FMath::IsFinite(position) || position < event->GetTriggerTime() || position >= event->GetEndTriggerTime()) return;
+
+	AActor* target = ResolveActionFacingTarget();
+	const float maxAngle = InMaxTrackingAngle > 0.f ? InMaxTrackingAngle : ActiveActionData.StartFacingMaxAngle;
+	ApplyActionFacing(ActiveActionGeneration, target, TEXT("TrackingWindow"), maxAngle, InFrameDeltaTime);
 }
 
 void UCActionComponent::HandleActionAllowInterventionWindowBegin(FName InWindowKey)
@@ -595,45 +586,6 @@ void UCActionComponent::HandleActionFeedbackWindowEnd(FName InTriggerKey)
 	activeExecutor->HandleNotifyFeedback(EActionFeedbackTiming::TriggerWindowEnd, InTriggerKey);
 }
 
-void UCActionComponent::HandleActionFacingRefresh(const FAnimNotifyEventReference& InEventReference, float InLatestFacingPosition)
-{
-	const uint64 generation = ActiveActionGeneration;
-	if (!IsActive() || generation == 0 || generation == LastNotifyFacingGeneration) return;
-
-	const FAnimNotifyEvent* event = InEventReference.GetNotify();
-	const FAnimMontageInstance* instance = ResolveOwnedActionMontageInstance(InEventReference);
-	if (!event || !instance) return;
-
-	AActor* target = ResolveActionFacingTarget();
-	const float position = instance->GetPosition();
-	LastNotifyFacingGeneration = generation;
-	if (!FMath::IsFinite(position) || !FMath::IsFinite(InLatestFacingPosition)
-		|| position < event->GetTriggerTime() || position >= InLatestFacingPosition)
-	{
-		FActionFacingDebug::Record(this, generation, target, TEXT("Skipped"), TEXT("OutsideNotifyFacingWindow"), nullptr, nullptr, TEXT("Notify"));
-		return;
-	}
-
-	ApplyActionFacing(generation, target, TEXT("Notify"), ActiveActionData.StartFacingMaxAngle);
-}
-
-void UCActionComponent::HandleActionFacingTracking(const FAnimNotifyEventReference& InEventReference, float InFrameDeltaTime, float InMaxTrackingAngle)
-{
-	if (!IsActive() || ActiveActionGeneration == 0) return;
-	if (!FMath::IsFinite(InFrameDeltaTime) || InFrameDeltaTime <= 0.f) return;
-
-	const FAnimNotifyEvent* event = InEventReference.GetNotify();
-	const FAnimMontageInstance* instance = ResolveOwnedActionMontageInstance(InEventReference);
-	if (!event || !instance) return;
-
-	const float position = instance->GetPosition();
-	if (!FMath::IsFinite(position) || position < event->GetTriggerTime() || position >= event->GetEndTriggerTime()) return;
-
-	AActor* target = ResolveActionFacingTarget();
-	const float maxAngle = InMaxTrackingAngle > 0.f ? InMaxTrackingAngle : ActiveActionData.StartFacingMaxAngle;
-	ApplyActionFacing(ActiveActionGeneration, target, TEXT("TrackingWindow"), maxAngle, InFrameDeltaTime);
-}
-
 void UCActionComponent::HandleActionCollisionWindowBegin(FName InCollisionName, const FAnimNotifyEventReference* InNotify, int32 InHitIndex)
 {
 	if (!IsValid(WeaponComp_Injected))
@@ -656,9 +608,8 @@ void UCActionComponent::HandleActionCollisionWindowBegin(FName InCollisionName, 
 		? ActiveActionGeneration : 0;
 	if (sourceGeneration != 0 && ActiveActionType == EActionType::Triplet && InHitIndex > 0)
 	{
-		// A branching state can re-enter at its end while hit-stop holds the montage position.
-		if (InHitIndex <= LastTripletCollisionHitIndex) return;
-		LastTripletCollisionHitIndex = InHitIndex;
+		UCAction_Triplet* triplet = Cast<UCAction_Triplet>(activeExecutor);
+		if (!triplet || !triplet->TryBeginHitWindow(sourceGeneration, InHitIndex)) return;
 	}
 
 	WeaponComp_Injected->OpenCollisionWindow(InCollisionName, sourceGeneration, sourceGeneration != 0 ? InHitIndex : 0);
@@ -756,6 +707,63 @@ void UCActionComponent::BroadcastActionEvent(EActionType InType, int32 InIndex, 
 	}
 }
 
+// Runtime Lifecycle
+
+void UCActionComponent::InitializeActionRuntime()
+{
+	BuildActionRuntimeMaps();
+	SetInitialActiveActionRuntimeState();
+}
+
+void UCActionComponent::UninitializeActionRuntime()
+{
+	ResetActiveActionRuntimeState();
+	ClearActionRuntimeMaps();
+}
+
+// Runtime Map
+
+void UCActionComponent::BuildActionRuntimeMaps()
+{
+	BuildActionDataMap(true);
+	BuildActionExecutorMap(true);
+}
+
+void UCActionComponent::ClearActionRuntimeMaps()
+{
+	ActionExecutorMap.Reset();
+	ActionDataMap.Reset();
+}
+
+// Active Runtime State
+
+void UCActionComponent::SetInitialActiveActionRuntimeState()
+{
+	ActiveActionGeneration = 0;
+
+	ClearPendingStartFacing();
+
+	ActiveActionType = EActionType::Idle;
+	ActiveWeaponActionPoseScopeHandle = 0;
+}
+
+void UCActionComponent::ResetActiveActionRuntimeState()
+{
+	RunActiveExecutionCleanup(TEXT("RuntimeReset"));
+	ActiveActionGeneration = 0;
+
+	ClearPendingStartFacing();
+
+	ReleaseActiveWeaponActionPoseScope();
+
+	ActiveActionType = EActionType::None;
+	ActiveActionIndex = INDEX_NONE;
+	ActiveActionRequestSerial = 0;
+	ActiveActionData = FActionData();
+	ActiveActionExecutor = nullptr;
+	ActiveGroundDashAxis = FVector2D::ZeroVector;
+}
+
 // Data Build
 
 void UCActionComponent::BuildActionDataMap(bool bRebuildAll)
@@ -834,9 +842,9 @@ FCharacterComponentReferences UCActionComponent::BuildActionExecutorReferences()
 	references.ActionFeedbackComponent = ActionFeedbackComp_Injected;
 	references.ReactionFeedbackComponent = ReactionFeedbackComp_Injected;
 	references.DefenseComponent = DefenseComp_Injected;
+	references.CombatTargetComponent = CombatTargetComp_Injected;
 	references.ExecutionCollaborationComponent = ExecutionCollaborationComp_Injected;
 	references.MovementComponent = MovementComp_Injected;
-	references.CombatTargetComponent = CombatTargetComp_Injected;
 
 	return references;
 }
@@ -1136,7 +1144,6 @@ void UCActionComponent::AdvanceActionGeneration()
 		++NextActionGeneration;
 
 	ActiveActionGeneration = NextActionGeneration;
-	LastTripletCollisionHitIndex = 0;
 }
 
 uint64 UCActionComponent::SetActiveActionContext(const FActionExecutionContext& InContext)
@@ -1152,9 +1159,9 @@ uint64 UCActionComponent::SetActiveActionContext(const FActionExecutionContext& 
 	ActiveActionIndex = InContext.ActionData.ActionDataKey.ActionIndex;
 	ActiveActionData = InContext.ActionData;
 	ActiveActionExecutor = InContext.ActionExecutor;
+	ActiveGroundDashAxis = InContext.GroundDashAxis;
 
 	ActiveActionRequestSerial = InContext.ActionRequestSerial;
-	ActiveGroundDashAxis = InContext.GroundDashAxis;
 
 	if (OnActionTypeChanged.IsBound())
 	{
@@ -1180,9 +1187,9 @@ void UCActionComponent::ClearActiveActionContext()
 	ActiveActionIndex = INDEX_NONE;
 	ActiveActionData = FActionData();
 	ActiveActionExecutor = nullptr;
+	ActiveGroundDashAxis = FVector2D::ZeroVector;
 
 	ActiveActionRequestSerial = 0;
-	ActiveGroundDashAxis = FVector2D::ZeroVector;
 
 	if (OnActionTypeChanged.IsBound())
 	{
@@ -1190,7 +1197,7 @@ void UCActionComponent::ClearActiveActionContext()
 	}
 }
 
-// Start Facing
+// Action Facing
 
 void UCActionComponent::ApplyPendingStartFacing()
 {

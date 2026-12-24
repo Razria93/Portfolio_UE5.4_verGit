@@ -23,10 +23,13 @@ bool UCAction_Overdrive::AllowIntervention(const FExecutionInterventionQuery& In
 	return InQuery.IsValidMinimal() && InQuery.IncomingPart.IsReactionParticipant();
 }
 
-bool UCAction_Overdrive::Activate()
+bool UCAction_Overdrive::CommitStarted(uint64 InGeneration)
 {
 	ACPlayer* player = Cast<ACPlayer>(OwnerCharacter_Injected);
-	return IsActive() && IsValid(player) && player->TryActivateOverdrive(ActionRequestSerial_Cached);
+	if (!IsValid(player) || !IsValid(WeaponComp_Injected)
+		|| !WeaponComp_Injected->CheckCurrentWeaponType(EWeaponType::Sword)) return false;
+
+	return player->TryActivateOverdrive(ActionRequestSerial_Cached);
 }
 
 void UCAction_Overdrive::CleanupRuntimeEffects()

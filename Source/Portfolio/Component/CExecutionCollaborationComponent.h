@@ -36,7 +36,7 @@ private:
 	UPROPERTY(EditAnywhere, Category = "Execution|Outcome")
 	EExecutionLethalCondition LethalCondition = EExecutionLethalCondition::Disabled;
 
-	UPROPERTY(EditAnywhere, Category = "Execution|Outcome", meta = (ClampMin = 0.0, ClampMax = 1.0, EditCondition = "LethalCondition == EExecutionLethalCondition::HealthRatio"))
+	UPROPERTY(EditAnywhere, Category = "Execution|Outcome", meta = (ClampMin = 0.0, ClampMax = 1.0, EditCondition = "LethalCondition == EExecutionLethalCondition::HealthRatio || LethalCondition == EExecutionLethalCondition::HealthRatioOrStandardDamage"))
 	float LethalHealthRatio = 0.25f;
 
 	// Active Session Runtime
@@ -98,7 +98,7 @@ public:
 	// Query
 	bool HasActiveExecutionSession() const;
 	// Target health policy only; does not imply an executable opportunity or reserve it.
-	bool IsInLethalExecutionHealthRange() const { return CanResolveLethalExecutionOutcome(); }
+	bool IsInLethalExecutionHealthRange(const UCExecutionCollaborationComponent* InSource = nullptr) const;
 
 	EExecutionCollaborationState GetExecutionCollaborationState() const { return CollaborationState; }
 	FExecutionCollaborationRuntimeSnapshot GetExecutionCollaborationRuntimeSnapshot() const;
@@ -144,7 +144,12 @@ private:
 	void HandleCombatTargetChanged(const FCombatTargetChange& InChange);
 
 	// Partner Coordination
-	bool AcceptExecutionReservation(const FExecutionSessionId& InSessionId, const FCombatTargetSnapshot& InTargetSnapshot, float InStandardExecutionDamage, FExecutionCollaborationContext& OutContext);
+	bool AcceptExecutionReservation(
+		const FExecutionSessionId& InSessionId,
+		const FCombatTargetSnapshot& InTargetSnapshot,
+		float InStandardExecutionDamage,
+		EExecutionOutcomePolicy InExpectedOutcome,
+		FExecutionCollaborationContext& OutContext);
 	void ReceivePartnerSourceActionTerminal(const FExecutionSessionId& InSessionId);
 	void ReceivePartnerTargetReactionTerminal(const FExecutionSessionId& InSessionId);
 	void ReceivePartnerCommit(const FExecutionSessionId& InSessionId);
@@ -178,14 +183,14 @@ private:
 	// Execution Data
 	bool CanResolveSourceExecutionAction(EExecutionOutcomePolicy InOutcomePolicy, bool bLogFailure = true, FString* OutFailureDetail = nullptr) const;
 	bool CanResolveTargetExecutionReaction(EExecutionOutcomePolicy InOutcomePolicy, bool bLogFailure = true, FString* OutFailureDetail = nullptr) const;
-	float ResolveStandardExecutionDamageForReservation() const;
+	float ResolveStandardExecutionDamage() const;
 
 	// Start Geometry
 	bool IsSourceExecutionStartGeometryValid(const FCombatTargetSnapshot& InTargetSnapshot, bool bLogFailure = true, FString* OutFailureDetail = nullptr) const;
 
 	// Outcome Policy
-	EExecutionOutcomePolicy ResolveTargetExecutionOutcomePolicy() const;
-	bool CanResolveLethalExecutionOutcome() const;
+	EExecutionOutcomePolicy ResolveTargetExecutionOutcomePolicy(float InStandardDamage) const;
+	bool CanResolveLethalExecutionOutcome(float InStandardDamage) const;
 
 	// Execution Mapping
 	EReactionType GetPrimaryReactionType() const;

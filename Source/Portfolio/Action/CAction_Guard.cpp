@@ -203,6 +203,9 @@ void UCAction_Guard::Complete()
 		break;
 
 	case EGuardActionPhase::Out:
+		// Normal completion clears the generation before broadcasting the action change.
+		// A listener may already have started the next guard on the same executor.
+		if (ActionComp_Injected->GetActiveActionGeneration() != 0) break;
 		ActionComp_Injected->ApplyOverlayEvent(FObservableOverlayEventContext(EObservableOverlayEventType::GuardLifecycleCompleted));
 		break;
 
@@ -308,6 +311,9 @@ bool UCAction_Guard::WantIntervention(const FExecutionInterventionQuery& InQuery
 
 	const EGuardActionPhase activeGuardPhase = ResolveGuardActionPhase(activeContext.ActionDataKey);
 	const EGuardActionPhase incomingGuardPhase = ResolveGuardActionPhase(incomingContext.ActionDataKey);
+
+	if (activeContext.ActionDataKey.ActionType == EActionType::ComboAttack && incomingGuardPhase == EGuardActionPhase::In)
+		return guardOverlaySnapshot.bCanStartGuard;
 
 	if (activeGuardPhase == EGuardActionPhase::Out && incomingGuardPhase == EGuardActionPhase::In && guardOverlaySnapshot.bCanStartGuard)
 	{

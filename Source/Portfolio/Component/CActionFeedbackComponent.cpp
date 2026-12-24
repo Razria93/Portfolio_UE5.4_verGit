@@ -125,6 +125,21 @@ bool UCActionFeedbackComponent::CanPlayActionFeedback(const FActionFeedbackReque
 
 // Matching
 
+UMaterialInterface* UCActionFeedbackComponent::FindWeaponGlowMaterial(const FActionFeedbackMatchKey& InMatch) const
+{
+	UMaterialInterface* material = nullptr;
+	EActionFeedbackMatchTier bestTier = EActionFeedbackMatchTier::None;
+	for (const FWeaponGlowMaterial& entry : WeaponGlowMaterials)
+	{
+		const EActionFeedbackMatchTier tier = entry.Match.CalculateMatchTier(InMatch);
+		if (tier <= bestTier || !IsValid(entry.Material)) continue;
+
+		bestTier = tier;
+		material = entry.Material;
+	}
+	return material;
+}
+
 EActionFeedbackMatchTier UCActionFeedbackComponent::CalculateMatchTier(const FActionFeedbackMatchKey& InDataKey, EActionFeedbackTiming InDataTiming, FName InDataTriggerKey, const FActionFeedbackRequest& InActionFeedbackRequest) const
 {
 	if (InDataTiming != InActionFeedbackRequest.ActionFeedbackTiming)
@@ -308,13 +323,13 @@ void UCActionFeedbackComponent::ExecutePreparationOverlay(const FActionFeedbackR
 	}
 	if (InActionFeedbackRequest.ActionFeedbackTiming != EActionFeedbackTiming::TriggerWindowBegin) return;
 
-	UMaterialInterface* material = PreparationOverlayMaterial;
 	const FActionFeedbackMatchKey& actionMatch = InActionFeedbackRequest.ActionFeedbackMatchKey;
+	UMaterialInterface* material = key == WeaponPreparationKey ? FindWeaponGlowMaterial(actionMatch) : nullptr;
 	if (key == BodyPreparationKey && IsValid(BodyPreparationOverlayMaterial))
 	{
 		material = BodyPreparationOverlayMaterial;
 	}
-	else if (IsValid(PreparationOverlayMaterialOverride))
+	else if (!material && IsValid(PreparationOverlayMaterialOverride))
 	{
 		const bool bMatchesOverride = PreparationOverlayOverrideMatch.CalculateMatchTier(actionMatch) != EActionFeedbackMatchTier::None;
 		const bool bMatchesWeaponOverride = key == WeaponPreparationKey
@@ -327,6 +342,7 @@ void UCActionFeedbackComponent::ExecutePreparationOverlay(const FActionFeedbackR
 			material = PreparationOverlayMaterialOverride;
 		}
 	}
+	if (!material) material = PreparationOverlayMaterial;
 	if (!IsValid(material)) return;
 
 	TArray<UMeshComponent*> meshes;

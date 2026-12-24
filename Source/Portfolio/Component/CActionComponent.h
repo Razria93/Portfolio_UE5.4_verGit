@@ -84,29 +84,28 @@ private:
 	uint32 ActiveActionRequestSerial = 0;
 
 	UPROPERTY(Transient)
-	FVector2D ActiveGroundDashAxis = FVector2D::ZeroVector;
-
-	UPROPERTY(Transient)
 	FActionData ActiveActionData = FActionData();
 
 	UPROPERTY(Transient)
 	class UCAction* ActiveActionExecutor = nullptr;
 
+	UPROPERTY(Transient)
+	FVector2D ActiveGroundDashAxis = FVector2D::ZeroVector;
+
 	// Execution Generation
 	uint64 ActiveActionGeneration = 0;
 	uint64 NextActionGeneration = 0;
-	int32 LastTripletCollisionHitIndex = 0;
 
 	// Execution Cleanup
 	TUniqueFunction<void(const TCHAR*)> ActiveExecutionCleanup;
 	uint64 ActiveExecutionCleanupGeneration = 0;
 
-	// Start Facing Runtime
+	// Action Facing Runtime
 	uint64 PendingStartFacingGeneration = 0;
 	TWeakObjectPtr<AActor> PendingStartFacingTarget;
 	uint64 LastNotifyFacingGeneration = 0;
 
-	// Action Pose Scope
+	// Weapon Action Pose Scope
 	UPROPERTY(Transient)
 	uint32 ActiveWeaponActionPoseScopeHandle = 0;
 
@@ -166,6 +165,10 @@ public:
 	// Component Reference
 	void InitializeReferences(const FCharacterComponentReferences& InReferences);
 
+private:
+	// Component Reference Validation
+	bool ValidateRequiredComponentReferences() const;
+
 protected:
 	// Lifecycle
 	void BeginPlay() override;
@@ -181,11 +184,11 @@ public:
 	EActionType GetActiveActionType() const;
 	int32 GetActiveActionIndex() const;
 	uint32 GetActiveActionRequestSerial() const;
-	const FVector2D& GetActiveGroundDashAxis() const { return ActiveGroundDashAxis; }
 	uint64 GetActiveActionGeneration() const { return ActiveActionGeneration; }
 	uint32 GetActiveWeaponActionPoseScopeHandle() const;
 	bool GetActiveActionData(FActionData& OutData) const;
 	class UCAction* GetActiveActionExecutor() const;
+	const FVector2D& GetActiveGroundDashAxis() const { return ActiveGroundDashAxis; }
 
 	bool FindPreparedActionContext(const FActionDataKey& InKey, FActionExecutionContext& OutContext) const;
 	bool CanCommitChain(const UCAction* InAction, const FActionData& InData) const;
@@ -216,7 +219,9 @@ private:
 
 public:
 	// Notify Routing
-	void HandleActionNotifyCommand(EActionNotifyCommand InNotifyCommand);
+	void HandleActionNotifyCommand(EActionNotifyCommand InNotifyCommand, const struct FAnimNotifyEventReference* InEventReference = nullptr);
+	void HandleActionFacingRefresh(const struct FAnimNotifyEventReference& InEventReference, float InLatestFacingPosition);
+	void HandleActionFacingTracking(const struct FAnimNotifyEventReference& InEventReference, float InFrameDeltaTime, float InMaxTrackingAngle);
 
 	void HandleActionAllowInterventionWindowBegin(FName InWindowKey);
 	void HandleActionAllowInterventionWindowEnd(FName InWindowKey);
@@ -227,8 +232,6 @@ public:
 		const FAnimNotifyEventReference& InEventReference, bool bInAllowBlendOut);
 	void HandleActionFeedbackWindowEnd(FName InTriggerKey);
 
-	void HandleActionFacingRefresh(const struct FAnimNotifyEventReference& InEventReference, float InLatestFacingPosition);
-	void HandleActionFacingTracking(const struct FAnimNotifyEventReference& InEventReference, float InFrameDeltaTime, float InMaxTrackingAngle);
 	void HandleActionCollisionWindowBegin(FName InCollisionName, const FAnimNotifyEventReference* InNotify = nullptr, int32 InHitIndex = 0);
 	void HandleActionCollisionWindowEnd();
 
@@ -244,10 +247,6 @@ public:
 public:
 	// Event Broadcast
 	void BroadcastActionEvent(EActionType InType, int32 InIndex, uint32 InActionRequestSerial, EActionEventType InEventType);
-
-private:
-	// Component Reference Validation
-	bool ValidateRequiredComponentReferences() const;
 
 private:
 	// Runtime Lifecycle
@@ -298,7 +297,7 @@ private:
 	void ClearActiveActionContext();
 
 private:
-	// Start Facing
+	// Action Facing
 	void ApplyPendingStartFacing();
 	const struct FAnimMontageInstance* ResolveOwnedActionMontageInstance(
 		const struct FAnimNotifyEventReference& InEventReference, bool bInAllowBlendOut = false) const;

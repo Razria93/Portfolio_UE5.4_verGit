@@ -4,6 +4,7 @@
 #include "Reaction/CReaction_PerfectDodge.h"
 #include "Component/CActionComponent.h"
 #include "Component/CReactionComponent.h"
+#include "Component/CActionFeedbackComponent.h"
 #include "Component/CReactionFeedbackComponent.h"
 #include "Component/CCombatSignalSourceComponent.h"
 #include "Component/CWeaponComponent.h"
@@ -35,6 +36,53 @@ namespace DodgeAssetValidation
 		{
 			Error = Reason;
 			return false;
+		}
+
+		bool ValidateStellarGlow(AActor* InDefaults, const UCReactionFeedbackComponent* InFeedback,
+			UMaterialInterface* InBody, UMaterialInterface* InWeapon, FString& OutError)
+		{
+			const auto* actions = InDefaults->FindComponentByClass<UCActionFeedbackComponent>();
+			if (!actions) return Fail(OutError, TEXT("Stellar requires action feedback for weapon preparation."));
+
+			const auto& entries = ReadField<TArray<FWeaponGlowMaterial>>(actions, TEXT("WeaponGlowMaterials"));
+			TArray<UMaterialInterface*> materials = { InBody, InWeapon, ReadObject<UMaterialInterface>(InFeedback, TEXT("OverdriveWeaponMaterial")) };
+			TArray<FActionFeedbackMatchKey> matches;
+			for (const FWeaponGlowMaterial& entry : entries)
+			{
+				if (matches.Contains(entry.Match)) return Fail(OutError, TEXT("Duplicate weapon preparation glow key."));
+				matches.Add(entry.Match);
+			}
+
+			for (const EActionType type : { EActionType::Triplet, EActionType::Slash, EActionType::Shockwave })
+			{
+				const auto* entry = entries.FindByPredicate([type](const FWeaponGlowMaterial& candidate)
+				{
+					return candidate.Match.ActionType == type && candidate.Match.ActionIndex == 0;
+				});
+				if (!entry) return Fail(OutError, TEXT("Missing exact Stellar beta glow key at index 0."));
+				materials.Add(entry->Material.Get());
+			}
+
+			if (!ReadField<bool>(InFeedback, TEXT("bOverrideCounterRushGlow"))
+				|| ReadField<FName>(InFeedback, TEXT("GlowWeightParameter")) != TEXT("Alpha"))
+				return Fail(OutError, TEXT("Check Stellar rush override and glow weight parameter."));
+
+			TSet<UMaterialInterface*> seen;
+			for (UMaterialInterface* material : materials)
+			{
+				if (!IsValid(material) || seen.Contains(material))
+					return Fail(OutError, TEXT("Stellar glow slots require six distinct materials."));
+
+				float scalar = 0.f;
+				FLinearColor color;
+				if (!material->GetScalarParameterValue(FMaterialParameterInfo(TEXT("Alpha")), scalar)
+					|| !material->GetScalarParameterValue(FMaterialParameterInfo(TEXT("GlowIntensity")), scalar)
+					|| !material->GetVectorParameterValue(FMaterialParameterInfo(TEXT("Color")), color))
+					return Fail(OutError, FString::Printf(TEXT("Missing glow parameters on %s."), *material->GetPathName()));
+
+				seen.Add(material);
+			}
+			return true;
 		}
 	}
 
@@ -120,9 +168,10 @@ namespace DodgeAssetValidation
 		const auto* Source = Defaults->FindComponentByClass<UCCombatSignalSourceComponent>();
 		const auto* Feedback = Defaults->FindComponentByClass<UCReactionFeedbackComponent>();
 		if (!Reactions || !Actions || !Source || !Feedback) return Fail(Error, TEXT("Missing reaction/action/combat source/feedback component."));
-		const auto* Body = ReadObject<UMaterialInterface>(Feedback, TEXT("PerfectBodyMaterial"));
-		const auto* Weapon = ReadObject<UMaterialInterface>(Feedback, TEXT("CounterWeaponMaterial"));
+		auto* Body = ReadObject<UMaterialInterface>(Feedback, TEXT("PerfectBodyMaterial"));
+		auto* Weapon = ReadObject<UMaterialInterface>(Feedback, TEXT("CounterWeaponMaterial"));
 		if (!IsValid(Body) || !IsValid(Weapon)) return Fail(Error, TEXT("PerfectBodyMaterial and CounterWeaponMaterial must reference valid materials."));
+		if (bRequireStellarSetup && !ValidateStellarGlow(Defaults, Feedback, Body, Weapon, Error)) return false;
 		UE_LOG(LogTemp, Display, TEXT("DodgeAssets current %s body=%s weapon=%s"), *Defaults->GetPathName(), *Body->GetPathName(), *Weapon->GetPathName());
 		const auto& Parts = ReadField<TArray<FName>>(Feedback, TEXT("PerfectBodyParts"));
 		if (bRequireStellarSetup && (!Parts.Contains(TEXT("HEAD")) || !Parts.Contains(TEXT("NECK"))))

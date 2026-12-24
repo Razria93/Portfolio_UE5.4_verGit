@@ -1,4 +1,4 @@
-#include "Action/CGroundDashPresentation.h"
+#include "Action/CRushPresentation.h"
 
 #include "Component/CWeaponComponent.h"
 #include "Component/CWeaponTrailComponent.h"
@@ -75,7 +75,7 @@ namespace
 	}
 }
 
-ACGroundDashPresentation::ACGroundDashPresentation()
+ACRushPresentation::ACRushPresentation()
 {
 	PrimaryActorTick.bCanEverTick = true;
 	PrimaryActorTick.bStartWithTickEnabled = false;
@@ -95,7 +95,7 @@ ACGroundDashPresentation::ACGroundDashPresentation()
 	ImpactSurface->TranslucencySortPriority = 4;
 }
 
-void ACGroundDashPresentation::BeginPlay()
+void ACRushPresentation::BeginPlay()
 {
 	Super::BeginPlay();
 
@@ -105,7 +105,7 @@ void ACGroundDashPresentation::BeginPlay()
 	}
 }
 
-void ACGroundDashPresentation::Tick(float InDeltaTime)
+void ACRushPresentation::Tick(float InDeltaTime)
 {
 	Super::Tick(InDeltaTime);
 	ACharacter* player = Player.Get();
@@ -139,34 +139,34 @@ void ACGroundDashPresentation::Tick(float InDeltaTime)
 	if (!Generation && StopTime < 0.f && !Launch && ImpactTime < 0.f) Clear();
 }
 
-void ACGroundDashPresentation::EndPlay(const EEndPlayReason::Type InReason)
+void ACRushPresentation::EndPlay(const EEndPlayReason::Type InReason)
 {
 	Clear();
 	Super::EndPlay(InReason);
 }
 
-ACGroundDashPresentation* ACGroundDashPresentation::Find(const AActor& InOwner)
+ACRushPresentation* ACRushPresentation::Find(const AActor& InOwner)
 {
 	UWorld* world = InOwner.GetWorld();
 	if (!world) return nullptr;
-	for (TActorIterator<ACGroundDashPresentation> actor(world); actor; ++actor)
+	for (TActorIterator<ACRushPresentation> actor(world); actor; ++actor)
 		return *actor;
 	return nullptr;
 }
 
-UAnimMontage* ACGroundDashPresentation::ResolveMontage(const UAnimMontage* InMontage) const
+UAnimMontage* ACRushPresentation::ResolveMontage(const UAnimMontage* InMontage) const
 {
 	return SourceMontage && InMontage == SourceMontage && LaunchSystem && ImpactRingSystem && WeaponTrails
 		&& TailMaterial && ImpactMaterial && FocusMaterial ? ReviewMontage.Get() : nullptr;
 }
 
-bool ACGroundDashPresentation::SupportsCounterRush() const
+bool ACRushPresentation::SupportsCounterRush() const
 {
 	return bUseCounterRushPresentation && bUsePreparedFocusBlendable && LaunchSystem && ImpactRingSystem
 		&& TailMaterial && ImpactMaterial && FocusMaterial;
 }
 
-void ACGroundDashPresentation::Start(ACharacter& InOwner, AActor& InTarget, uint64 InGeneration,
+void ACRushPresentation::Start(ACharacter& InOwner, AActor& InTarget, uint64 InGeneration,
 	int32 InMontageId, const FVector& InDirection, float InTravelSpeed, UAnimMontage* InCounterRushMontage)
 {
 	Clear();
@@ -207,7 +207,7 @@ void ACGroundDashPresentation::Start(ACharacter& InOwner, AActor& InTarget, uint
 	SetActorTickEnabled(true);
 }
 
-void ACGroundDashPresentation::Stop(uint64 InGeneration)
+void ACRushPresentation::Stop(uint64 InGeneration)
 {
 	if (!InGeneration || Generation != InGeneration) return;
 	Generation = 0;
@@ -218,7 +218,7 @@ void ACGroundDashPresentation::Stop(uint64 InGeneration)
 		StopTime = GetWorld()->GetTimeSeconds();
 }
 
-bool ACGroundDashPresentation::TryPlayImpact(const FCombatSignalTargetPacket& InPacket)
+bool ACRushPresentation::TryPlayImpact(const FCombatSignalTargetPacket& InPacket)
 {
 	const auto& payload = InPacket.Payload;
 	ACharacter* player = Player.Get();
@@ -260,7 +260,7 @@ bool ACGroundDashPresentation::TryPlayImpact(const FCombatSignalTargetPacket& In
 	return true;
 }
 
-bool ACGroundDashPresentation::TryPlaySwordContact(const FCombatSignalTargetPacket& InPacket) const
+bool ACRushPresentation::TryPlaySwordContact(const FCombatSignalTargetPacket& InPacket) const
 {
 	const FHitImpactContext& impact = InPacket.Context.HitImpactContext;
 	const auto& payload = InPacket.Payload;
@@ -296,7 +296,7 @@ bool ACGroundDashPresentation::TryPlaySwordContact(const FCombatSignalTargetPack
 	return true;
 }
 
-void ACGroundDashPresentation::UpdatePreparedFocus(UCameraComponent* InCamera, UMaterialInterface* InMaterial,
+void ACRushPresentation::UpdatePreparedFocus(UCameraComponent* InCamera, UMaterialInterface* InMaterial,
 	TObjectPtr<UMaterialInstanceDynamic>& InOutInstance, float InStrength)
 {
 	const UWorld* world = IsValid(InCamera) ? InCamera->GetWorld() : nullptr;
@@ -328,13 +328,13 @@ void ACGroundDashPresentation::UpdatePreparedFocus(UCameraComponent* InCamera, U
 	}
 }
 
-void ACGroundDashPresentation::ReleaseFocus(UCameraComponent* InCamera, TObjectPtr<UMaterialInstanceDynamic>& InOutInstance)
+void ACRushPresentation::ReleaseFocus(UCameraComponent* InCamera, TObjectPtr<UMaterialInstanceDynamic>& InOutInstance)
 {
 	if (IsValid(InCamera) && InOutInstance) InCamera->RemoveBlendable(InOutInstance);
 	InOutInstance = nullptr;
 }
 
-void ACGroundDashPresentation::Clear()
+void ACRushPresentation::Clear()
 {
 	ReleaseFocus(FocusCamera.Get(), FocusInstance);
 	FocusCamera.Reset();
@@ -354,7 +354,7 @@ void ACGroundDashPresentation::Clear()
 	SetActorTickEnabled(false);
 }
 
-void ACGroundDashPresentation::UpdateRush(const ACharacter& InOwner, APlayerController& InController,
+void ACRushPresentation::UpdateRush(const ACharacter& InOwner, APlayerController& InController,
 	float InTime, float InDeltaTime)
 {
 	UAnimInstance* anim = InOwner.GetMesh()->GetAnimInstance();
@@ -405,7 +405,7 @@ void ACGroundDashPresentation::UpdateRush(const ACharacter& InOwner, APlayerCont
 	if (Blade && position > BladeWindow.Y) DestroyEffect(Blade);
 }
 
-void ACGroundDashPresentation::SampleLimbs(const ACharacter& InOwner)
+void ACRushPresentation::SampleLimbs(const ACharacter& InOwner)
 {
 	static const FName joints[] = {TEXT("lowerarm_l"), TEXT("lowerarm_r"), TEXT("calf_l"), TEXT("calf_r")};
 	static const FName ends[] = {TEXT("hand_l"), TEXT("hand_r"), TEXT("foot_l"), TEXT("foot_r")};
@@ -421,7 +421,7 @@ void ACGroundDashPresentation::SampleLimbs(const ACharacter& InOwner)
 	}
 }
 
-void ACGroundDashPresentation::UpdateTails(const FVector& InCameraPosition, float InFade)
+void ACRushPresentation::UpdateTails(const FVector& InCameraPosition, float InFade)
 {
 	static const double widths[] = {2.30, 2.05, 1.35, 1.18};
 	const FVector right(-Direction.Y, Direction.X, 0.);
@@ -451,7 +451,7 @@ void ACGroundDashPresentation::UpdateTails(const FVector& InCameraPosition, floa
 	LegMaterial->SetScalarParameterValue(FadeName, InFade * .72f);
 }
 
-void ACGroundDashPresentation::SetFocus(APlayerController& InController, const ACharacter& InOwner, float InStrength)
+void ACRushPresentation::SetFocus(APlayerController& InController, const ACharacter& InOwner, float InStrength)
 {
 	if (bUsePreparedFocusBlendable)
 		UpdatePreparedFocus(FocusCamera.Get(), FocusMaterial, FocusInstance, InStrength);
@@ -470,7 +470,7 @@ void ACGroundDashPresentation::SetFocus(APlayerController& InController, const A
 	if (!bUsePreparedFocusBlendable) FocusInstance->SetScalarParameterValue(TEXT("Focus"), InStrength);
 }
 
-void ACGroundDashPresentation::PlayLaunch()
+void ACRushPresentation::PlayLaunch()
 {
 	LaunchTime = GetWorld()->GetTimeSeconds();
 	Launch = UNiagaraFunctionLibrary::SpawnSystemAtLocation(this, LaunchSystem, Origin + FVector(0., 0., 27.),
@@ -489,7 +489,7 @@ void ACGroundDashPresentation::PlayLaunch()
 	Launch->SetVariableFloat(TEXT("User.User_SpawnRate"), 0.f);
 }
 
-void ACGroundDashPresentation::StartBlade(const ACharacter& InOwner)
+void ACRushPresentation::StartBlade(const ACharacter& InOwner)
 {
 	bBladeStarted = true;
 	const auto* weaponComp = InOwner.FindComponentByClass<UCWeaponComponent>();
@@ -510,7 +510,7 @@ void ACGroundDashPresentation::StartBlade(const ACharacter& InOwner)
 	Blade = blade;
 }
 
-void ACGroundDashPresentation::UpdateImpact(float InTime)
+void ACRushPresentation::UpdateImpact(float InTime)
 {
 	const float age = InTime - ImpactTime;
 	if (age >= ImpactLifetime)

@@ -1,6 +1,6 @@
 #include "Action/CAction_GroundDash.h"
 
-#include "Action/CGroundDashPresentation.h"
+#include "Action/CRushPresentation.h"
 #include "Component/CActionComponent.h"
 #include "Component/CCombatTargetComponent.h"
 #include "Component/CHealthComponent.h"
@@ -97,7 +97,7 @@ bool UCAction_GroundDash::Start(const FActionData& InData, uint32 InActionReques
 	if (IsValid(OwnerCharacter_Injected) && OwnerCharacter_Injected->IsLocallyControlled()
 		&& IsValid(ActionComp_Injected) && ActionComp_Injected->DoesGroundDashTargetCombatTarget())
 	{
-		if (const auto* presentation = ACGroundDashPresentation::Find(*OwnerCharacter_Injected))
+		if (const auto* presentation = ACRushPresentation::Find(*OwnerCharacter_Injected))
 		{
 			if (UAnimMontage* montage = presentation->ResolveMontage(InData.Montage))
 			{
@@ -154,9 +154,9 @@ bool UCAction_GroundDash::CommitStarted(uint64 InGeneration)
 
 	const TWeakObjectPtr<UCMovementComponent> movementComp = MovementComp_Injected;
 	const TWeakObjectPtr<ACharacter> owner = OwnerCharacter_Injected;
-	ACGroundDashPresentation* candidate = target && owner->IsLocallyControlled()
-		? ACGroundDashPresentation::Find(*owner.Get()) : nullptr;
-	const TWeakObjectPtr<ACGroundDashPresentation> presentation = candidate && candidate->IsReviewMontage(ActiveMontage_Cached)
+	ACRushPresentation* candidate = target && owner->IsLocallyControlled()
+		? ACRushPresentation::Find(*owner.Get()) : nullptr;
+	const TWeakObjectPtr<ACRushPresentation> presentation = candidate && candidate->IsReviewMontage(ActiveMontage_Cached)
 		? candidate : nullptr;
 	const uint32 serial = ActionRequestSerial_Cached;
 	if (!ActionComp_Injected->RegisterActiveExecutionCleanup(this, InGeneration,

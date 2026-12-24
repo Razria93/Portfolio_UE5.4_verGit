@@ -1,6 +1,6 @@
 #include "Action/CAction_CounterRush.h"
 
-#include "Action/CGroundDashPresentation.h"
+#include "Action/CRushPresentation.h"
 #include "Character/Player/CPlayer.h"
 #include "Component/CDefenseComponent.h"
 #include "Component/CActionComponent.h"
@@ -9,10 +9,12 @@
 #include "Component/CWeaponComponent.h"
 #include "Component/CReactionFeedbackComponent.h"
 #include "Animation/AnimInstance.h"
-#include "Components/SkeletalMeshComponent.h"
+#include "Animation/AnimMontage.h"
 #include "GameFramework/Character.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "GameFramework/RootMotionSource.h"
+
+// Component Reference
 
 void UCAction_CounterRush::InitializeReferences(const FCharacterComponentReferences& InReferences)
 {
@@ -21,6 +23,8 @@ void UCAction_CounterRush::InitializeReferences(const FCharacterComponentReferen
 	MovementComp_Injected = InReferences.MovementComponent;
 	ReactionFeedbackComp_Injected = InReferences.ReactionFeedbackComponent;
 }
+
+// Decision
 
 FExecutionDecisionResult UCAction_CounterRush::ResolveExecutionDecision(const FExecutionDecisionQuery& InQuery) const
 {
@@ -36,22 +40,6 @@ FExecutionDecisionResult UCAction_CounterRush::ResolveExecutionDecision(const FE
 	else return result;
 	result.Decision = EExecutionDecision::Accept;
 	return result;
-}
-
-bool UCAction_CounterRush::WantIntervention(const FExecutionInterventionQuery& InQuery) const
-{
-	return InQuery.IsValidMinimal() && IsIncomingActionType(InQuery, EActionType::CounterRush)
-		&& InQuery.ActivePart.IsReactionParticipant()
-		&& InQuery.ActivePart.ReactionContext.ReactionDataKey.ReactionType == EReactionType::PerfectDodge
-		&& IsValid(DefenseComp_Injected) && DefenseComp_Injected->GetCounterRushTarget();
-}
-
-bool UCAction_CounterRush::AllowIntervention(const FExecutionInterventionQuery& InQuery) const
-{
-	if (IsIncomingActionType(InQuery, EActionType::CounterAttack))
-		return InQuery.IsValidMinimal() && InQuery.ActivePart.GetExecutor() == this && CanChainCounterAttack();
-
-	return Super::AllowIntervention(InQuery);
 }
 
 // Decision Apply
@@ -81,7 +69,6 @@ bool UCAction_CounterRush::Start(const FActionData& InData, uint32 InActionReque
 	ActiveRushTuning = ActionComp_Injected->GetCounterRushTuning();
 	if (!ActiveRushTuning.IsValid()) return false;
 	OpportunitySerial = DefenseComp_Injected->GetCounterRushSerial();
-	RushTarget = target;
 	TargetLocation = target->GetActorLocation();
 	const UCapsuleComponent* targetCapsule = target->FindComponentByClass<UCapsuleComponent>();
 	const UCapsuleComponent* playerCapsule = OwnerCharacter_Injected->GetCapsuleComponent();
@@ -126,10 +113,9 @@ bool UCAction_CounterRush::CommitStarted(uint64 InGeneration)
 	const TWeakObjectPtr<UCReactionFeedbackComponent> feedback = ReactionFeedbackComp_Injected;
 	const TSharedPtr<FRootMotionSource_ConstantForce> source = RushSource;
 	const uint64 opportunitySerial = OpportunitySerial;
-	const TWeakObjectPtr<AActor> target = RushTarget;
-	ACGroundDashPresentation* candidate = owner.IsValid() && owner->IsLocallyControlled()
-		? ACGroundDashPresentation::Find(*owner.Get()) : nullptr;
-	const TWeakObjectPtr<ACGroundDashPresentation> presentation = candidate && candidate->SupportsCounterRush()
+	ACRushPresentation* candidate = OwnerCharacter_Injected->IsLocallyControlled()
+		? ACRushPresentation::Find(*OwnerCharacter_Injected) : nullptr;
+	const TWeakObjectPtr<ACRushPresentation> presentation = candidate && candidate->SupportsCounterRush()
 		? candidate : nullptr;
 	if (!IsValid(ActionComp_Injected) || !ActionComp_Injected->RegisterActiveExecutionCleanup(this, InGeneration,
 		[owner, feedback, source, opportunitySerial, presentation, InGeneration](const TCHAR* InReason)
@@ -151,6 +137,9 @@ bool UCAction_CounterRush::CommitStarted(uint64 InGeneration)
 		return false;
 	}
 
+	const TWeakObjectPtr<AActor> target = IsValid(DefenseComp_Injected)
+		? DefenseComp_Injected->GetReservedCounterRushTarget(ActionRequestSerial_Cached)
+		: nullptr;
 	if (!IsValid(ActionComp_Injected) || !IsValid(DefenseComp_Injected)
 		|| !DefenseComp_Injected->ConsumeCounterRush(OpportunitySerial, ActionRequestSerial_Cached,
 			ActionComp_Injected->GetActiveActionGeneration(), GetActiveMontageInstanceId()))
@@ -158,6 +147,8 @@ bool UCAction_CounterRush::CommitStarted(uint64 InGeneration)
 		Stop(EActionStopReason::Interrupted);
 		return false;
 	}
+	RushTarget = target;
+
 	if (IsValid(MovementComp_Injected))
 	{
 		const TCHAR* reason = TEXT("None");
@@ -170,10 +161,10 @@ bool UCAction_CounterRush::CommitStarted(uint64 InGeneration)
 	RushDebug.Begin(OwnerCharacter_Injected, RushPlan, OpportunitySerial, ActiveRushTuning.Duration);
 	bRushMovementActive = RushSource.IsValid();
 	LastPresentationLocation = OwnerCharacter_Injected->GetActorLocation();
-	if (!owner.IsValid() || !IsValid(ActionComp_Injected) || !ActionComp_Injected->IsCurrentActionExecution(this, InGeneration)) return false;
 	if (presentation.IsValid() && target.IsValid())
 	{
-		presentation->Start(*owner.Get(), *target.Get(), InGeneration, GetActiveMontageInstanceId(),
+		if (!ActionComp_Injected->IsCurrentActionExecution(this, InGeneration)) return false;
+		presentation->Start(*OwnerCharacter_Injected, *target.Get(), InGeneration, GetActiveMontageInstanceId(),
 			RushPlan.Direction, distance / ActiveRushTuning.Duration, ActiveMontage_Cached);
 	}
 	else if (bRushMovementActive && IsValid(ReactionFeedbackComp_Injected))
@@ -182,17 +173,6 @@ bool UCAction_CounterRush::CommitStarted(uint64 InGeneration)
 	}
 	if (!bRushMovementActive) RushDebug.End(OwnerCharacter_Injected, TEXT("NoTravelNeeded"));
 	return true;
-}
-
-bool UCAction_CounterRush::CanChainCounterAttack() const
-{
-	if (!IsActive() || bRushMovementActive || !bStrikeWindowClosed
-		|| LastStopReason_Cached != EActionStopReason::None) return false;
-
-	const auto* mesh = IsValid(OwnerCharacter_Injected) ? OwnerCharacter_Injected->GetMesh() : nullptr;
-	UAnimInstance* anim = IsValid(mesh) ? mesh->GetAnimInstance() : nullptr;
-	const FAnimMontageInstance* instance = IsValid(anim) ? anim->GetMontageInstanceForID(GetActiveMontageInstanceId()) : nullptr;
-	return instance && instance->IsPlaying() && !instance->IsStopped();
 }
 
 void UCAction_CounterRush::Tick(float InDeltaTime)
@@ -218,25 +198,6 @@ void UCAction_CounterRush::Tick(float InDeltaTime)
 	}
 }
 
-// Notify
-
-void UCAction_CounterRush::HandleStrikeWindowClosed()
-{
-	if (IsActive() && LastStopReason_Cached == EActionStopReason::None)
-		bStrikeWindowClosed = true;
-}
-
-void UCAction_CounterRush::ApplyWeaponGlowNotify(bool bInStart, int32 InMontageInstanceId, float InPeakWeight, float InFadeIn, float InFadeOut, float InSafetyTimeout)
-{
-	if (InMontageInstanceId == INDEX_NONE || InMontageInstanceId != GetActiveMontageInstanceId() || !IsActive()
-		|| !IsValid(ActionComp_Injected) || ActionComp_Injected->GetActiveActionExecutor() != this
-		|| !IsValid(ReactionFeedbackComp_Injected)) return;
-
-	const uint64 generation = ActionComp_Injected->GetActiveActionGeneration();
-	if (bInStart) ReactionFeedbackComp_Injected->StartWeaponGlow(true, generation, InPeakWeight, InFadeIn, InFadeOut, InSafetyTimeout);
-	else ReactionFeedbackComp_Injected->EndWeaponGlow(true, generation, InFadeOut);
-}
-
 void UCAction_CounterRush::Interrupt(const FExecutionInterventionDirective& InDirective)
 {
 	if (InDirective.IsValidRequest() && InDirective.ActivePart.GetExecutor() == this
@@ -257,6 +218,8 @@ void UCAction_CounterRush::Interrupt(const FExecutionInterventionDirective& InDi
 
 void UCAction_CounterRush::CleanupRuntimeEffects()
 {
+	bStrikeWindowClosed = false;
+
 	if (IsValid(OwnerCharacter_Injected))
 		if (IsValid(ReactionFeedbackComp_Injected))
 		{
@@ -275,7 +238,53 @@ void UCAction_CounterRush::ClearRuntime()
 {
 	OpportunitySerial = 0;
 	RushTarget.Reset();
-	bStrikeWindowClosed = false;
 	TargetLocation = FVector::ZeroVector;
 	Super::ClearRuntime();
+}
+
+// Notify
+
+void UCAction_CounterRush::ApplyWeaponGlowNotify(bool bInStart, int32 InMontageInstanceId, float InPeakWeight, float InFadeIn, float InFadeOut, float InSafetyTimeout)
+{
+	if (InMontageInstanceId == INDEX_NONE || InMontageInstanceId != GetActiveMontageInstanceId() || !IsActive()
+		|| !IsValid(ActionComp_Injected) || ActionComp_Injected->GetActiveActionExecutor() != this
+		|| !IsValid(ReactionFeedbackComp_Injected)) return;
+
+	const uint64 generation = ActionComp_Injected->GetActiveActionGeneration();
+	if (bInStart) ReactionFeedbackComp_Injected->StartWeaponGlow(true, generation, InPeakWeight, InFadeIn, InFadeOut, InSafetyTimeout);
+	else ReactionFeedbackComp_Injected->EndWeaponGlow(true, generation, InFadeOut);
+}
+
+void UCAction_CounterRush::HandleStrikeWindowClosed()
+{
+	if (IsActive() && LastStopReason_Cached == EActionStopReason::None)
+		bStrikeWindowClosed = true;
+}
+
+// Intervention
+
+bool UCAction_CounterRush::WantIntervention(const FExecutionInterventionQuery& InQuery) const
+{
+	return InQuery.IsValidMinimal() && IsIncomingActionType(InQuery, EActionType::CounterRush)
+		&& InQuery.ActivePart.IsReactionParticipant()
+		&& InQuery.ActivePart.ReactionContext.ReactionDataKey.ReactionType == EReactionType::PerfectDodge
+		&& IsValid(DefenseComp_Injected) && DefenseComp_Injected->GetCounterRushTarget();
+}
+
+bool UCAction_CounterRush::AllowIntervention(const FExecutionInterventionQuery& InQuery) const
+{
+	if (IsIncomingActionType(InQuery, EActionType::CounterAttack))
+		return InQuery.IsValidMinimal() && InQuery.ActivePart.GetExecutor() == this && CanChainCounterAttack();
+
+	return Super::AllowIntervention(InQuery);
+}
+
+bool UCAction_CounterRush::CanChainCounterAttack() const
+{
+	if (!IsActive() || bRushMovementActive || !bStrikeWindowClosed
+		|| LastStopReason_Cached != EActionStopReason::None) return false;
+
+	UAnimInstance* anim = ActiveMontageAnimInstance_Cached.Get();
+	const FAnimMontageInstance* instance = IsValid(anim) ? anim->GetMontageInstanceForID(GetActiveMontageInstanceId()) : nullptr;
+	return instance && instance->IsPlaying() && !instance->IsStopped();
 }

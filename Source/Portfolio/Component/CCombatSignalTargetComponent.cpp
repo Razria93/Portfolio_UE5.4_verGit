@@ -20,8 +20,8 @@
 #include "Type/CCombatDamageTypes.h"
 #include "Type/CCombatResultTypes.h"
 #include "Type/CCombatSignalTargetTypes.h"
+#include "Weapon/CCombatProjectile.h"
 #include "Weapon/CRifleRound.h"
-#include "Weapon/CShockwaveProjectile.h"
 #include "Weapon/CWeaponActor.h"
 
 #include "Components/SkeletalMeshComponent.h"
@@ -93,26 +93,6 @@ void UCCombatSignalTargetComponent::InitializeReferences(const FCharacterCompone
 	ValidateRequiredComponentReferences();
 }
 
-// Component Lifecycle
-
-void UCCombatSignalTargetComponent::EndPlay(const EEndPlayReason::Type InEndPlayReason)
-{
-	if (IsValid(BalanceComp_Injected))
-	{
-		BalanceComp_Injected->OnBalanceLifecycleReactionRequested.RemoveAll(this);
-		OnBalanceLifecycleReactionRequestResolved.RemoveAll(BalanceComp_Injected);
-	}
-
-	if (IsValid(ReactionComp_Injected))
-	{
-		ReactionComp_Injected->OnReactionExecutionLifecycleEvent.RemoveAll(this);
-		ReactionComp_Injected->OnReactionExecutionNotifyCommand.RemoveAll(this);
-		ReactionComp_Injected->OnReactionIncapacitatedPresentationRequested.RemoveAll(this);
-	}
-
-	Super::EndPlay(InEndPlayReason);
-}
-
 // Component Reference Validation
 
 bool UCCombatSignalTargetComponent::ValidateRequiredComponentReferences() const
@@ -135,7 +115,26 @@ bool UCCombatSignalTargetComponent::ValidateRequiredComponentReferences() const
 	return bValid;
 }
 
-// Event
+// Component Lifecycle
+
+void UCCombatSignalTargetComponent::EndPlay(const EEndPlayReason::Type InEndPlayReason)
+{
+	if (IsValid(BalanceComp_Injected))
+	{
+		BalanceComp_Injected->OnBalanceLifecycleReactionRequested.RemoveAll(this);
+		OnBalanceLifecycleReactionRequestResolved.RemoveAll(BalanceComp_Injected);
+	}
+
+	if (IsValid(ReactionComp_Injected))
+	{
+		ReactionComp_Injected->OnReactionExecutionLifecycleEvent.RemoveAll(this);
+		ReactionComp_Injected->OnReactionExecutionNotifyCommand.RemoveAll(this);
+		ReactionComp_Injected->OnReactionIncapacitatedPresentationRequested.RemoveAll(this);
+	}
+
+	Super::EndPlay(InEndPlayReason);
+}
+
 // Combat Damage Pipeline - Entry
 
 float UCCombatSignalTargetComponent::RequestCombatDamageTarget(float DamageAmount, FDamageEvent const& DamageEvent, AController* EventInstigator, AActor* DamageCauser)
@@ -180,15 +179,6 @@ bool UCCombatSignalTargetComponent::TryResolveExecutionAppliedDamage(const EExec
 
 	OutAppliedDamage = FMath::Min(InStandardExecutionDamage, FMath::Max(0.f, HealthComp_Injected->GetCurrentHP() - 1.f));
 	return OutAppliedDamage > KINDA_SMALL_NUMBER;
-}
-
-// Combat Result Pipeline - Validation
-
-bool UCCombatSignalTargetComponent::ValidateCombatResultTargetRequest(const FCombatResultPacket& InCombatResultPacket) const
-{
-	return IsValid(OwnerCharacter_Injected)
-		&& InCombatResultPacket.IsValidMinimal()
-		&& InCombatResultPacket.SourceActor == OwnerCharacter_Injected;
 }
 
 // Combat Damage Pipeline - Process / Handler
@@ -305,7 +295,20 @@ float UCCombatSignalTargetComponent::HandleDefaultDamageEvent(float DamageAmount
 	return committedResult.CommittedDamage;
 }
 
-// Combat Signal Pipeline - Process / Handler
+// Combat Signal Pipeline - Validation / Process / Handler
+
+bool UCCombatSignalTargetComponent::ValidateSignalRequest(const FCombatSignal& InCombatSignal) const
+{
+	if (!InCombatSignal.IsValidMinimal()) return false;
+	if (InCombatSignal.Header.SignalType != ECombatSignalType::TimingCue) return false;
+	if (!IsValid(OwnerCharacter_Injected)) return false;
+	if (!IsValid(InCombatSignal.Header.SourceActor)) return false;
+	if (!IsValid(InCombatSignal.Header.TargetActor)) return false;
+	if (InCombatSignal.Header.TargetActor != OwnerCharacter_Injected) return false;
+	if (InCombatSignal.CueTag.IsNone()) return false;
+
+	return true;
+}
 
 bool UCCombatSignalTargetComponent::ProcessCombatSignalTarget(const FCombatSignal& InCombatSignal)
 {
@@ -343,7 +346,14 @@ bool UCCombatSignalTargetComponent::HandleTimingCueSignal(const FCombatSignal& I
 	return false;
 }
 
-// Combat Result Pipeline - Process / Handler
+// Combat Result Pipeline - Validation / Process / Handler
+
+bool UCCombatSignalTargetComponent::ValidateCombatResultTargetRequest(const FCombatResultPacket& InCombatResultPacket) const
+{
+	return IsValid(OwnerCharacter_Injected)
+		&& InCombatResultPacket.IsValidMinimal()
+		&& InCombatResultPacket.SourceActor == OwnerCharacter_Injected;
+}
 
 void UCCombatSignalTargetComponent::ProcessCombatResultTarget(const FCombatResultPacket& InCombatResultPacket)
 {
@@ -413,14 +423,27 @@ bool UCCombatSignalTargetComponent::ProcessExecutionOutcomeTarget(const FExecuti
 	const float committedDamage = HealthComp_Injected->TakeDamage(appliedDamage);
 	if (committedDamage > KINDA_SMALL_NUMBER)
 	{
-		if (!bIsLethal && HealthComp_Injected->UsesBossBreakRules())
+		if (!bIsLethal && IsValid(ExecutionCollaborationComp_Injected) && IsValid(HealthComp_Injected)
+			&& HealthComp_Injected->UsesBossBreakRules())
 		{
-			HealthComp_Injected->ApplyExecutionArmorBreak();
-			if (IsValid(HitFeedbackComp_Injected)) HitFeedbackComp_Injected->PlayExecutionArmorBreak();
+			// Damage broadcasts synchronously. Do not attach an effect to a session that already ended.
+			const auto session = ExecutionCollaborationComp_Injected->GetExecutionCollaborationRuntimeSnapshot();
+			const bool bSameCommit = session.bHasActiveSession && !session.bIsSourceRole
+				&& session.CollaborationState == EExecutionCollaborationState::Committed
+				&& session.CollaborationContext.SessionId == context.SessionId;
+			if (bSameCommit)
+			{
+				const bool bAppliedArmorBreak = HealthComp_Injected->TryApplyExecutionArmorBreak(context.SessionId);
+				if (bAppliedArmorBreak && IsValid(HitFeedbackComp_Injected))
+					HitFeedbackComp_Injected->PlayExecutionArmorBreak();
+			}
 		}
+
 		FExecutionCollaborationDebug::RecordOutcomeDamageApplied(ExecutionCollaborationComp_Injected, committedDamage, bIsLethal);
 	}
-	return committedDamage > KINDA_SMALL_NUMBER && (!bIsLethal || HealthComp_Injected->IsDead());
+	const bool bApplied = committedDamage > KINDA_SMALL_NUMBER && (!bIsLethal || HealthComp_Injected->IsDead());
+	if (bApplied) OnExecutionOutcomeApplied.Broadcast(InExecutionOutcomePacket);
+	return bApplied;
 }
 
 // Balance / Collapse Lifecycle Event Handlers
@@ -508,19 +531,6 @@ bool UCCombatSignalTargetComponent::ValidateRequest(const FDefaultDamageEvent& I
 		FCombatSignalDebug::RecordTargetDamageRequestRejectedForAudit(InDefaultDamageEvent.DamageRequestAmount.RequestDamage, InDefaultDamageEvent, InDamageInstigator, InDamageCauser, TEXT("NonFiniteRequestDamage"));
 		return false;
 	}
-
-	return true;
-}
-
-bool UCCombatSignalTargetComponent::ValidateSignalRequest(const FCombatSignal& InCombatSignal) const
-{
-	if (!InCombatSignal.IsValidMinimal()) return false;
-	if (InCombatSignal.Header.SignalType != ECombatSignalType::TimingCue) return false;
-	if (!IsValid(OwnerCharacter_Injected)) return false;
-	if (!IsValid(InCombatSignal.Header.SourceActor)) return false;
-	if (!IsValid(InCombatSignal.Header.TargetActor)) return false;
-	if (InCombatSignal.Header.TargetActor != OwnerCharacter_Injected) return false;
-	if (InCombatSignal.CueTag.IsNone()) return false;
 
 	return true;
 }
@@ -807,7 +817,7 @@ void UCCombatSignalTargetComponent::ResolveDirectionalHitReaction(FCombatSignalT
 	if (!bUseDirectionalHitReactions || InOutContext.ReactionOutcome != EDamageReactionOutcome::Hit) return;
 
 	FVector towardsThreat = FVector::ZeroVector;
-	if (const ACShockwaveProjectile* projectile = Cast<ACShockwaveProjectile>(InOutContext.DamageCauser))
+	if (const ACCombatProjectile* projectile = Cast<ACCombatProjectile>(InOutContext.DamageCauser))
 	{
 		towardsThreat = -projectile->GetFlightDirection();
 	}
@@ -1107,13 +1117,6 @@ AController* UCCombatSignalTargetComponent::ResolveInstigatorController(AControl
 	}
 
 	return nullptr;
-}
-
-float UCCombatSignalTargetComponent::CommitDamageToHealth(const FCombatSignalTargetContext& InOutCombatSignalTargetContext) const
-{
-	if (!IsValid(HealthComp_Injected)) return 0.0;
-
-	return HealthComp_Injected->TakeDamage(InOutCombatSignalTargetContext.FinalTakenDamage);
 }
 
 AActor* UCCombatSignalTargetComponent::ResolveCombatResultReceiverActor(const FCombatSignalTargetPacket& InCombatSignalTargetPacket) const

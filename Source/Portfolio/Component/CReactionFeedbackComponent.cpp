@@ -3,9 +3,8 @@
 
 #include "ProjectGlobal.h"
 
-#include "Action/CGroundDashPresentation.h"
+#include "Action/CRushPresentation.h"
 #include "Character/Player/CPlayer.h"
-
 #include "Core/Debug/FCombatFeedbackDebug.h"
 #include "Core/Profiling/CCombatFeedbackProfiling.h"
 #include "Type/CReactionFeedbackTypes.h"
@@ -16,8 +15,9 @@
 #include "NiagaraComponent.h"
 #include "Sound/SoundBase.h"
 #include "Camera/CameraComponent.h"
-#include "Materials/MaterialInterface.h"
 #include "Components/SkeletalMeshComponent.h"
+#include "Materials/MaterialInstanceDynamic.h"
+#include "Materials/MaterialInterface.h"
 #include "Component/CHealthComponent.h"
 #include "Component/CDefenseComponent.h"
 #include "Component/CActionComponent.h"
@@ -58,7 +58,10 @@ void UCReactionFeedbackComponent::InitializeReferences(const FCharacterComponent
 
 	ValidateRequiredComponentReferences();
 
-	if (RushFocusMaterial) RushFocusMaterial->EnsureIsComplete();
+	if (RushFocusMaterial)
+	{
+		RushFocusMaterial->EnsureIsComplete();
+	}
 }
 
 bool UCReactionFeedbackComponent::ValidateRequiredComponentReferences() const
@@ -165,6 +168,95 @@ void UCReactionFeedbackComponent::EndBodyGlowOwner(uint64 InGeneration)
 	if (BodyEnvelopeState.Profile.FadeOut <= 0.f) RestorePerfectBody();
 }
 
+void UCReactionFeedbackComponent::TransferCounterWeaponToAttack(uint64 InOpportunitySerial)
+{
+	const auto* action = IsValid(OwnerCharacter_Injected) ? OwnerCharacter_Injected->FindComponentByClass<UCActionComponent>() : nullptr;
+	if (InOpportunitySerial != 0 && PendingWeaponTransfer == InOpportunitySerial
+		&& WeaponOpportunitySerial == InOpportunitySerial && !WeaponEnvelopeState.bReleased
+		&& action && action->IsActiveActionType(EActionType::CounterRush))
+	{
+		bWeaponTransferredToAttack = true;
+		WeaponOwnerGeneration = action->GetActiveActionGeneration();
+		bWeaponOwnerEnded = false;
+		ApplyCounterRushGlow();
+	}
+}
+
+void UCReactionFeedbackComponent::ReleaseCounterWeapon(uint64 InOpportunitySerial)
+{
+	if (InOpportunitySerial != 0 && WeaponOpportunitySerial == InOpportunitySerial)
+	{
+		WeaponSafetyDeadline = 0.;
+		WeaponEnvelopeState.Release(FPlatformTime::Seconds());
+	}
+}
+
+void UCReactionFeedbackComponent::StartWeaponGlow(bool bInAction, uint64 InGeneration, float InPeak,
+	float InFadeIn, float InFadeOut, float InSafetySeconds)
+{
+	if (!IsValid(OwnerCharacter_Injected) || InGeneration == 0 || !FMath::IsFinite(InPeak) || InPeak < 0.f || InPeak > 1.f
+		|| !FMath::IsFinite(InSafetySeconds) || InSafetySeconds <= 0.f) return;
+	const auto* action = OwnerCharacter_Injected->FindComponentByClass<UCActionComponent>();
+	const auto* reaction = OwnerCharacter_Injected->FindComponentByClass<UCReactionComponent>();
+	if (bInAction ? (!action || !action->IsActiveActionType(EActionType::CounterRush) || action->GetActiveActionGeneration() != InGeneration)
+		: (!reaction || !reaction->IsActiveReactionType(EReactionType::PerfectDodge) || reaction->GetActiveReactionGeneration() != InGeneration)) return;
+	FCombatPresentationEnvelope profile;
+	profile.FadeIn = InFadeIn;
+	profile.FadeOut = InFadeOut;
+	if (!profile.IsValid() || !IsValid(CounterWeaponMaterial) || LastPerfectResultSerial == 0) return;
+	// Repeated Start in the same execution never extends the safety deadline.
+	if (WeaponOpportunitySerial && WeaponOwnerGeneration == InGeneration && bWeaponTransferredToAttack == bInAction) return;
+	OverdriveWeaponOverlay.Restore();
+	OverdriveWeapon.Reset();
+	RestoreCounterWeapon();
+	const auto* weapon = OwnerCharacter_Injected->FindComponentByClass<UCWeaponComponent>();
+	GlowWeapon = weapon ? weapon->GetWeaponActor() : nullptr;
+	if (!GlowWeapon.IsValid()) return;
+	TArray<UMeshComponent*> parts;
+	GlowWeapon->GetComponents(parts);
+	const double now = FPlatformTime::Seconds();
+	if (!WeaponEnvelopeState.Start(profile, now, true) || !WeaponOverlay.Start(this, parts, CounterWeaponMaterial, GlowWeightParameter))
+	{ RestoreCounterWeapon(); return; }
+	WeaponOpportunitySerial = LastPerfectResultSerial;
+	WeaponOwnerGeneration = InGeneration;
+	bWeaponTransferredToAttack = bInAction;
+	WeaponPeakWeight = InPeak;
+	WeaponSafetyDeadline = now + InSafetySeconds;
+	if (bInAction) ApplyCounterRushGlow();
+}
+
+void UCReactionFeedbackComponent::EndWeaponGlow(bool bInAction, uint64 InGeneration, float InFadeOut)
+{
+	if (!WeaponOpportunitySerial || WeaponOwnerGeneration != InGeneration || bWeaponTransferredToAttack != bInAction
+		|| !FMath::IsFinite(InFadeOut) || InFadeOut < 0.f || WeaponEnvelopeState.bReleased) return;
+	WeaponEnvelopeState.Profile.FadeOut = InFadeOut;
+	ReleaseCounterWeapon(WeaponOpportunitySerial);
+}
+
+void UCReactionFeedbackComponent::EndWeaponGlowOwner(bool bInAction, uint64 InGeneration)
+{
+	if (!WeaponOpportunitySerial || WeaponOwnerGeneration != InGeneration || bWeaponTransferredToAttack != bInAction) return;
+	bWeaponOwnerEnded = true;
+	if (!bInAction && PendingWeaponTransfer == WeaponOpportunitySerial) return;
+	ReleaseCounterWeapon(WeaponOpportunitySerial);
+}
+
+void UCReactionFeedbackComponent::BeginWeaponGlowTransfer(uint64 InOpportunitySerial, uint32 InRequestSerial)
+{
+	if (InRequestSerial == 0 || PendingWeaponTransferRequestSerial != 0) return;
+	if (WeaponOpportunitySerial != InOpportunitySerial || bWeaponTransferredToAttack || WeaponEnvelopeState.bReleased) return;
+	PendingWeaponTransfer = InOpportunitySerial;
+	PendingWeaponTransferRequestSerial = InRequestSerial;
+}
+
+void UCReactionFeedbackComponent::FinishWeaponGlowTransfer(uint32 InRequestSerial)
+{
+	if (InRequestSerial == 0 || PendingWeaponTransferRequestSerial != InRequestSerial) return;
+	PendingWeaponTransfer = 0;
+	PendingWeaponTransferRequestSerial = 0;
+	if (bWeaponOwnerEnded) ReleaseCounterWeapon(WeaponOpportunitySerial);
+}
+
 void UCReactionFeedbackComponent::StartPerfectDodgeSlow(const FCombatPresentationEnvelope& InEnvelope,
 	float InDilation, bool bInPlayer, bool bInAttacker)
 {
@@ -191,6 +283,45 @@ void UCReactionFeedbackComponent::StartPerfectDodgeVignette(const FCombatPresent
 	PeakVignette = FMath::Clamp(InPeakIntensity, 0.f, 1.f);
 	settings.bOverride_VignetteIntensity = true;
 	ScreenEnvelopeState.Start(InEnvelope, FPlatformTime::Seconds());
+}
+
+void UCReactionFeedbackComponent::BeginRushPresentation(uint64 InSerial)
+{
+	RestoreRushPresentation();
+	if (!InSerial || !IsValid(OwnerCharacter_Injected)) return;
+	RushPresentationSerial = InSerial;
+	RushLastRealTime = FPlatformTime::Seconds();
+	if (OwnerCharacter_Injected->IsLocallyControlled() && IsValid(RushFocusMaterial))
+		RushFocusCamera = OwnerCharacter_Injected->FindComponentByClass<UCameraComponent>();
+	if (OwnerCharacter_Injected->IsLocallyControlled() && FMath::IsFinite(RushFOVOffset) && RushFOVOffset > 0.f
+		&& FMath::IsFinite(RushFOVBlendIn) && RushFOVBlendIn > 0.f
+		&& FMath::IsFinite(RushFOVBlendOut) && RushFOVBlendOut > 0.f)
+	{
+		RushCamera = OwnerCharacter_Injected->FindComponentByClass<UCameraComponent>();
+		if (RushCamera.IsValid()) RushBaseFOV = RushLastFOV = RushCamera->FieldOfView;
+	}
+}
+
+void UCReactionFeedbackComponent::UpdateRushPresentation(uint64 InSerial, float InMovementRatio)
+{
+	if (InSerial && InSerial == RushPresentationSerial && !bRushPresentationReleased)
+		RushMotionWeight = FMath::IsFinite(InMovementRatio) ? FMath::Clamp(InMovementRatio, 0.f, 1.f) : 0.f;
+}
+
+void UCReactionFeedbackComponent::EndRushPresentation(uint64 InSerial)
+{
+	if (!InSerial || InSerial != RushPresentationSerial || bRushPresentationReleased) return;
+	RushMotionWeight = 0.f;
+	bRushPresentationReleased = true;
+	RushReleasedAt = FPlatformTime::Seconds();
+	ACRushPresentation::ReleaseFocus(RushFocusCamera.Get(), RushFocusInstance);
+	if (IsValid(RushVFXComponent))
+	{
+		RushVFXComponent->Deactivate();
+		// Residual particles remain at the rush endpoint, not on the follow-up attack.
+		RushVFXComponent->DetachFromComponent(FDetachmentTransformRules::KeepWorldTransform);
+	}
+	bRushVFXEmitting = false;
 }
 
 void UCReactionFeedbackComponent::TickComponent(float InDeltaTime, ELevelTick InTickType, FActorComponentTickFunction* InTickFunction)
@@ -247,145 +378,10 @@ void UCReactionFeedbackComponent::TickComponent(float InDeltaTime, ELevelTick In
 	}
 }
 
-void UCReactionFeedbackComponent::RestorePerfectBody()
+void UCReactionFeedbackComponent::EndPlay(const EEndPlayReason::Type InReason)
 {
-	BodyOverlay.Restore();
-	BodyEnvelopeState.Reset();
-	BodyOwnerGeneration = 0;
-	BodyOwnerMontageInstanceId = INDEX_NONE;
-	BodySafetyDeadline = 0.;
-	BodyPeakWeight = 1.f;
-}
-
-void UCReactionFeedbackComponent::TransferCounterWeaponToAttack(uint64 InOpportunitySerial)
-{
-	const auto* action = IsValid(OwnerCharacter_Injected) ? OwnerCharacter_Injected->FindComponentByClass<UCActionComponent>() : nullptr;
-	if (InOpportunitySerial != 0 && PendingWeaponTransfer == InOpportunitySerial
-		&& WeaponOpportunitySerial == InOpportunitySerial && !WeaponEnvelopeState.bReleased
-		&& action && action->IsActiveActionType(EActionType::CounterRush))
-	{
-		bWeaponTransferredToAttack = true;
-		WeaponOwnerGeneration = action->GetActiveActionGeneration();
-		bWeaponOwnerEnded = false;
-	}
-}
-
-void UCReactionFeedbackComponent::ReleaseCounterWeapon(uint64 InOpportunitySerial)
-{
-	if (InOpportunitySerial != 0 && WeaponOpportunitySerial == InOpportunitySerial)
-	{
-		WeaponSafetyDeadline = 0.;
-		WeaponEnvelopeState.Release(FPlatformTime::Seconds());
-	}
-}
-
-void UCReactionFeedbackComponent::StartWeaponGlow(bool bInAction, uint64 InGeneration, float InPeak,
-	float InFadeIn, float InFadeOut, float InSafetySeconds)
-{
-	if (!IsValid(OwnerCharacter_Injected) || InGeneration == 0 || !FMath::IsFinite(InPeak) || InPeak < 0.f || InPeak > 1.f
-		|| !FMath::IsFinite(InSafetySeconds) || InSafetySeconds <= 0.f) return;
-	const auto* action = OwnerCharacter_Injected->FindComponentByClass<UCActionComponent>();
-	const auto* reaction = OwnerCharacter_Injected->FindComponentByClass<UCReactionComponent>();
-	if (bInAction ? (!action || !action->IsActiveActionType(EActionType::CounterRush) || action->GetActiveActionGeneration() != InGeneration)
-		: (!reaction || !reaction->IsActiveReactionType(EReactionType::PerfectDodge) || reaction->GetActiveReactionGeneration() != InGeneration)) return;
-	FCombatPresentationEnvelope profile;
-	profile.FadeIn = InFadeIn;
-	profile.FadeOut = InFadeOut;
-	if (!profile.IsValid() || !IsValid(CounterWeaponMaterial) || LastPerfectResultSerial == 0) return;
-	// Repeated Start in the same execution never extends the safety deadline.
-	if (WeaponOpportunitySerial && WeaponOwnerGeneration == InGeneration && bWeaponTransferredToAttack == bInAction) return;
-	OverdriveWeaponOverlay.Restore();
-	OverdriveWeapon.Reset();
-	RestoreCounterWeapon();
-	const auto* weapon = OwnerCharacter_Injected->FindComponentByClass<UCWeaponComponent>();
-	GlowWeapon = weapon ? weapon->GetWeaponActor() : nullptr;
-	if (!GlowWeapon.IsValid()) return;
-	TArray<UMeshComponent*> parts;
-	GlowWeapon->GetComponents(parts);
-	const double now = FPlatformTime::Seconds();
-	if (!WeaponEnvelopeState.Start(profile, now, true) || !WeaponOverlay.Start(this, parts, CounterWeaponMaterial, GlowWeightParameter))
-	{ RestoreCounterWeapon(); return; }
-	WeaponOpportunitySerial = LastPerfectResultSerial;
-	WeaponOwnerGeneration = InGeneration;
-	bWeaponTransferredToAttack = bInAction;
-	WeaponPeakWeight = InPeak;
-	WeaponSafetyDeadline = now + InSafetySeconds;
-}
-
-void UCReactionFeedbackComponent::EndWeaponGlow(bool bInAction, uint64 InGeneration, float InFadeOut)
-{
-	if (!WeaponOpportunitySerial || WeaponOwnerGeneration != InGeneration || bWeaponTransferredToAttack != bInAction
-		|| !FMath::IsFinite(InFadeOut) || InFadeOut < 0.f || WeaponEnvelopeState.bReleased) return;
-	WeaponEnvelopeState.Profile.FadeOut = InFadeOut;
-	ReleaseCounterWeapon(WeaponOpportunitySerial);
-}
-
-void UCReactionFeedbackComponent::EndWeaponGlowOwner(bool bInAction, uint64 InGeneration)
-{
-	if (!WeaponOpportunitySerial || WeaponOwnerGeneration != InGeneration || bWeaponTransferredToAttack != bInAction) return;
-	bWeaponOwnerEnded = true;
-	if (!bInAction && PendingWeaponTransfer == WeaponOpportunitySerial) return;
-	ReleaseCounterWeapon(WeaponOpportunitySerial);
-}
-
-void UCReactionFeedbackComponent::BeginWeaponGlowTransfer(uint64 InOpportunitySerial, uint32 InRequestSerial)
-{
-	if (InRequestSerial == 0 || PendingWeaponTransferRequestSerial != 0) return;
-	if (WeaponOpportunitySerial != InOpportunitySerial || bWeaponTransferredToAttack || WeaponEnvelopeState.bReleased) return;
-	PendingWeaponTransfer = InOpportunitySerial;
-	PendingWeaponTransferRequestSerial = InRequestSerial;
-}
-
-void UCReactionFeedbackComponent::FinishWeaponGlowTransfer(uint32 InRequestSerial)
-{
-	if (InRequestSerial == 0 || PendingWeaponTransferRequestSerial != InRequestSerial) return;
-	PendingWeaponTransfer = 0;
-	PendingWeaponTransferRequestSerial = 0;
-	if (bWeaponOwnerEnded) ReleaseCounterWeapon(WeaponOpportunitySerial);
-}
-
-void UCReactionFeedbackComponent::RestoreCounterWeapon()
-{
-	WeaponOverlay.Restore();
-	WeaponEnvelopeState.Reset();
-	GlowWeapon.Reset();
-	WeaponOpportunitySerial = 0;
-	bWeaponTransferredToAttack = false;
-	WeaponOwnerGeneration = PendingWeaponTransfer = 0;
-	PendingWeaponTransferRequestSerial = 0;
-	bWeaponOwnerEnded = false;
-	WeaponSafetyDeadline = 0.;
-	WeaponPeakWeight = 1.f;
-}
-
-void UCReactionFeedbackComponent::UpdateOverdriveWeapon()
-{
-	const ACPlayer* player = Cast<ACPlayer>(OwnerCharacter_Injected);
-	ACWeaponActor* weapon = IsValid(player) && player->GetOverdriveSecondsRemaining() > 0.f && !WeaponOpportunitySerial
-		&& IsValid(player->GetWeaponComp()) && player->GetWeaponComp()->CheckCurrentWeaponType(EWeaponType::Sword)
-		? player->GetWeaponComp()->GetWeaponActor() : nullptr;
-	if (weapon == OverdriveWeapon.Get() && (weapon || OverdriveWeaponOverlay.Leases.IsEmpty())) return;
-
-	OverdriveWeaponOverlay.Restore();
-	OverdriveWeapon = weapon;
-	if (!IsValid(weapon) || !IsValid(CounterWeaponMaterial)) return;
-
-	TArray<UMeshComponent*> parts;
-	weapon->GetComponents(parts);
-	if (OverdriveWeaponOverlay.Start(this, parts, CounterWeaponMaterial, GlowWeightParameter))
-		OverdriveWeaponOverlay.SetWeight(1.f);
-}
-
-void UCReactionFeedbackComponent::RestorePerfectScreen()
-{
-	if (PerfectCamera.IsValid() && PerfectCamera->PostProcessSettings.bOverride_VignetteIntensity
-		&& FMath::IsNearlyEqual(PerfectCamera->PostProcessSettings.VignetteIntensity, LastWrittenVignette))
-	{
-		PerfectCamera->PostProcessSettings.VignetteIntensity = PreviousVignette;
-		PerfectCamera->PostProcessSettings.bOverride_VignetteIntensity = bPreviousVignetteOverride;
-	}
-	PerfectCamera.Reset();
-	ScreenEnvelopeState.Reset();
+	ClearPerfectDodgePresentation();
+	Super::EndPlay(InReason);
 }
 
 void UCReactionFeedbackComponent::ClearPerfectDodgePresentation()
@@ -403,43 +399,89 @@ void UCReactionFeedbackComponent::ClearPerfectDodgePresentation()
 	PerfectAttacker.Reset();
 }
 
-void UCReactionFeedbackComponent::BeginRushPresentation(uint64 InSerial)
+void UCReactionFeedbackComponent::RestorePerfectBody()
 {
-	RestoreRushPresentation();
-	if (!InSerial || !IsValid(OwnerCharacter_Injected)) return;
-	RushPresentationSerial = InSerial;
-	if (OwnerCharacter_Injected->IsLocallyControlled() && IsValid(RushFocusMaterial))
-		RushFocusCamera = OwnerCharacter_Injected->FindComponentByClass<UCameraComponent>();
-	RushLastRealTime = FPlatformTime::Seconds();
-	if (OwnerCharacter_Injected->IsLocallyControlled() && FMath::IsFinite(RushFOVOffset) && RushFOVOffset > 0.f
-		&& FMath::IsFinite(RushFOVBlendIn) && RushFOVBlendIn > 0.f
-		&& FMath::IsFinite(RushFOVBlendOut) && RushFOVBlendOut > 0.f)
+	BodyOverlay.Restore();
+	BodyEnvelopeState.Reset();
+	BodyOwnerGeneration = 0;
+	BodyOwnerMontageInstanceId = INDEX_NONE;
+	BodySafetyDeadline = 0.;
+	BodyPeakWeight = 1.f;
+}
+
+void UCReactionFeedbackComponent::RestoreCounterWeapon()
+{
+	WeaponOverlay.Restore();
+	WeaponEnvelopeState.Reset();
+	GlowWeapon.Reset();
+	WeaponOpportunitySerial = 0;
+	bWeaponTransferredToAttack = false;
+	WeaponOwnerGeneration = PendingWeaponTransfer = 0;
+	PendingWeaponTransferRequestSerial = 0;
+	bWeaponOwnerEnded = false;
+	WeaponSafetyDeadline = 0.;
+	WeaponPeakWeight = 1.f;
+}
+
+void UCReactionFeedbackComponent::ApplyCounterRushGlow()
+{
+	if (!bOverrideCounterRushGlow) return;
+
+	// Keep the current MID, envelope and safety deadline through the handoff.
+	for (const UCombatOverlayLease* lease : WeaponOverlay.Leases)
 	{
-		RushCamera = OwnerCharacter_Injected->FindComponentByClass<UCameraComponent>();
-		if (RushCamera.IsValid()) RushBaseFOV = RushLastFOV = RushCamera->FieldOfView;
+		if (!lease->Mesh.IsValid() || lease->Mesh->GetOverlayMaterial() != lease->Instance) continue;
+
+		lease->Instance->SetVectorParameterValue(TEXT("Color"), CounterRushGlowColor);
+		lease->Instance->SetScalarParameterValue(TEXT("GlowIntensity"), CounterRushGlowIntensity);
 	}
 }
 
-void UCReactionFeedbackComponent::UpdateRushPresentation(uint64 InSerial, float InMovementRatio)
+void UCReactionFeedbackComponent::UpdateOverdriveWeapon()
 {
-	if (InSerial && InSerial == RushPresentationSerial && !bRushPresentationReleased)
-		RushMotionWeight = FMath::IsFinite(InMovementRatio) ? FMath::Clamp(InMovementRatio, 0.f, 1.f) : 0.f;
+	const ACPlayer* player = Cast<ACPlayer>(OwnerCharacter_Injected);
+	ACWeaponActor* weapon = IsValid(player) && player->GetOverdriveSecondsRemaining() > 0.f && !WeaponOpportunitySerial
+		&& IsValid(player->GetWeaponComp()) && player->GetWeaponComp()->CheckCurrentWeaponType(EWeaponType::Sword)
+		? player->GetWeaponComp()->GetWeaponActor() : nullptr;
+	if (weapon == OverdriveWeapon.Get() && (weapon || OverdriveWeaponOverlay.Leases.IsEmpty())) return;
+
+	OverdriveWeaponOverlay.Restore();
+	OverdriveWeapon = weapon;
+	UMaterialInterface* material = IsValid(OverdriveWeaponMaterial) ? OverdriveWeaponMaterial.Get() : CounterWeaponMaterial;
+	if (!IsValid(weapon) || !IsValid(material)) return;
+
+	TArray<UMeshComponent*> parts;
+	weapon->GetComponents(parts);
+	if (OverdriveWeaponOverlay.Start(this, parts, material, GlowWeightParameter))
+		OverdriveWeaponOverlay.SetWeight(1.f);
 }
 
-void UCReactionFeedbackComponent::EndRushPresentation(uint64 InSerial)
+void UCReactionFeedbackComponent::RestorePerfectScreen()
 {
-	if (!InSerial || InSerial != RushPresentationSerial || bRushPresentationReleased) return;
-	RushMotionWeight = 0.f;
-	bRushPresentationReleased = true;
-	RushReleasedAt = FPlatformTime::Seconds();
-	ACGroundDashPresentation::ReleaseFocus(RushFocusCamera.Get(), RushFocusInstance);
-	if (IsValid(RushVFXComponent))
+	if (PerfectCamera.IsValid() && PerfectCamera->PostProcessSettings.bOverride_VignetteIntensity
+		&& FMath::IsNearlyEqual(PerfectCamera->PostProcessSettings.VignetteIntensity, LastWrittenVignette))
 	{
-		RushVFXComponent->Deactivate();
-		// Residual particles remain at the rush endpoint, not on the follow-up attack.
-		RushVFXComponent->DetachFromComponent(FDetachmentTransformRules::KeepWorldTransform);
+		PerfectCamera->PostProcessSettings.VignetteIntensity = PreviousVignette;
+		PerfectCamera->PostProcessSettings.bOverride_VignetteIntensity = bPreviousVignetteOverride;
 	}
+	PerfectCamera.Reset();
+	ScreenEnvelopeState.Reset();
+}
+
+void UCReactionFeedbackComponent::RestoreRushPresentation()
+{
+	if (IsValid(RushVFXComponent)) RushVFXComponent->DestroyComponent();
+	RushVFXComponent = nullptr;
 	bRushVFXEmitting = false;
+	RushReleasedAt = 0.;
+	if (RushCamera.IsValid() && FMath::IsNearlyEqual(RushCamera->FieldOfView, RushLastFOV))
+		RushCamera->SetFieldOfView(RushBaseFOV);
+	RushCamera.Reset();
+	ACRushPresentation::ReleaseFocus(RushFocusCamera.Get(), RushFocusInstance);
+	RushFocusCamera.Reset();
+	RushPresentationSerial = 0;
+	RushMotionWeight = RushFOVWeight = 0.f;
+	bRushPresentationReleased = false;
 }
 
 void UCReactionFeedbackComponent::TickRushPresentation(double InNow)
@@ -480,36 +522,12 @@ void UCReactionFeedbackComponent::TickRushPresentation(double InNow)
 	RushFOVWeight = FMath::FInterpConstantTo(RushFOVWeight, RushMotionWeight, elapsed, 1.f / FMath::Max(.001f, blend));
 	const float smooth = RushFOVWeight * RushFOVWeight * (3.f - 2.f * RushFOVWeight);
 	if (RushFocusCamera.IsValid() || RushFocusInstance)
-	{
-		ACGroundDashPresentation::UpdatePreparedFocus(RushFocusCamera.Get(), RushFocusMaterial,
+		ACRushPresentation::UpdatePreparedFocus(RushFocusCamera.Get(), RushFocusMaterial,
 			RushFocusInstance, moving ? FMath::Clamp(RushFocusStrength, 0.f, 1.f) * smooth : 0.f);
-	}
 	const float offset = FMath::IsFinite(RushFOVOffset) ? FMath::Clamp(RushFOVOffset, 0.f, 20.f) : 0.f;
 	RushLastFOV = FMath::Clamp(RushBaseFOV + offset * smooth, 5.f, 170.f);
 	if (RushCamera.IsValid()) RushCamera->SetFieldOfView(RushLastFOV);
 	if (bRushPresentationReleased && RushFOVWeight <= KINDA_SMALL_NUMBER && !IsValid(RushVFXComponent)) RestoreRushPresentation();
-}
-
-void UCReactionFeedbackComponent::RestoreRushPresentation()
-{
-	if (IsValid(RushVFXComponent)) RushVFXComponent->DestroyComponent();
-	RushVFXComponent = nullptr;
-	bRushVFXEmitting = false;
-	RushReleasedAt = 0.;
-	if (RushCamera.IsValid() && FMath::IsNearlyEqual(RushCamera->FieldOfView, RushLastFOV))
-		RushCamera->SetFieldOfView(RushBaseFOV);
-	RushCamera.Reset();
-	RushPresentationSerial = 0;
-	ACGroundDashPresentation::ReleaseFocus(RushFocusCamera.Get(), RushFocusInstance);
-	RushFocusCamera.Reset();
-	RushMotionWeight = RushFOVWeight = 0.f;
-	bRushPresentationReleased = false;
-}
-
-void UCReactionFeedbackComponent::EndPlay(const EEndPlayReason::Type InReason)
-{
-	ClearPerfectDodgePresentation();
-	Super::EndPlay(InReason);
 }
 
 // Query
@@ -793,6 +811,7 @@ void UCReactionFeedbackComponent::PlayReactionVFX(const FReactionVFXFeedbackData
 		return;
 	}
 }
+
 void UCReactionFeedbackComponent::PlayReactionSFX(const FReactionSFXFeedbackData& InReactionSFXFeedbackData)
 {
 	if (!IsValid(InReactionSFXFeedbackData.SFX))

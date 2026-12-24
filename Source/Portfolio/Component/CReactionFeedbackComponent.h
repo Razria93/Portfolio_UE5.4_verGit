@@ -14,6 +14,7 @@ class PORTFOLIO_API UCReactionFeedbackComponent : public UActorComponent
 	GENERATED_BODY()
 	friend class FCounterRushFOVTest;
 	friend class FWeaponGlowOwnershipTest;
+	friend class FStellarGlowRestoreTest;
 	friend class FBodyGlowOwnershipTest;
 
 public:
@@ -61,6 +62,18 @@ private:
 	FCombatPresentationEnvelopeState WeaponEnvelopeState;
 	UPROPERTY(EditAnywhere, Category = "ReactionFeedback|PerfectDodge")
 	class UMaterialInterface* CounterWeaponMaterial = nullptr;
+	UPROPERTY(EditAnywhere, Category = "ReactionFeedback|CounterRush")
+	bool bOverrideCounterRushGlow = false;
+
+	UPROPERTY(EditAnywhere, Category = "ReactionFeedback|CounterRush", meta = (EditCondition = "bOverrideCounterRushGlow", HideAlphaChannel))
+	FLinearColor CounterRushGlowColor = FLinearColor::White;
+
+	UPROPERTY(EditAnywhere, Category = "ReactionFeedback|CounterRush", meta = (EditCondition = "bOverrideCounterRushGlow", ClampMin = "0"))
+	float CounterRushGlowIntensity = 1.f;
+
+	UPROPERTY(EditAnywhere, Category = "ReactionFeedback|Overdrive")
+	TObjectPtr<class UMaterialInterface> OverdriveWeaponMaterial = nullptr;
+
 	TWeakObjectPtr<class ACWeaponActor> GlowWeapon;
 	uint64 WeaponOpportunitySerial = 0;
 	bool bWeaponTransferredToAttack = false;
@@ -102,11 +115,11 @@ private:
 	float RushVFXTail = .2f;
 	UPROPERTY(Transient)
 	class UNiagaraComponent* RushVFXComponent = nullptr;
+	UPROPERTY(VisibleInstanceOnly, Transient, Category = "ReactionFeedback|CounterRush")
+	TObjectPtr<class UMaterialInstanceDynamic> RushFocusInstance;
 	bool bRushVFXEmitting = false;
 	double RushReleasedAt = 0.;
 	TWeakObjectPtr<class UCameraComponent> RushCamera;
-	UPROPERTY(VisibleInstanceOnly, Transient, Category = "ReactionFeedback|CounterRush")
-	TObjectPtr<class UMaterialInstanceDynamic> RushFocusInstance;
 	TWeakObjectPtr<class UCameraComponent> RushFocusCamera;
 	uint64 RushPresentationSerial = 0;
 	float RushBaseFOV = 0.f;
@@ -152,6 +165,7 @@ private:
 	void ClearPerfectDodgePresentation();
 	void RestorePerfectBody();
 	void RestoreCounterWeapon();
+	void ApplyCounterRushGlow();
 	void UpdateOverdriveWeapon();
 	void RestorePerfectScreen();
 	void RestoreRushPresentation();

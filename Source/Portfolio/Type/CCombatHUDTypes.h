@@ -141,6 +141,9 @@ struct FHUDActionViewData
 	bool bCounterAttackOpportunityOpen = false;
 
 	UPROPERTY(BlueprintReadOnly)
+	int32 OverdriveCost = 0;
+
+	UPROPERTY(BlueprintReadOnly)
 	int32 OverdriveSeconds = 0;
 
 	UPROPERTY(BlueprintReadOnly)
@@ -171,6 +174,7 @@ struct FHUDActionViewData
 			&& ShieldBreaker == Other.ShieldBreaker
 			&& CounterAttack == Other.CounterAttack
 			&& bCounterAttackOpportunityOpen == Other.bCounterAttackOpportunityOpen
+			&& OverdriveCost == Other.OverdriveCost
 			&& OverdriveSeconds == Other.OverdriveSeconds && OverdriveDamagePercent == Other.OverdriveDamagePercent
 			&& OverdriveSpeedPercent == Other.OverdriveSpeedPercent && bOverdriveReady == Other.bOverdriveReady;
 	}
