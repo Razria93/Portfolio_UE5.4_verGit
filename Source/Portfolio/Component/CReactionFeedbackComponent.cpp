@@ -3,13 +3,14 @@
 
 #include "ProjectGlobal.h"
 
-#include "Action/CRushPresentation.h"
 #include "Character/Player/CPlayer.h"
 #include "Core/Debug/FCombatFeedbackDebug.h"
 #include "Core/Profiling/CCombatFeedbackProfiling.h"
+#include "Type/CCombatCameraFocus.h"
 #include "Type/CReactionFeedbackTypes.h"
 
 #include "GameFramework/Character.h"
+#include "GameFramework/Controller.h"
 #include "Kismet/GameplayStatics.h"
 #include "NiagaraFunctionLibrary.h"
 #include "NiagaraComponent.h"
@@ -291,9 +292,11 @@ void UCReactionFeedbackComponent::BeginRushPresentation(uint64 InSerial)
 	if (!InSerial || !IsValid(OwnerCharacter_Injected)) return;
 	RushPresentationSerial = InSerial;
 	RushLastRealTime = FPlatformTime::Seconds();
-	if (OwnerCharacter_Injected->IsLocallyControlled() && IsValid(RushFocusMaterial))
+	if (!OwnerCharacter_Injected->IsLocallyControlled()) return;
+	RushCameraController = OwnerCharacter_Injected->GetController();
+	if (IsValid(RushFocusMaterial))
 		RushFocusCamera = OwnerCharacter_Injected->FindComponentByClass<UCameraComponent>();
-	if (OwnerCharacter_Injected->IsLocallyControlled() && FMath::IsFinite(RushFOVOffset) && RushFOVOffset > 0.f
+	if (FMath::IsFinite(RushFOVOffset) && RushFOVOffset > 0.f
 		&& FMath::IsFinite(RushFOVBlendIn) && RushFOVBlendIn > 0.f
 		&& FMath::IsFinite(RushFOVBlendOut) && RushFOVBlendOut > 0.f)
 	{
@@ -314,7 +317,7 @@ void UCReactionFeedbackComponent::EndRushPresentation(uint64 InSerial)
 	RushMotionWeight = 0.f;
 	bRushPresentationReleased = true;
 	RushReleasedAt = FPlatformTime::Seconds();
-	ACRushPresentation::ReleaseFocus(RushFocusCamera.Get(), RushFocusInstance);
+	FCombatCameraFocus::Release(RushFocusCamera.Get(), RushFocusInstance);
 	if (IsValid(RushVFXComponent))
 	{
 		RushVFXComponent->Deactivate();
@@ -468,17 +471,23 @@ void UCReactionFeedbackComponent::RestorePerfectScreen()
 	ScreenEnvelopeState.Reset();
 }
 
+void UCReactionFeedbackComponent::RestoreRushCamera()
+{
+	if (RushCamera.IsValid() && FMath::IsNearlyEqual(RushCamera->FieldOfView, RushLastFOV))
+		RushCamera->SetFieldOfView(RushBaseFOV);
+	RushCamera.Reset();
+	FCombatCameraFocus::Release(RushFocusCamera.Get(), RushFocusInstance);
+	RushFocusCamera.Reset();
+	RushCameraController.Reset();
+}
+
 void UCReactionFeedbackComponent::RestoreRushPresentation()
 {
 	if (IsValid(RushVFXComponent)) RushVFXComponent->DestroyComponent();
 	RushVFXComponent = nullptr;
 	bRushVFXEmitting = false;
 	RushReleasedAt = 0.;
-	if (RushCamera.IsValid() && FMath::IsNearlyEqual(RushCamera->FieldOfView, RushLastFOV))
-		RushCamera->SetFieldOfView(RushBaseFOV);
-	RushCamera.Reset();
-	ACRushPresentation::ReleaseFocus(RushFocusCamera.Get(), RushFocusInstance);
-	RushFocusCamera.Reset();
+	RestoreRushCamera();
 	RushPresentationSerial = 0;
 	RushMotionWeight = RushFOVWeight = 0.f;
 	bRushPresentationReleased = false;
@@ -510,6 +519,12 @@ void UCReactionFeedbackComponent::TickRushPresentation(double InNow)
 		RushVFXComponent = nullptr;
 		bRushVFXEmitting = false;
 	}
+	if ((RushCamera.IsValid() || RushFocusCamera.IsValid() || RushFocusInstance)
+		&& (!IsValid(OwnerCharacter_Injected) || !RushCameraController.IsValid()
+			|| OwnerCharacter_Injected->GetController() != RushCameraController.Get()))
+	{
+		RestoreRushCamera();
+	}
 	if (RushCamera.IsValid() && !FMath::IsNearlyEqual(RushCamera->FieldOfView, RushLastFOV))
 	{
 		// A different camera writer wins; never restore over its new value.
@@ -522,7 +537,7 @@ void UCReactionFeedbackComponent::TickRushPresentation(double InNow)
 	RushFOVWeight = FMath::FInterpConstantTo(RushFOVWeight, RushMotionWeight, elapsed, 1.f / FMath::Max(.001f, blend));
 	const float smooth = RushFOVWeight * RushFOVWeight * (3.f - 2.f * RushFOVWeight);
 	if (RushFocusCamera.IsValid() || RushFocusInstance)
-		ACRushPresentation::UpdatePreparedFocus(RushFocusCamera.Get(), RushFocusMaterial,
+		FCombatCameraFocus::Update(RushFocusCamera.Get(), RushFocusMaterial,
 			RushFocusInstance, moving ? FMath::Clamp(RushFocusStrength, 0.f, 1.f) * smooth : 0.f);
 	const float offset = FMath::IsFinite(RushFOVOffset) ? FMath::Clamp(RushFOVOffset, 0.f, 20.f) : 0.f;
 	RushLastFOV = FMath::Clamp(RushBaseFOV + offset * smooth, 5.f, 170.f);

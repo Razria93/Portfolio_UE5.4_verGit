@@ -28,20 +28,18 @@ public:
 	void EndPlay(const EEndPlayReason::Type InReason) override;
 
 	static ACRushPresentation* Find(const AActor& InOwner);
+	static ACRushPresentation* FindForLocalOwner(const ACharacter& InOwner);
 	UAnimMontage* ResolveMontage(const UAnimMontage* InMontage) const;
 	bool IsReviewMontage(const UAnimMontage* InMontage) const { return InMontage && InMontage == ReviewMontage; }
 	bool SupportsCounterRush() const;
 	void Start(ACharacter& InOwner, AActor& InTarget, uint64 InGeneration, int32 InMontageId,
 		const FVector& InDirection, float InTravelSpeed, UAnimMontage* InCounterRushMontage = nullptr);
-	void Stop(uint64 InGeneration);
+	void Stop(const ACharacter& InOwner, uint64 InGeneration);
 	bool TryPlayImpact(const FCombatSignalTargetPacket& InPacket);
 	bool TryPlaySwordContact(const FCombatSignalTargetPacket& InPacket) const;
 
-	static void UpdatePreparedFocus(UCameraComponent* InCamera, UMaterialInterface* InMaterial,
-		TObjectPtr<UMaterialInstanceDynamic>& InOutInstance, float InStrength);
-	static void ReleaseFocus(UCameraComponent* InCamera, TObjectPtr<UMaterialInstanceDynamic>& InOutInstance);
-
 private:
+	void ReleaseCameraFocus();
 	void Clear();
 	void UpdateRush(const ACharacter& InOwner, APlayerController& InController, float InTime, float InDeltaTime);
 	void SampleLimbs(const ACharacter& InOwner);
@@ -106,6 +104,8 @@ private:
 	TObjectPtr<UNiagaraComponent> ImpactRing;
 	UPROPERTY(Transient)
 	TWeakObjectPtr<ACharacter> Player;
+	UPROPERTY(Transient)
+	TWeakObjectPtr<APlayerController> PresentationController;
 	UPROPERTY(Transient)
 	TWeakObjectPtr<AActor> Target;
 	UPROPERTY(Transient)

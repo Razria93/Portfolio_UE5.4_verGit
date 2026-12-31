@@ -113,14 +113,13 @@ bool UCAction_CounterRush::CommitStarted(uint64 InGeneration)
 	const TWeakObjectPtr<UCReactionFeedbackComponent> feedback = ReactionFeedbackComp_Injected;
 	const TSharedPtr<FRootMotionSource_ConstantForce> source = RushSource;
 	const uint64 opportunitySerial = OpportunitySerial;
-	ACRushPresentation* candidate = OwnerCharacter_Injected->IsLocallyControlled()
-		? ACRushPresentation::Find(*OwnerCharacter_Injected) : nullptr;
+	ACRushPresentation* candidate = ACRushPresentation::FindForLocalOwner(*OwnerCharacter_Injected);
 	const TWeakObjectPtr<ACRushPresentation> presentation = candidate && candidate->SupportsCounterRush()
 		? candidate : nullptr;
 	if (!IsValid(ActionComp_Injected) || !ActionComp_Injected->RegisterActiveExecutionCleanup(this, InGeneration,
 		[owner, feedback, source, opportunitySerial, presentation, InGeneration](const TCHAR* InReason)
 		{
-			if (presentation.IsValid()) presentation->Stop(InGeneration);
+			if (presentation.IsValid() && owner.IsValid()) presentation->Stop(*owner.Get(), InGeneration);
 			if (feedback.IsValid())
 			{
 				feedback->EndRushPresentation(opportunitySerial);

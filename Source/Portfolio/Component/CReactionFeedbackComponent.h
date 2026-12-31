@@ -119,6 +119,7 @@ private:
 	TObjectPtr<class UMaterialInstanceDynamic> RushFocusInstance;
 	bool bRushVFXEmitting = false;
 	double RushReleasedAt = 0.;
+	TWeakObjectPtr<class AController> RushCameraController;
 	TWeakObjectPtr<class UCameraComponent> RushCamera;
 	TWeakObjectPtr<class UCameraComponent> RushFocusCamera;
 	uint64 RushPresentationSerial = 0;
@@ -168,6 +169,7 @@ private:
 	void ApplyCounterRushGlow();
 	void UpdateOverdriveWeapon();
 	void RestorePerfectScreen();
+	void RestoreRushCamera();
 	void RestoreRushPresentation();
 	void TickRushPresentation(double InNow);
 
