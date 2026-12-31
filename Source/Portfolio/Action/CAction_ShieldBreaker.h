@@ -4,10 +4,10 @@
 #include "Action/CAction_BetaAttack.h"
 #include "CAction_ShieldBreaker.generated.h"
 
-class ACShieldBreakerKick;
+class ACShieldBreaker;
 class ACPlayer;
 struct FRootMotionSource;
-struct FShieldBreakerKickSettings;
+struct FShieldBreakerSettings;
 
 UCLASS()
 class PORTFOLIO_API UCAction_ShieldBreaker : public UCAction_BetaAttack
@@ -15,8 +15,8 @@ class PORTFOLIO_API UCAction_ShieldBreaker : public UCAction_BetaAttack
 	GENERATED_BODY()
 
 public:
-	void BeginKick(const FShieldBreakerKickSettings& InSettings);
-	void EndKick();
+	void SpawnHitDetector(const FShieldBreakerSettings& InSettings);
+	void DestroyHitDetector();
 
 protected:
 	bool CommitStarted(uint64 InGeneration) override;
@@ -27,7 +27,7 @@ private:
 
 private:
 	UPROPERTY(Transient)
-	TObjectPtr<ACShieldBreakerKick> Kick;
+	TObjectPtr<ACShieldBreaker> HitDetector;
 
 	TSharedPtr<FRootMotionSource> AdvanceSource;
 };

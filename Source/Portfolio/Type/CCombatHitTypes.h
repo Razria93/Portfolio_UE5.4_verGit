@@ -116,6 +116,9 @@ public:
 
 public:
 	FHitContext() = default;
+
+public:
+	void SetSweepContact(AActor& InDamageCauser, UShapeComponent* InShape, int32 InHitWindowId, const FHitResult& InHit);
 };
 
 // Key / Identifier

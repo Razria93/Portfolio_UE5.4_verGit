@@ -1,20 +1,20 @@
-#include "Notify/CAnimNotifyState_ShieldBreakerKick.h"
+#include "Notify/CAnimNotifyState_ShieldBreaker.h"
 
 #include "Action/CAction_ShieldBreaker.h"
 #include "Component/CActionComponent.h"
 
-UCAnimNotifyState_ShieldBreakerKick::UCAnimNotifyState_ShieldBreakerKick()
+UCAnimNotifyState_ShieldBreaker::UCAnimNotifyState_ShieldBreaker()
 {
 	TriggerActionType = EActionType::ShieldBreaker;
 	TriggerActionIndex = 0;
 }
 
-FString UCAnimNotifyState_ShieldBreakerKick::GetNotifyName_Implementation() const
+FString UCAnimNotifyState_ShieldBreaker::GetNotifyName_Implementation() const
 {
-	return TEXT("Shield Breaker Kick");
+	return TEXT("Shield Breaker");
 }
 
-void UCAnimNotifyState_ShieldBreakerKick::NotifyBegin(USkeletalMeshComponent* InMesh, UAnimSequenceBase* InAnimation,
+void UCAnimNotifyState_ShieldBreaker::NotifyBegin(USkeletalMeshComponent* InMesh, UAnimSequenceBase* InAnimation,
 	float InTotalDuration, const FAnimNotifyEventReference& InReference)
 {
 	Super::NotifyBegin(InMesh, InAnimation, InTotalDuration, InReference);
@@ -22,10 +22,10 @@ void UCAnimNotifyState_ShieldBreakerKick::NotifyBegin(USkeletalMeshComponent* In
 	if (!CanProcessActionNotify(actions, InReference)) return;
 
 	if (UCAction_ShieldBreaker* action = Cast<UCAction_ShieldBreaker>(actions->GetActiveActionExecutor()))
-		action->BeginKick(Kick);
+		action->SpawnHitDetector(Settings);
 }
 
-void UCAnimNotifyState_ShieldBreakerKick::NotifyEnd(USkeletalMeshComponent* InMesh, UAnimSequenceBase* InAnimation,
+void UCAnimNotifyState_ShieldBreaker::NotifyEnd(USkeletalMeshComponent* InMesh, UAnimSequenceBase* InAnimation,
 	const FAnimNotifyEventReference& InReference)
 {
 	Super::NotifyEnd(InMesh, InAnimation, InReference);
@@ -33,5 +33,5 @@ void UCAnimNotifyState_ShieldBreakerKick::NotifyEnd(USkeletalMeshComponent* InMe
 	if (!CanProcessActionNotify(actions, InReference)) return;
 
 	if (UCAction_ShieldBreaker* action = Cast<UCAction_ShieldBreaker>(actions->GetActiveActionExecutor()))
-		action->EndKick();
+		action->DestroyHitDetector();
 }

@@ -8,7 +8,7 @@
 #include "Action/CRushPresentation.h"
 #include "Weapon/CCombatProjectile.h"
 #include "Weapon/CRifleRound.h"
-#include "Weapon/CShieldBreakerKick.h"
+#include "Weapon/CShieldBreaker.h"
 #include "Weapon/CShockwaveProjectile.h"
 #include "Character/CAnimInstance.h"
 #include "Core/Debug/FCombatFeedbackDebug.h"
@@ -181,13 +181,13 @@ void UCHitFeedbackComponent::PlayHitFeedback(const FCombatSignalTargetPacket& In
 	const bool bSwordContactPlayed = rush
 		&& ((bRushAction && rush->TryPlayImpact(InCombatSignalTargetPacket)) || (bCounterAttack && rush->SupportsCounterRush()))
 		&& rush->TryPlaySwordContact(InCombatSignalTargetPacket);
-	const ACShieldBreakerKick* kick = Cast<ACShieldBreakerKick>(payload.DamageCauser);
-	const bool bHasKickContact = IsValid(kick) && payload.HitImpactContext.IsValidMinimal();
+	const ACShieldBreaker* shieldBreaker = Cast<ACShieldBreaker>(payload.DamageCauser);
+	const bool bHasShieldBreakerContact = IsValid(shieldBreaker) && payload.HitImpactContext.IsValidMinimal();
 
 	if (!bSwordContactPlayed)
 	{
-		if (bHasKickContact && defense == EDamageDefenseOutcome::None && IsValid(kick->GetImpactEffect()))
-			PlayHitVFX(InCombatSignalTargetPacket, kick->GetImpactEffect(), 0., .72f);
+		if (bHasShieldBreakerContact && defense == EDamageDefenseOutcome::None && IsValid(shieldBreaker->GetImpactEffect()))
+			PlayHitVFX(InCombatSignalTargetPacket, shieldBreaker->GetImpactEffect(), 0., .72f);
 		else if (defense == EDamageDefenseOutcome::None && IsValid(payload.HitVFXOverride))
 			PlayHitVFX(InCombatSignalTargetPacket, payload.HitVFXOverride, payload.HitVFXHeightOffset, payload.HitVFXScale);
 		else
