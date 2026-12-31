@@ -276,9 +276,9 @@ Set-Location -LiteralPath Portfolio_UE5.4_verGit
 
 ### 실행 절차
 
-1. 프로젝트 밖에 있는 `EncounterContent` 폴더 바로 아래에 `Content`가 있는지 확인합니다. 현행 [W09 명세](Scripts/Release/encounters-content-hashes.json)는 에셋 1,401개와 맵 30개로 구성됩니다. 과거 1,621개 번들은 현행 명세와 다릅니다. Git LFS를 통해 과거 버전의 파일을 받아도 현행 번들이 완성되지는 않습니다.
+1. 프로젝트 밖에 있는 `EncounterContent` 폴더 바로 아래에 `Content`가 있는지 확인합니다. 현행 [W09 명세](Scripts/Release/encounters-content-hashes.json)는 에셋 1,399개와 맵 30개로 구성됩니다. 슬래시 풍절음이 한 번인 직전 번들도 파일 수가 같습니다. 두 번 재생되는 최신 번들과 이 버전의 명세를 함께 사용하세요. 과거 1,621개 번들은 현행 명세와 다릅니다. Git LFS를 통해 과거 버전의 파일을 받아도 현행 번들이 완성되지는 않습니다.
 
-2. 에디터를 닫고 `Portfolio.uproject`가 있는 폴더에서 PowerShell로 실행합니다. 첫 검사는 번들 해시와 기존 파일의 교체 가능 여부를 확인합니다. 설치 뒤에는 1,431개 모두 `AlreadyInstalled`가 참이어야 합니다.
+2. 에디터를 닫고 `Portfolio.uproject`가 있는 폴더에서 PowerShell로 실행합니다. 첫 검사는 번들 해시와 기존 파일의 교체 가능 여부를 확인합니다. 설치 뒤에는 1,429개 모두 `AlreadyInstalled`가 참이어야 합니다.
 
    ```powershell
    & {
@@ -286,11 +286,11 @@ Set-Location -LiteralPath Portfolio_UE5.4_verGit
        $bundle = Read-Host 'EncounterContent 폴더의 전체 경로'
        $restore = './Scripts/Release/Restore-W09Encounters.ps1'
        $plan = @(& $restore -BundleRoot $bundle -VerifyOnly)
-       if ($plan.Count -ne 1431) { throw 'W09 명세의 파일 수를 확인하세요.' }
+       if ($plan.Count -ne 1429) { throw 'W09 명세의 파일 수를 확인하세요.' }
        & $restore -BundleRoot $bundle | Out-Null
        $items = @(& $restore -BundleRoot $bundle -VerifyOnly)
        $pending = @($items | Where-Object { -not $_.AlreadyInstalled })
-       if ($items.Count -ne 1431 -or $pending.Count -ne 0) {
+       if ($items.Count -ne 1429 -or $pending.Count -ne 0) {
            throw '복원 대상 수와 설치 상태를 확인하세요.'
        }
        $root = (Get-Item -LiteralPath .).FullName
@@ -306,7 +306,7 @@ Set-Location -LiteralPath Portfolio_UE5.4_verGit
    }
    ```
 
-   [복원기](Scripts/Release/Restore-W09Encounters.ps1)는 [허용된 이전 해시](Scripts/Release/encounters-base-hashes.json)와 다른 편집본을 발견하면 중단합니다. 교체 전 파일과 지정된 이전 음향 3종의 격리본은 변경이 있는 경우 `Saved/W09Restore/` 아래에 보관합니다. 그 밖의 목록 외 파일은 자동으로 정리하지 않습니다. 중단 시 오류 메시지와 작업 기록을 확인하고 고유한 편집본을 보존하세요.
+   [복원기](Scripts/Release/Restore-W09Encounters.ps1)는 [허용된 이전 해시](Scripts/Release/encounters-base-hashes.json)와 다른 편집본을 발견하면 중단합니다. 교체 전 파일과 지정된 이전 음향 5종의 격리본은 변경이 있는 경우 `Saved/W09Restore/` 아래에 보관합니다. 그 밖의 목록 외 파일은 자동으로 정리하지 않습니다. 중단 시 오류 메시지와 작업 기록을 확인하고 고유한 편집본을 보존하세요.
 
 3. `Portfolio.uproject`에서 Visual Studio 프로젝트 파일을 생성하고 `PortfolioEditor`를 `Development Editor | Win64`로 빌드합니다. 에디터에서 아래 맵을 열고 **Play**를 누릅니다.
 

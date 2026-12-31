@@ -83,9 +83,6 @@ private:
 	UPROPERTY(EditAnywhere, Category = "Feedback|SFX")
 	class USoundBase* HitSFX = nullptr;
 
-	UPROPERTY(EditAnywhere, Category = "Feedback|SFX")
-	class USoundBase* SlashingHitSFX = nullptr;
-
 	UPROPERTY(EditAnywhere, Category = "Feedback|CameraShake")
 	FHitCameraShakeFeedbackTuning CameraShakeTuning;
 
@@ -97,9 +94,6 @@ private:
 
 	UPROPERTY(EditAnywhere, Category = "Feedback|Outgoing Contact")
 	FOutgoingContactPresentation OutgoingHitPresentation;
-
-	UPROPERTY(EditAnywhere, Category = "Feedback|Outgoing Contact")
-	TArray<FDamageSpecKey> SlashingAttackKeys;
 
 	UPROPERTY(EditAnywhere, Category = "Feedback|Outgoing Contact")
 	FOutgoingHitVFXOverride OutgoingHitVFXOverride;

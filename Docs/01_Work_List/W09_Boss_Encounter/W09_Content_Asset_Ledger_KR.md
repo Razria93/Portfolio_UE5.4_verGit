@@ -22,6 +22,14 @@
 
 원본 패키지 2,099개 중 335개는 같은 경로에 남았고, 843개는 이동 기록을 최종 도착 경로까지 연결했다. 나머지 921개는 복원 목록에 출발 경로와 SHA-256을 기록했다. 각 원본의 실제 D: 복원 파일과 기존 참조자는 `checkpoints/branch-alignment/original-content-routes.json`에서 찾을 수 있다.
 
+<a id="slash-swing-w09"></a>
+
+## 2027-01-01 · 슬래시 풍절음 2회 적용판
+
+기계형 적 3종의 일반 피격음을 04번으로 통일한 직전판과 이번 판 모두 패키지는 1,429개다. 두 판에서 달라진 파일은 `Content/04_Montage/Stellar/Skills/Slash/AM_Stellar_BetaSlash.uasset` 하나다. 기존 시퀀스와 타격창을 유지하고 0.7333초에 두 번째 Skill SFX 알림을 추가했다.
+
+[W09 복원 명세](../../../Scripts/Release/encounters-content-hashes.json)에서 이 몽타주의 SHA-256 앞 8자리가 직전판 `42106933`에서 승인판 `824F1D07`로 바뀌었다. 설치와 갱신은 [README의 실행 절차](../../../README.md#프로젝트-실행)를 따른다.
+
 ## 무기·FX·몽타주 최종 배치
 
 작업 위치는 `w09-encounters-fresh/Portfolio`, 기준 커밋은 `acd6ad24`다. 사용자가 먼저 옮긴 시퀀스 13개를 포함해 2,245개 파일의 변경 전 복원을 확인했다. Git 기준점 이후의 로컬 편집을 포함한다. [파일 해시와 증분 백업 위치](</D:/UE5_Archive/ProjectStellar/2026-12-08-W09-Weapon-FX-Final/before/checkpoint.json>)
