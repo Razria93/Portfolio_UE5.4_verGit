@@ -276,7 +276,7 @@ Set-Location -LiteralPath Portfolio_UE5.4_verGit
 
 ### 실행 절차
 
-1. 프로젝트 밖에 있는 `EncounterContent` 폴더 바로 아래에 `Content`가 있는지 확인합니다. 현행 [W09 명세](Scripts/Release/encounters-content-hashes.json)는 에셋 1,399개와 맵 30개로 구성됩니다. 과거 1,621개 번들은 현행 명세와 다릅니다. Git LFS를 통해 과거 버전의 파일을 받아도 현행 번들이 완성되지는 않습니다.
+1. 프로젝트 밖에 있는 `EncounterContent` 폴더 바로 아래에 `Content`가 있는지 확인합니다. 현행 [W09 명세](Scripts/Release/encounters-content-hashes.json)는 에셋 1,399개와 맵 30개로 구성됩니다. 슬래시 풍절음이 한 번인 직전 번들도 파일 수가 같습니다. 두 번 재생되는 최신 번들과 이 버전의 명세를 함께 사용하세요. 과거 1,621개 번들은 현행 명세와 다릅니다. Git LFS를 통해 과거 버전의 파일을 받아도 현행 번들이 완성되지는 않습니다.
 
 2. 에디터를 닫고 `Portfolio.uproject`가 있는 폴더에서 PowerShell로 실행합니다. 첫 검사는 번들 해시와 기존 파일의 교체 가능 여부를 확인합니다. 설치 뒤에는 1,429개 모두 `AlreadyInstalled`가 참이어야 합니다.
 

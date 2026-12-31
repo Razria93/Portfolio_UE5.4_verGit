@@ -29,6 +29,7 @@ $replacements = @(
     'Content/01_Character/03_Boss/Annihilator/BP_Boss_Annihilator.uasset'
     'Content/04_Montage/Stellar/Burst/Overdrive/AM_Stellar_Overdrive.uasset'
     'Content/04_Montage/Stellar/Counter/Rush/AM_Stellar_CounterRush.uasset'
+    'Content/04_Montage/Stellar/Skills/Slash/AM_Stellar_BetaSlash.uasset'
     'Content/07_FX/Stellar/Attack/Audio/SC_ShockwaveSwing.uasset'
     'Content/07_FX/Stellar/Attack/Audio/SW_ShockwaveSwing.uasset'
     'Content/07_FX/Shared/WeaponImpact/Audio/SC_MachineHit.uasset'
