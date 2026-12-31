@@ -503,11 +503,6 @@ USoundBase* UCHitFeedbackComponent::ResolveHitSFX(const FCombatSignalTargetPaylo
 	if (!IsValid(InSource)) return HitSFX;
 	if (IsValid(InSource->OutgoingHitPresentation.SFX)) return InSource->OutgoingHitPresentation.SFX;
 
-	if (IsValid(SlashingHitSFX) && InSource->SlashingAttackKeys.Contains(InPayload.DamageSpecKey))
-	{
-		return SlashingHitSFX;
-	}
-
 	return HitSFX;
 }
 

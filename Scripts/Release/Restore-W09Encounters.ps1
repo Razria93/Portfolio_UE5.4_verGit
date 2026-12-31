@@ -14,11 +14,13 @@ foreach ($entry in $base.PSObject.Properties) {
     $known[$entry.Name] = $entry.Value
 }
 
-# Only these three exact packages from the previous W09 bundle may leave Content.
+# Only exact hashes from retired W09 audio packages may leave Content.
 $retired = [ordered]@{
     'Content/07_FX/Stellar/Attack/Audio/SC_Distortion_Slash.uasset' = '18C3734B5B59368B5772B062E8C758F4D4E09F1A7BAB486101284309C292202B'
     'Content/07_FX/Stellar/Attack/Audio/SW_Basic_Slash_02.uasset' = '66CC8FEC935733C2EF4331733BA6EB90330D5872187611375D8413C09E9EDCB4'
     'Content/07_FX/Annihilator/Combat/Audio/SC_Annihilator_MachineHit.uasset' = 'AC85774919C1AD2316F8DB70C91E70D56099EB4DCFFD07C805670FC569CE9440'
+    'Content/07_FX/Shared/WeaponImpact/Audio/SC_MachineSlashHit.uasset' = '9CC2A7A168C367BECEFCF900CB1832CBCEC4F41F976C690BB3ECFCD67E31F52D'
+    'Content/07_FX/Shared/WeaponImpact/Audio/SW_MachineSlashHit.uasset' = '9E6BED6C120A5595595A641269C07BC8FD4342A0AF229CB251F4023772EBCF21'
 }
 $replacements = @(
     'Content/01_Character/01_Player/Stellar/BP_Player_Stellar.uasset'
@@ -30,8 +32,6 @@ $replacements = @(
     'Content/07_FX/Stellar/Attack/Audio/SC_ShockwaveSwing.uasset'
     'Content/07_FX/Stellar/Attack/Audio/SW_ShockwaveSwing.uasset'
     'Content/07_FX/Shared/WeaponImpact/Audio/SC_MachineHit.uasset'
-    'Content/07_FX/Shared/WeaponImpact/Audio/SC_MachineSlashHit.uasset'
-    'Content/07_FX/Shared/WeaponImpact/Audio/SW_MachineSlashHit.uasset'
 )
 
 function Get-W09LocalHash([string]$Path) {
