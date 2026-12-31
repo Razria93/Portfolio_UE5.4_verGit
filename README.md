@@ -262,39 +262,51 @@
 
 ### 준비
 
-Windows PC, Unreal Engine **5.4**, Visual Studio 2022 C++ 개발 환경, Git·Git LFS를 준비합니다.
+Windows PC, Unreal Engine **5.4**, Visual Studio 2022 C++ 개발 환경과 Git을 준비합니다. **코드와 문서는 저장소만으로 열람할 수 있습니다.** 게임을 실행하려면 이 버전과 일치하는 사용 권한이 있는 W09 로컬 번들이 필요합니다. [에셋 출처와 사용권](https://razria93.github.io/site/details/Portfolio_UE5.4_verGit/docs/stellar_resource_catalog_20261021/assets.html)을 확인하세요.
+
+**이전 버전을 사용 중이라면** 업데이트나 브랜치 전환 전에 에디터를 닫고 수정한 `Content`와 로컬 원본을 프로젝트 밖에 보존하세요. Git에서 추적하던 패키지가 빠지므로 전환 시 기존 파일이 작업 폴더에서 사라질 수 있습니다. 아래 절차는 빈 폴더에 새로 받은 프로젝트를 기준으로 합니다.
 
 ```powershell
-git lfs install
 git clone https://github.com/Razria93/Portfolio_UE5.4_verGit.git
-cd Portfolio_UE5.4_verGit
-git lfs pull
+Set-Location -LiteralPath Portfolio_UE5.4_verGit
 ```
-
-`.uasset`·`.umap`은 Git LFS 추적 대상입니다. 외부 에셋의 준비·사용권은 [에셋 출처 안내](https://razria93.github.io/site/details/Portfolio_UE5.4_verGit/docs/stellar_resource_catalog_20261021/assets.html)를 확인합니다.
 
 <a id="프로젝트-실행"></a>
 <a id="에디터에서-실행"></a>
 
 ### 실행 절차
 
-1. 이 안내가 포함된 버전을 체크아웃한 뒤 `git lfs pull`로 추적 파일을 준비합니다. 전투 맵과 의존 에셋의 전체 복원에는 사용 권한이 있는 별도 로컬 번들이 필요합니다. `EncounterContent` 바로 아래에 `Content`가 있어야 합니다.
+1. 프로젝트 밖에 있는 `EncounterContent` 폴더 바로 아래에 `Content`가 있는지 확인합니다. 현행 [W09 명세](Scripts/Release/encounters-content-hashes.json)는 에셋 1,401개와 맵 30개로 구성됩니다. 과거 1,621개 번들은 현행 명세와 다릅니다. Git LFS를 통해 과거 버전의 파일을 받아도 현행 번들이 완성되지는 않습니다.
 
-2. 에디터를 닫고 새 체크아웃의 `Portfolio.uproject`가 있는 폴더에서 다음 PowerShell 명령을 실행합니다. 복원 전 검사는 설치 가능한 파일도 표시하므로, 설치 후에 모든 항목의 `AlreadyInstalled`가 참인지 확인합니다.
+2. 에디터를 닫고 `Portfolio.uproject`가 있는 폴더에서 PowerShell로 실행합니다. 첫 검사는 번들 해시와 기존 파일의 교체 가능 여부를 확인합니다. 설치 뒤에는 1,431개 모두 `AlreadyInstalled`가 참이어야 합니다.
 
    ```powershell
-   $bundle = Read-Host 'EncounterContent 폴더의 전체 경로'
-   $restore = './Scripts/Release/Restore-W09Encounters.ps1'
-   & $restore -BundleRoot $bundle -VerifyOnly | Group-Object AlreadyInstalled
-   & $restore -BundleRoot $bundle | Out-Null
-   $items = @(& $restore -BundleRoot $bundle -VerifyOnly)
-   $pending = @($items | Where-Object { -not $_.AlreadyInstalled })
-   if ($items.Count -ne 1621 -or $pending.Count -ne 0) {
-       throw '복원 대상 수와 설치 상태를 확인하세요.'
+   & {
+       $ErrorActionPreference = 'Stop'
+       $bundle = Read-Host 'EncounterContent 폴더의 전체 경로'
+       $restore = './Scripts/Release/Restore-W09Encounters.ps1'
+       $plan = @(& $restore -BundleRoot $bundle -VerifyOnly)
+       if ($plan.Count -ne 1431) { throw 'W09 명세의 파일 수를 확인하세요.' }
+       & $restore -BundleRoot $bundle | Out-Null
+       $items = @(& $restore -BundleRoot $bundle -VerifyOnly)
+       $pending = @($items | Where-Object { -not $_.AlreadyInstalled })
+       if ($items.Count -ne 1431 -or $pending.Count -ne 0) {
+           throw '복원 대상 수와 설치 상태를 확인하세요.'
+       }
+       $root = (Get-Item -LiteralPath .).FullName
+       $extra = Get-ChildItem -LiteralPath ./Content -File -Recurse -Force |
+           Where-Object { $_.Extension -in '.uasset','.umap','.uexp','.ubulk','.uptnl' } |
+           ForEach-Object { $_.FullName.Substring($root.Length + 1).Replace('\','/') } |
+           Where-Object { $_ -notin $items.RelativePath }
+       if ($extra) {
+           $extra
+           throw '목록 밖 패키지의 용도와 백업을 먼저 확인하세요.'
+       }
+       'W09 복원 확인 완료'
    }
    ```
 
-   복원 도구는 허용 목록에 없는 로컬 변경을 발견하면 멈춥니다. 복사 도중 중단하면 이미 쓴 파일은 남습니다. 복원 목록 밖의 파일은 별도로 확인하세요. 이 버전에서는 기존 LFS 파일 37개가 번들 버전으로 교체되고 1,290개가 추가됩니다. 복원 후 `Content`의 차이는 작업용 사본에만 보관합니다.
+   [복원기](Scripts/Release/Restore-W09Encounters.ps1)는 [허용된 이전 해시](Scripts/Release/encounters-base-hashes.json)와 다른 편집본을 발견하면 중단합니다. 교체 전 파일과 지정된 이전 음향 3종의 격리본은 변경이 있는 경우 `Saved/W09Restore/` 아래에 보관합니다. 그 밖의 목록 외 파일은 자동으로 정리하지 않습니다. 중단 시 오류 메시지와 작업 기록을 확인하고 고유한 편집본을 보존하세요.
 
 3. `Portfolio.uproject`에서 Visual Studio 프로젝트 파일을 생성하고 `PortfolioEditor`를 `Development Editor | Win64`로 빌드합니다. 에디터에서 아래 맵을 열고 **Play**를 누릅니다.
 
@@ -315,7 +327,7 @@ git lfs pull
 
 | 상황 | 확인할 항목 |
 | --- | --- |
-| 에셋·맵이 없거나 열리지 않음 | Git LFS 실파일과 로컬 번들 경로를 확인하고 복원 스크립트의 해시 대조 결과 확인 |
+| 에셋·맵이 없거나 열리지 않음 | 로컬 번들 버전과 경로, 설치 후 해시 및 목록 밖 패키지 확인 |
 | 프로젝트·모듈 빌드 실패 | UE 5.4와 C++ 도구 설치, Editor Target·Win64·Development 구성, 첫 컴파일 오류 확인 |
 | 시연과 다른 동작 | 사용한 코드·에셋 버전과 시연의 검증 조건을 먼저 대조 |
 
@@ -369,7 +381,7 @@ git lfs pull
 
 ## 출처·공개 범위
 
-공개 검토 범위는 `Source/`·`Config/`·`Plugins/`·`Docs/` 및 프로젝트 구성에 필요한 파일입니다. 새 `.uasset`·`.umap`은 forward-only Git LFS 정책으로 추적하고 기존 이력은 변환하지 않습니다.
+공개 검토 범위는 `Source/`·`Config/`·`Plugins/`·`Docs/` 및 프로젝트 구성에 필요한 파일입니다. 이 버전은 UE 패키지와 W09 번들을 배포하지 않습니다. 저장소에는 복원 도구와 경로·해시 명세가 포함됩니다. 과거 커밋과 당시 Git LFS 참조는 그대로 남아 있습니다.
 
 `Binaries/`·`Build/`·`DerivedDataCache/`·`Intermediate/`·`Saved/`·`.vs/`·`output/`과 로컬 프로파일링 캡처는 제외합니다. 외부 에셋 재배포 권한은 개별 라이선스를 따르며 이 문서가 별도 사용권을 부여하지 않습니다.
 

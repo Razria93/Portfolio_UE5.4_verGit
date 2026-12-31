@@ -1,5 +1,6 @@
 #if WITH_DEV_AUTOMATION_TESTS
 #include "Misc/AutomationTest.h"
+#include "Tests/CCombatTestMeshes.h"
 #include "Tests/CMontageNotifyProbe.h"
 #include "Component/CHitFeedbackComponent.h"
 #include "System/Combat/CWorldSubsystem_CombatFeedback.h"
@@ -187,15 +188,17 @@ bool FOutgoingHitStopLimitsTest::RunTest(const FString&)
 	auto* sourceFeedback = makeFeedback(source);
 	auto* targetFeedback = makeFeedback(target);
 
-	USkeletalMesh* mesh = LoadObject<USkeletalMesh>(nullptr,
-		TEXT("/Game/01_Character/Asset/StellarGirlCeleste/Mesh/SK_Celeste_04.SK_Celeste_04"));
+	USkeletalMesh* mesh = CombatTestMeshes::Leader(CombatTestMeshes::StellarDefaults());
 	UAnimMontage* counter = LoadObject<UAnimMontage>(nullptr,
 		TEXT("/Game/04_Montage/Stellar/Counter/Combo/AM_Stellar_CounterAttack_Combo.AM_Stellar_CounterAttack_Combo"));
 	UAnimMontage* triplet = LoadObject<UAnimMontage>(nullptr,
 		TEXT("/Game/04_Montage/Stellar/Skills/Triplet/AM_Stellar_Triplet_Thrust_StrongLightMiddle_Combat.AM_Stellar_Triplet_Thrust_StrongLightMiddle_Combat"));
 	if (!TestNotNull(TEXT("Stellar mesh"), mesh) || !TestNotNull(TEXT("Counter montage"), counter)
 		|| !TestNotNull(TEXT("Triplet montage"), triplet)) return false;
+	if (!TestTrue(TEXT("Both contact montages use the Stellar leader skeleton"),
+		mesh->GetSkeleton() && mesh->GetSkeleton() == counter->GetSkeleton() && mesh->GetSkeleton() == triplet->GetSkeleton())) return false;
 	source->GetMesh()->SetSkeletalMesh(mesh);
+	AddInfo(FString::Printf(TEXT("Hit stop leader=%s"), *GetNameSafe(source->GetMesh()->GetSkeletalMeshAsset())));
 	source->GetMesh()->SetAnimInstanceClass(UCMontageProbeAnimInstance::StaticClass());
 	source->GetMesh()->InitAnim(true);
 	auto* anim = source->GetMesh()->GetAnimInstance();

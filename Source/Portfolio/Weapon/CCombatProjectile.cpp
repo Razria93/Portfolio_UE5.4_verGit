@@ -162,19 +162,7 @@ void ACCombatProjectile::OnFlightStopped(const FHitResult& InHit)
 		context.ActionDataKey = ActionDataKey;
 		context.SourceActionGeneration = SourceGeneration;
 		context.WeaponContext.WeaponType = DamageWeaponType;
-		context.OverlapContext.OwnerActor = GetOwner();
-		context.OverlapContext.DamageCauser = this;
-		context.OverlapContext.OverlappedComponent = Collision;
-		context.OverlapContext.OverlapShape = Collision;
-		context.OverlapContext.OtherActor = other;
-		context.OverlapContext.OtherComponent = InHit.GetComponent();
-		context.OverlapContext.OtherBodyIndex = InHit.Item;
-		context.OverlapContext.bFromSweep = true;
-		context.OverlapContext.SweepResult = InHit;
-		context.OverlapContext.HitWindowId = FlightHitWindowId;
-		context.HitImpactContext.bHasHitResult = true;
-		context.HitImpactContext.Source = EHitImpactContextSource::SweepResult;
-		context.HitImpactContext.HitResult = InHit;
+		context.SetSweepContact(*this, Collision, FlightHitWindowId, InHit);
 		CombatSource->RequestCombatSignalSource(context);
 	}
 

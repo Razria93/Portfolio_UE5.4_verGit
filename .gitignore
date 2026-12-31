@@ -25,6 +25,21 @@ Saved/
 /Scripts/_Local/
 /Content/_Local/
 
+# Runtime packages come from the authorized W09 bundle, including plugin content.
+*.uasset
+*.umap
+*.uexp
+*.ubulk
+*.uptnl
+*.pak
+*.ucas
+*.utoc
+/EncounterContent/
+
+# Keep new production originals local. Existing public icons and fonts stay tracked.
+/Resources/Audio/
+/Resources/CombatHUD/**/*.png
+
 # Local profiling captures before curated raw CSV archival
 /Csvprofile/
 

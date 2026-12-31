@@ -4,6 +4,7 @@
 #include "Component/CWeaponTrailComponent.h"
 #include "DataAsset/CWeaponTrailDataAsset.h"
 #include "Notify/CAnimNotifyState_Collision.h"
+#include "Type/CCombatCameraFocus.h"
 #include "Type/CCombatSignalTargetTypes.h"
 #include "Weapon/CWeaponActor.h"
 
@@ -17,7 +18,6 @@
 #include "EngineUtils.h"
 #include "GameFramework/Character.h"
 #include "GameFramework/PlayerController.h"
-#include "MaterialShared.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "NiagaraComponent.h"
 #include "NiagaraFunctionLibrary.h"
@@ -116,6 +116,11 @@ void ACRushPresentation::Tick(float InDeltaTime)
 		return;
 	}
 
+	if ((FocusCamera.IsValid() || FocusInstance) && controller != PresentationController.Get())
+	{
+		ReleaseCameraFocus();
+	}
+
 	const float now = GetWorld()->GetTimeSeconds();
 	if (Generation) UpdateRush(*player, *controller, now, InDeltaTime);
 
@@ -154,6 +159,11 @@ ACRushPresentation* ACRushPresentation::Find(const AActor& InOwner)
 	return nullptr;
 }
 
+ACRushPresentation* ACRushPresentation::FindForLocalOwner(const ACharacter& InOwner)
+{
+	return InOwner.IsLocallyControlled() ? Find(InOwner) : nullptr;
+}
+
 UAnimMontage* ACRushPresentation::ResolveMontage(const UAnimMontage* InMontage) const
 {
 	return SourceMontage && InMontage == SourceMontage && LaunchSystem && ImpactRingSystem && WeaponTrails
@@ -171,6 +181,7 @@ void ACRushPresentation::Start(ACharacter& InOwner, AActor& InTarget, uint64 InG
 {
 	Clear();
 	Player = &InOwner;
+	PresentationController = Cast<APlayerController>(InOwner.GetController());
 	Target = &InTarget;
 	Generation = InGeneration;
 	MontageId = InMontageId;
@@ -207,11 +218,11 @@ void ACRushPresentation::Start(ACharacter& InOwner, AActor& InTarget, uint64 InG
 	SetActorTickEnabled(true);
 }
 
-void ACRushPresentation::Stop(uint64 InGeneration)
+void ACRushPresentation::Stop(const ACharacter& InOwner, uint64 InGeneration)
 {
-	if (!InGeneration || Generation != InGeneration) return;
+	if (!InGeneration || Generation != InGeneration || Player.Get() != &InOwner) return;
 	Generation = 0;
-	if (bUsePreparedFocusBlendable) ReleaseFocus(FocusCamera.Get(), FocusInstance);
+	if (bUsePreparedFocusBlendable) FCombatCameraFocus::Release(FocusCamera.Get(), FocusInstance);
 	else if (FocusInstance) FocusInstance->SetScalarParameterValue(TEXT("Focus"), 0.f);
 	DestroyEffect(Blade);
 	if (LaunchTime >= 0.f && StopTime < 0.f && !LimbPaths[0].IsEmpty())
@@ -246,7 +257,7 @@ bool ACRushPresentation::TryPlayImpact(const FCombatSignalTargetPacket& InPacket
 	ImpactHeight = halfHeight * .65f;
 	ImpactTravel = FMath::Max(1., (sourceCenter - ImpactOrigin).Dot(ImpactAxis)) + sourceRadius + 44.;
 	ImpactTime = GetWorld()->GetTimeSeconds();
-	if (bUsePreparedFocusBlendable) ReleaseFocus(FocusCamera.Get(), FocusInstance);
+	if (bUsePreparedFocusBlendable) FCombatCameraFocus::Release(FocusCamera.Get(), FocusInstance);
 	else if (FocusInstance) FocusInstance->SetScalarParameterValue(TEXT("Focus"), 0.f);
 	ImpactRing = UNiagaraFunctionLibrary::SpawnSystemAtLocation(this, ImpactRingSystem, ImpactOrigin,
 		ImpactAxis.Rotation(), FVector(.68, .84, .79), false, false, ENCPoolMethod::None, false);
@@ -296,48 +307,16 @@ bool ACRushPresentation::TryPlaySwordContact(const FCombatSignalTargetPacket& In
 	return true;
 }
 
-void ACRushPresentation::UpdatePreparedFocus(UCameraComponent* InCamera, UMaterialInterface* InMaterial,
-	TObjectPtr<UMaterialInstanceDynamic>& InOutInstance, float InStrength)
+void ACRushPresentation::ReleaseCameraFocus()
 {
-	const UWorld* world = IsValid(InCamera) ? InCamera->GetWorld() : nullptr;
-	if (!world || !IsValid(InMaterial) || !FMath::IsFinite(InStrength) || InStrength <= KINDA_SMALL_NUMBER)
-	{
-		ReleaseFocus(InCamera, InOutInstance);
-		return;
-	}
-
-	const FMaterialResource* resource = InMaterial->GetMaterialResource(world->GetFeatureLevel());
-	const FMaterialShaderMap* shaderMap = resource ? resource->GetGameThreadShaderMap() : nullptr;
-	if (!shaderMap || !shaderMap->IsCompilationFinalized() || !shaderMap->IsValidForRendering())
-	{
-		ReleaseFocus(InCamera, InOutInstance);
-		return;
-	}
-
-	if (InOutInstance)
-	{
-		InOutInstance->SetScalarParameterValue(TEXT("Focus"), InStrength);
-		return;
-	}
-
-	InOutInstance = UMaterialInstanceDynamic::Create(InMaterial, InCamera);
-	if (InOutInstance)
-	{
-		InOutInstance->SetScalarParameterValue(TEXT("Focus"), InStrength);
-		InCamera->AddOrUpdateBlendable(InOutInstance, 1.f);
-	}
-}
-
-void ACRushPresentation::ReleaseFocus(UCameraComponent* InCamera, TObjectPtr<UMaterialInstanceDynamic>& InOutInstance)
-{
-	if (IsValid(InCamera) && InOutInstance) InCamera->RemoveBlendable(InOutInstance);
-	InOutInstance = nullptr;
+	FCombatCameraFocus::Release(FocusCamera.Get(), FocusInstance);
+	FocusCamera.Reset();
+	PresentationController.Reset();
 }
 
 void ACRushPresentation::Clear()
 {
-	ReleaseFocus(FocusCamera.Get(), FocusInstance);
-	FocusCamera.Reset();
+	ReleaseCameraFocus();
 	DestroyEffect(Blade);
 	DestroyEffect(Launch);
 	DestroyEffect(ImpactRing);
@@ -364,7 +343,7 @@ void ACRushPresentation::UpdateRush(const ACharacter& InOwner, APlayerController
 	const UAnimMontage* expectedMontage = bIsCounterRush ? counterMontage : ReviewMontage.Get();
 	if (!montage || montage->Montage != expectedMontage)
 	{
-		Stop(Generation);
+		Stop(InOwner, Generation);
 		return;
 	}
 
@@ -454,7 +433,7 @@ void ACRushPresentation::UpdateTails(const FVector& InCameraPosition, float InFa
 void ACRushPresentation::SetFocus(APlayerController& InController, const ACharacter& InOwner, float InStrength)
 {
 	if (bUsePreparedFocusBlendable)
-		UpdatePreparedFocus(FocusCamera.Get(), FocusMaterial, FocusInstance, InStrength);
+		FCombatCameraFocus::Update(FocusCamera.Get(), FocusMaterial, FocusInstance, InStrength);
 	if (!FocusInstance) return;
 	if (InStrength > 0.f && Target.IsValid())
 	{

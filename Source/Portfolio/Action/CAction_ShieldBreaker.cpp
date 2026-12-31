@@ -6,7 +6,7 @@
 #include "Component/CCombatTargetComponent.h"
 #include "Component/CHealthComponent.h"
 #include "Component/CMovementComponent.h"
-#include "Weapon/CShieldBreakerKick.h"
+#include "Weapon/CShieldBreaker.h"
 
 #include "Components/CapsuleComponent.h"
 #include "Engine/OverlapResult.h"
@@ -21,27 +21,28 @@ namespace
 	constexpr uint16 AdvanceRootMotionPriority = 500;
 }
 
-void UCAction_ShieldBreaker::BeginKick(const FShieldBreakerKickSettings& InSettings)
+void UCAction_ShieldBreaker::SpawnHitDetector(const FShieldBreakerSettings& InSettings)
 {
-	if (IsValid(Kick) || !IsActive() || !IsValid(OwnerCharacter_Injected) || !IsValid(ActionComp_Injected)) return;
+	if (IsValid(HitDetector) || !IsActive() || !IsValid(OwnerCharacter_Injected) || !IsValid(ActionComp_Injected)) return;
 
 	FActorSpawnParameters spawn;
 	spawn.Owner = OwnerCharacter_Injected;
 	spawn.Instigator = OwnerCharacter_Injected;
 	spawn.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
 	const FVector origin = OwnerCharacter_Injected->GetActorLocation();
-	Kick = OwnerCharacter_Injected->GetWorld()->SpawnActor<ACShieldBreakerKick>(origin, FRotator::ZeroRotator, spawn);
-	if (!IsValid(Kick)) return;
+	HitDetector = OwnerCharacter_Injected->GetWorld()->SpawnActor<ACShieldBreaker>(origin, FRotator::ZeroRotator, spawn);
+	if (!IsValid(HitDetector)) return;
 
-	if (!Kick->BeginKick(*OwnerCharacter_Injected, *ActionComp_Injected, *this, InSettings)) EndKick();
+	if (!HitDetector->InitializeHitDetection(*OwnerCharacter_Injected, *ActionComp_Injected, *this, InSettings))
+		DestroyHitDetector();
 }
 
-void UCAction_ShieldBreaker::EndKick()
+void UCAction_ShieldBreaker::DestroyHitDetector()
 {
-	if (ACShieldBreakerKick* kick = Kick.Get())
+	if (ACShieldBreaker* detector = HitDetector.Get())
 	{
-		Kick = nullptr;
-		if (IsValid(kick)) kick->Destroy();
+		HitDetector = nullptr;
+		if (IsValid(detector)) detector->Destroy();
 	}
 }
 
@@ -100,7 +101,7 @@ void UCAction_ShieldBreaker::CleanupRuntimeEffects()
 			movementComponent->StopOwnedRootMotionSource(AdvanceSource);
 	}
 	AdvanceSource.Reset();
-	EndKick();
+	DestroyHitDetector();
 	Super::CleanupRuntimeEffects();
 }
 

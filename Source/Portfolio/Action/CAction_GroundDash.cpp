@@ -94,10 +94,10 @@ FExecutionDecisionResult UCAction_GroundDash::ResolveExecutionDecision(const FEx
 
 bool UCAction_GroundDash::Start(const FActionData& InData, uint32 InActionRequestSerial)
 {
-	if (IsValid(OwnerCharacter_Injected) && OwnerCharacter_Injected->IsLocallyControlled()
-		&& IsValid(ActionComp_Injected) && ActionComp_Injected->DoesGroundDashTargetCombatTarget())
+	if (IsValid(OwnerCharacter_Injected) && IsValid(ActionComp_Injected)
+		&& ActionComp_Injected->DoesGroundDashTargetCombatTarget())
 	{
-		if (const auto* presentation = ACRushPresentation::Find(*OwnerCharacter_Injected))
+		if (const auto* presentation = ACRushPresentation::FindForLocalOwner(*OwnerCharacter_Injected))
 		{
 			if (UAnimMontage* montage = presentation->ResolveMontage(InData.Montage))
 			{
@@ -154,15 +154,14 @@ bool UCAction_GroundDash::CommitStarted(uint64 InGeneration)
 
 	const TWeakObjectPtr<UCMovementComponent> movementComp = MovementComp_Injected;
 	const TWeakObjectPtr<ACharacter> owner = OwnerCharacter_Injected;
-	ACRushPresentation* candidate = target && owner->IsLocallyControlled()
-		? ACRushPresentation::Find(*owner.Get()) : nullptr;
+	ACRushPresentation* candidate = target ? ACRushPresentation::FindForLocalOwner(*owner.Get()) : nullptr;
 	const TWeakObjectPtr<ACRushPresentation> presentation = candidate && candidate->IsReviewMontage(ActiveMontage_Cached)
 		? candidate : nullptr;
 	const uint32 serial = ActionRequestSerial_Cached;
 	if (!ActionComp_Injected->RegisterActiveExecutionCleanup(this, InGeneration,
 		[movementComp, owner, presentation, source, serial, origin, bTargeted, InGeneration](const TCHAR* InReason)
 		{
-			if (presentation.IsValid()) presentation->Stop(InGeneration);
+			if (presentation.IsValid() && owner.IsValid()) presentation->Stop(*owner.Get(), InGeneration);
 			if (movementComp.IsValid())
 			{
 				if (bTargeted) movementComp->SetActionFacingLocked(false);
