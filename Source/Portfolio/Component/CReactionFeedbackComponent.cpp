@@ -800,6 +800,8 @@ void UCReactionFeedbackComponent::PlayReactionVFX(const FReactionVFXFeedbackData
 		FCombatFeedbackProfiling::RecordReactionVFX();
 		FCombatFeedbackDebug::RecordReactionFeedbackPresentationPlayedForAudit(OwnerCharacter_Injected, this, TEXT("VFX"), InReactionVFXFeedbackData.VFX, TEXT("SpawnOnce"));
 
+		const bool bExecutionBlood = InReactionVFXFeedbackData.ReactionFeedbackMatchKey.ReactionType == EReactionType::ExecutionLethal
+			&& InReactionVFXFeedbackData.TriggerKey == TEXT("Execution_Lethal_Blood");
 		UNiagaraComponent* spawned = UNiagaraFunctionLibrary::SpawnSystemAttached(
 			InReactionVFXFeedbackData.VFX,
 			OwnerCharacter_Injected->GetMesh(),
@@ -809,7 +811,14 @@ void UCReactionFeedbackComponent::PlayReactionVFX(const FReactionVFXFeedbackData
 			InReactionVFXFeedbackData.RelativeScale,
 			EAttachLocation::KeepRelativeOffset,
 			true,
-			ENCPoolMethod::None);
+			ENCPoolMethod::None,
+			!bExecutionBlood);
+		if (bExecutionBlood && IsValid(spawned))
+		{
+			spawned->SetVariableBool(TEXT("User.AudioOn"), false);
+			spawned->Activate(true);
+		}
+
 		FWeaponPresentationDebug::SpawnResult(OwnerCharacter_Injected, TEXT("Reaction"), InReactionVFXFeedbackData.VFX, spawned);
 
 		return;

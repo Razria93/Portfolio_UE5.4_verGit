@@ -165,11 +165,8 @@ void UCHitFeedbackComponent::PlayHitFeedback(const FCombatSignalTargetPacket& In
 
 	const UCHitFeedbackComponent* source = defense == EDamageDefenseOutcome::None ? ResolveSourceFeedback(payload.SourceActor) : nullptr;
 	UNiagaraSystem* vfx = source && IsValid(source->OutgoingHitPresentation.VFX) ? source->OutgoingHitPresentation.VFX : HitVFX;
-	USoundBase* sfx = source && IsValid(source->OutgoingHitPresentation.SFX) ? source->OutgoingHitPresentation.SFX : HitSFX;
-	if (IsValid(payload.HitSFXOverride))
-	{
-		sfx = payload.HitSFXOverride;
-	}
+	USoundBase* sfx = ResolveHitSFX(payload, source);
+
 	const EActionType action = payload.DamageSpecKey.ActionType;
 	const bool bRushAction = action == EActionType::GroundDash || action == EActionType::CounterRush;
 	const bool bCounterAttack = action == EActionType::CounterAttack;
@@ -193,7 +190,11 @@ void UCHitFeedbackComponent::PlayHitFeedback(const FCombatSignalTargetPacket& In
 		else
 			PlayHitVFX(InCombatSignalTargetPacket, vfx);
 	}
-	PlayHitSFX(InCombatSignalTargetPacket, sfx);
+
+	// The guard reaction owns its contact sound, even when chip damage was committed.
+	if (defense != EDamageDefenseOutcome::Guard)
+		PlayHitSFX(InCombatSignalTargetPacket, sfx);
+
 	PlayCameraShake(InCombatSignalTargetPacket);
 	PlayStaggerHitFlinch(InCombatSignalTargetPacket);
 }
@@ -303,7 +304,17 @@ void UCHitFeedbackComponent::PlayHitVFX(const FCombatSignalTargetPacket& InComba
 	FCombatFeedbackProfiling::RecordHitVFX();
 	FCombatFeedbackDebug::RecordHitFeedbackPresentationPlayedForAudit(OwnerCharacter_Injected, this, TEXT("VFX"), InVFX, TEXT("Spawn"));
 
-	UNiagaraComponent* spawned = UNiagaraFunctionLibrary::SpawnSystemAtLocation(GetWorld(), InVFX, location, rotation, FVector(InScale));
+	// Hit feedback owns audio. Set the optional Niagara switch before the first particle spawns.
+	static const FNiagaraVariableBase audioOn(FNiagaraTypeDefinition::GetBoolDef(), TEXT("User.AudioOn"));
+	const bool bHasAudioSwitch = InVFX->GetExposedParameters().IndexOf(audioOn) != INDEX_NONE;
+	UNiagaraComponent* spawned = UNiagaraFunctionLibrary::SpawnSystemAtLocation(
+		GetWorld(), InVFX, location, rotation, FVector(InScale), true, !bHasAudioSwitch);
+	if (bHasAudioSwitch && IsValid(spawned))
+	{
+		spawned->SetVariableBool(audioOn.GetName(), false);
+		spawned->Activate(true);
+	}
+
 	FWeaponPresentationDebug::SpawnResult(OwnerCharacter_Injected, TEXT("Hit"), InVFX, spawned);
 }
 
@@ -484,6 +495,20 @@ const UCHitFeedbackComponent* UCHitFeedbackComponent::ResolveSourceFeedback(cons
 	if (!IsValid(InSource) || InSource == OwnerCharacter_Injected) return nullptr;
 
 	return InSource->FindComponentByClass<UCHitFeedbackComponent>();
+}
+
+USoundBase* UCHitFeedbackComponent::ResolveHitSFX(const FCombatSignalTargetPayload& InPayload, const UCHitFeedbackComponent* InSource) const
+{
+	if (IsValid(InPayload.HitSFXOverride)) return InPayload.HitSFXOverride;
+	if (!IsValid(InSource)) return HitSFX;
+	if (IsValid(InSource->OutgoingHitPresentation.SFX)) return InSource->OutgoingHitPresentation.SFX;
+
+	if (IsValid(SlashingHitSFX) && InSource->SlashingAttackKeys.Contains(InPayload.DamageSpecKey))
+	{
+		return SlashingHitSFX;
+	}
+
+	return HitSFX;
 }
 
 FVector UCHitFeedbackComponent::ResolveHitFeedbackLocation(const FCombatSignalTargetPacket& InCombatSignalTargetPacket) const

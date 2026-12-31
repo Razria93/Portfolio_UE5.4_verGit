@@ -83,6 +83,9 @@ private:
 	UPROPERTY(EditAnywhere, Category = "Feedback|SFX")
 	class USoundBase* HitSFX = nullptr;
 
+	UPROPERTY(EditAnywhere, Category = "Feedback|SFX")
+	class USoundBase* SlashingHitSFX = nullptr;
+
 	UPROPERTY(EditAnywhere, Category = "Feedback|CameraShake")
 	FHitCameraShakeFeedbackTuning CameraShakeTuning;
 
@@ -94,6 +97,9 @@ private:
 
 	UPROPERTY(EditAnywhere, Category = "Feedback|Outgoing Contact")
 	FOutgoingContactPresentation OutgoingHitPresentation;
+
+	UPROPERTY(EditAnywhere, Category = "Feedback|Outgoing Contact")
+	TArray<FDamageSpecKey> SlashingAttackKeys;
 
 	UPROPERTY(EditAnywhere, Category = "Feedback|Outgoing Contact")
 	FOutgoingHitVFXOverride OutgoingHitVFXOverride;
@@ -173,6 +179,7 @@ private:
 private:
 	// Resolve
 	const UCHitFeedbackComponent* ResolveSourceFeedback(const AActor* InSource) const;
+	class USoundBase* ResolveHitSFX(const FCombatSignalTargetPayload& InPayload, const UCHitFeedbackComponent* InSource) const;
 	FVector ResolveHitFeedbackLocation(const FCombatSignalTargetPacket& InCombatSignalTargetPacket) const;
 	FRotator ResolveHitFeedbackRotation(const FCombatSignalTargetPacket& InCombatSignalTargetPacket) const;
 	double ResolveHitVFXHeightOffset(const FHitImpactContext& InImpact, FName InMinimumHeightSocket) const;
