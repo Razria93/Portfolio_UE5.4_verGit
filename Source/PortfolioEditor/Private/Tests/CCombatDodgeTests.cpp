@@ -2,6 +2,7 @@
 #include "Misc/AutomationTest.h"
 #include "Tests/CActionFacingProbe.h"
 #include "Tests/CCombatKnockbackProbe.h"
+#include "Tests/CCombatTestMeshes.h"
 #include "Tests/CMontageNotifyProbe.h"
 #include "Action/CAction_Dodge.h"
 #include "Action/CAction_Overdrive.h"
@@ -15,6 +16,7 @@
 #include "Action/CAction_CounterRush.h"
 #include "Action/CAction_CounterAttack.h"
 #include "Action/CAction_GroundDash.h"
+#include "Action/CRushPresentation.h"
 #include "Action/CAction_Guard.h"
 #include "Reaction/CReaction_PerfectDodge.h"
 #include "Reaction/CReaction_Parry.h"
@@ -48,6 +50,7 @@
 #include "Component/CReactionOrchestratorComponent.h"
 #include "Component/CStateComponent.h"
 #include "Component/CWeaponComponent.h"
+#include "Type/CCombatCameraFocus.h"
 #include "Weapon/CWeaponActor.h"
 #include "Materials/MaterialInterface.h"
 #include "Materials/MaterialInstanceDynamic.h"
@@ -91,9 +94,13 @@ namespace CombatDodgeTest
 		FCharacterComponentReferences References;
 		FCombatSignalTargetPacket LastPacket;
 		int32 AcceptedCount = 0;
+		UAnimMontage* AuthoredDodge = nullptr;
 		UAnimMontage* Montage = nullptr;
 
-		FFixture()
+		ACPlayer* PlayerDefaults = nullptr;
+
+		explicit FFixture(ACPlayer* InPlayerDefaults = CombatTestMeshes::StellarDefaults())
+			: PlayerDefaults(InPlayerDefaults)
 		{
 			References.OwnerCharacter = Player;
 			References.CharacterMovementComponent = Player->GetCharacterMovement();
@@ -133,17 +140,33 @@ namespace CombatDodgeTest
 			UCHealthComponent* attackerHealth = NewObject<UCHealthComponent>(Attacker);
 			Attacker->AddInstanceComponent(attackerHealth);
 			attackerHealth->InitializeHealth(100.f, 100.f, EMaxHPUpdatePolicy::ClampCurrent);
-			USkeletalMesh* mesh = LoadObject<USkeletalMesh>(nullptr, TEXT("/Game/01_Character/Asset/Mannequin/Legacy/SKM_Mannequin.SKM_Mannequin"));
+			USkeletalMesh* mesh = CombatTestMeshes::Leader(PlayerDefaults);
+			auto* actions = PlayerDefaults ? PlayerDefaults->GetActionComp() : nullptr;
+			if (!mesh || !actions)
+			{
+				UE_LOG(LogTemp, Error, TEXT("Missing player BP mesh or actions for dodge fixture"));
+				return;
+			}
+
+			const auto* dodge = Field<TArray<FActionData>>(actions, TEXT("ActionDatas"))
+				.FindByPredicate([](const FActionData& InData)
+				{
+					return InData.ActionDataKey.ActionType == EActionType::Dodge && InData.ActionDataKey.ActionIndex == 0;
+				});
+			if (!dodge || !dodge->Montage || !mesh->GetSkeleton() || mesh->GetSkeleton() != dodge->Montage->GetSkeleton())
+			{
+				UE_LOG(LogTemp, Error, TEXT("Missing or incompatible dodge montage for %s"), *GetNameSafe(PlayerDefaults));
+				return;
+			}
+
 			Player->GetMesh()->SetSkeletalMesh(mesh);
 			Player->GetMesh()->SetAnimInstanceClass(UCMontageProbeAnimInstance::StaticClass());
 			Player->GetMesh()->InitAnim(true);
-			UAnimMontage* source = LoadObject<UAnimMontage>(nullptr, TEXT("/Game/04_Montage/Quinn/Dodge/Normal/AM_Quinn_Dodge.AM_Quinn_Dodge"));
-			if (source)
-			{
-				Montage = DuplicateObject<UAnimMontage>(source, GetTransientPackage());
-				Montage->Notifies.Reset();
-				Montage->RefreshCacheData();
-			}
+			// Unit tests supply their own events. Never alter the BP's original montage.
+			AuthoredDodge = dodge->Montage;
+			Montage = DuplicateObject<UAnimMontage>(AuthoredDodge, GetTransientPackage());
+			Montage->Notifies.Reset();
+			Montage->RefreshCacheData();
 		}
 
 		~FFixture()
@@ -193,10 +216,7 @@ bool FBetaExecutorIsolationTest::RunTest(const FString&)
 	FEditorScriptExecutionGuard scriptExecutionGuard;
 	FFixture f;
 	if (!TestNotNull(TEXT("Fixture montage"), f.Montage)) return false;
-	UClass* playerClass = LoadClass<ACPlayer>(nullptr,
-		TEXT("/Game/01_Character/01_Player/Stellar/BP_Player_Stellar.BP_Player_Stellar_C"));
-	if (!TestNotNull(TEXT("Stellar player"), playerClass)) return false;
-	auto* defaults = playerClass->GetDefaultObject<ACPlayer>()->FindComponentByClass<UCActionComponent>();
+	auto* defaults = f.PlayerDefaults->GetActionComp();
 	if (!TestNotNull(TEXT("Authored actions"), defaults)) return false;
 
 	Field<int32>(f.Player, TEXT("MaxBetaEnergy")) = 1200;
@@ -713,10 +733,7 @@ bool FRepeatedParryTest::RunTest(const FString&)
 	FFixture f;
 	if (!TestNotNull(TEXT("Fixture montage"), f.Montage)) return false;
 
-	UClass* stellar = LoadClass<ACPlayer>(nullptr,
-		TEXT("/Game/01_Character/01_Player/Stellar/BP_Player_Stellar.BP_Player_Stellar_C"));
-	if (!TestNotNull(TEXT("Main Stellar class"), stellar)) return false;
-	const ACPlayer* playerDefaults = stellar->GetDefaultObject<ACPlayer>();
+	const ACPlayer* playerDefaults = f.PlayerDefaults;
 	auto* authoredActions = playerDefaults->FindComponentByClass<UCActionComponent>();
 	auto* authoredReactions = playerDefaults->FindComponentByClass<UCReactionComponent>();
 	if (!TestNotNull(TEXT("Authored action component"), authoredActions)
@@ -810,10 +827,8 @@ bool FStellarDirectionalParryTest::RunTest(const FString&)
 {
 	using namespace CombatDodgeTest;
 	FEditorScriptExecutionGuard scriptExecutionGuard;
-	UClass* stellar = LoadClass<ACPlayer>(nullptr,
-		TEXT("/Game/01_Character/01_Player/Stellar/BP_Player_Stellar.BP_Player_Stellar_C"));
-	if (!TestNotNull(TEXT("Main Stellar class"), stellar)) return false;
-	ACPlayer* defaults = stellar->GetDefaultObject<ACPlayer>();
+	ACPlayer* defaults = CombatTestMeshes::StellarDefaults();
+	if (!TestNotNull(TEXT("Main Stellar defaults"), defaults)) return false;
 	auto* actions = defaults->FindComponentByClass<UCActionComponent>();
 	auto* reactions = defaults->FindComponentByClass<UCReactionComponent>();
 	auto* target = defaults->FindComponentByClass<UCCombatSignalTargetComponent>();
@@ -839,10 +854,9 @@ bool FStellarDirectionalParryTest::RunTest(const FString&)
 	};
 	for (const FContact& contact : contacts)
 	{
-		FFixture f;
+		FFixture f(defaults);
+		if (!TestNotNull(TEXT("Fixture montage"), f.Montage)) return false;
 		USkeletalMeshComponent* mesh = f.Player->GetMesh();
-		mesh->SetSkeletalMesh(defaults->GetMesh()->GetSkeletalMeshAsset());
-		mesh->InitAnim(true);
 		Field<bool>(f.Target, TEXT("bSelectParryByContactPoint")) = bDirectional;
 		Field<int32>(f.Player, TEXT("MaxBetaEnergy")) = defaults->GetMaxBetaEnergy();
 		Field<int32>(f.Player, TEXT("BetaEnergyPerPerfectParry")) = reward;
@@ -1087,6 +1101,7 @@ bool FDodgeDamagePolicyTest::RunTest(const FString& Parameters)
 {
 	using namespace CombatDodgeTest;
 	FFixture f;
+	if (!TestNotNull(TEXT("Fixture montage"), f.Montage)) return false;
 	TestTrue(TEXT("Dodge start"), f.Actions->ApplyActionDecision(f.MakeStart()));
 	FDefaultDamageEvent damage = f.Damage();
 	FDamageDeliveryReceipt receipt;
@@ -1120,6 +1135,7 @@ bool FDodgeContactConsumptionTest::RunTest(const FString& Parameters)
 {
 	using namespace CombatDodgeTest;
 	FFixture f;
+	if (!TestNotNull(TEXT("Fixture montage"), f.Montage)) return false;
 	UCCombatSignalSourceComponent* source = NewObject<UCCombatSignalSourceComponent>(f.Attacker);
 	FCharacterComponentReferences references;
 	references.OwnerCharacter = f.Attacker;
@@ -1173,7 +1189,7 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FPerfectDodgeLifecycleTest, "Portfolio.Combat.D
 bool FPerfectDodgeLifecycleTest::RunTest(const FString& Parameters)
 {
 	using namespace CombatDodgeTest;
-	FFixture f;
+	FFixture f(CombatTestMeshes::QuinnDefaults());
 	if (!TestNotNull(TEXT("Montage loaded"), f.Montage)) return false;
 	auto* feedback = f.References.ReactionFeedbackComponent;
 	feedback->InitializeReferences(f.References);
@@ -1181,7 +1197,7 @@ bool FPerfectDodgeLifecycleTest::RunTest(const FString& Parameters)
 	if (!TestNotNull(TEXT("Glow material loaded"), glow)) return false;
 	Field<UMaterialInterface*>(feedback, TEXT("PerfectBodyMaterial")) = glow;
 	Field<UMaterialInterface*>(feedback, TEXT("CounterWeaponMaterial")) = glow;
-	UClass* weaponClass = LoadClass<ACWeaponActor>(nullptr, TEXT("/Game/06_Weapon/Sword/BP_Weapon_Sword.BP_Weapon_Sword_C"));
+	UClass* weaponClass = CombatTestMeshes::WeaponClass(f.PlayerDefaults);
 	if (!TestNotNull(TEXT("Authored weapon class"), weaponClass)) return false;
 	Field<ACWeaponActor*>(f.References.WeaponComponent, TEXT("WeaponActor")) = f.World->SpawnActor<ACWeaponActor>(weaponClass);
 	Field<FDefenseDodgeTuning>(f.Defense, TEXT("DodgeTuning")).PerfectEnd = 0.18f;
@@ -1283,13 +1299,14 @@ bool FWeaponGlowOwnershipTest::RunTest(const FString& Parameters)
 {
 	using namespace CombatDodgeTest;
 	FFixture f;
+	if (!TestNotNull(TEXT("Fixture montage"), f.Montage)) return false;
 	auto* feedback = f.References.ReactionFeedbackComponent;
 	feedback->InitializeReferences(f.References);
 	feedback->CounterWeaponMaterial = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/07_FX/Stellar/Glow/MI_PerfectDodge_Weapon"));
 	feedback->bOverrideCounterRushGlow = true;
 	feedback->CounterRushGlowColor = FLinearColor::Green;
 	feedback->CounterRushGlowIntensity = 7.f;
-	UClass* weaponClass = LoadClass<ACWeaponActor>(nullptr, TEXT("/Game/06_Weapon/Sword/BP_Weapon_Sword.BP_Weapon_Sword_C"));
+	UClass* weaponClass = CombatTestMeshes::WeaponClass(f.PlayerDefaults);
 	if (!TestNotNull(TEXT("Weapon class"), weaponClass) || !TestNotNull(TEXT("Material"), feedback->CounterWeaponMaterial)) return false;
 	Field<ACWeaponActor*>(f.References.WeaponComponent, TEXT("WeaponActor")) = f.World->SpawnActor<ACWeaponActor>(weaponClass);
 	FReactionData data;
@@ -1375,6 +1392,7 @@ bool FStellarGlowRestoreTest::RunTest(const FString& Parameters)
 {
 	using namespace CombatDodgeTest;
 	FFixture fixture;
+	if (!TestNotNull(TEXT("Fixture montage"), fixture.Montage)) return false;
 	auto* feedback = fixture.References.ReactionFeedbackComponent;
 	feedback->InitializeReferences(fixture.References);
 	auto* mesh = fixture.Player->GetMesh();
@@ -1409,6 +1427,7 @@ bool FPerfectDodgeCleanupTest::RunTest(const FString& Parameters)
 {
 	using namespace CombatDodgeTest;
 	FFixture f;
+	if (!TestNotNull(TEXT("Fixture montage"), f.Montage)) return false;
 	Field<FDefenseDodgeTuning>(f.Defense, TEXT("DodgeTuning")).PerfectEnd = .18f;
 	FReactionData data;
 	data.ReactionDataKey.MatchMode = EReactionDataMatchMode::Global;
@@ -1459,10 +1478,8 @@ bool FDodgeAuthoredPlaybackTest::RunTest(const FString& Parameters)
 	using namespace CombatDodgeTest;
 
 	// Finish synchronous loads before the real-time counter window starts.
-	TStrongObjectPtr<USkeletalMesh> stellar(LoadObject<USkeletalMesh>(nullptr, TEXT("/Game/01_Character/Asset/StellarGirlCeleste/Mesh/SK_Celeste_01")));
-	UClass* playerClass = LoadClass<ACPlayer>(nullptr, TEXT("/Game/01_Character/01_Player/Stellar/BP_Player_Stellar.BP_Player_Stellar_C"));
-	ACPlayer* playerDefaults = playerClass ? Cast<ACPlayer>(playerClass->GetDefaultObject()) : nullptr;
-	UCActionComponent* authoredActions = playerDefaults ? playerDefaults->FindComponentByClass<UCActionComponent>() : nullptr;
+	ACPlayer* playerDefaults = CombatTestMeshes::StellarDefaults();
+	UCActionComponent* authoredActions = playerDefaults ? playerDefaults->GetActionComp() : nullptr;
 	if (!TestNotNull(TEXT("Authored action configuration"), authoredActions)) return false;
 	TStrongObjectPtr<UAnimMontage> rushMontage;
 	for (const FActionData& entry : Field<TArray<FActionData>>(authoredActions, TEXT("ActionDatas")))
@@ -1474,58 +1491,85 @@ bool FDodgeAuthoredPlaybackTest::RunTest(const FString& Parameters)
 			break;
 		}
 	}
-	if (!TestNotNull(TEXT("Stellar fixture mesh"), stellar.Get()) || !TestNotNull(TEXT("Authored rush montage"), rushMontage.Get())) return false;
+	if (!TestNotNull(TEXT("Authored rush montage"), rushMontage.Get())) return false;
 
-	FFixture f;
-	f.References.ReactionFeedbackComponent->InitializeReferences(f.References);
-	UAnimMontage* normal = LoadObject<UAnimMontage>(nullptr, TEXT("/Game/04_Montage/Quinn/Dodge/Normal/AM_Quinn_Dodge"));
-	f.Montage = normal;
-	TestTrue(TEXT("Original dodge starts"), f.Actions->ApplyActionDecision(f.MakeStart()));
-	auto* anim = CastChecked<UCMontageProbeAnimInstance>(f.Player->GetMesh()->GetAnimInstance());
-	for (int32 tick = 0; tick < 60; ++tick) anim->AdvanceWeightedProbe(1.f / 30.f);
-	TestFalse(TEXT("Original completion notify exits dodge"), f.Actions->IsActive());
-	TestFalse(TEXT("Original completion clears immunity"), f.Defense->IsDodgeInvulnerabilityActive());
-	Field<FDefenseDodgeTuning>(f.Defense, TEXT("DodgeTuning")).PerfectEnd = .18f;
-	FReactionData data;
-	data.ReactionDataKey.MatchMode = EReactionDataMatchMode::Global;
-	data.ReactionDataKey.ReactionType = EReactionType::PerfectDodge;
-	data.ReactionExecutorKey = UCReaction_PerfectDodge::StaticClass();
-	data.Montage = LoadObject<UAnimMontage>(nullptr, TEXT("/Game/04_Montage/Quinn/Dodge/Perfect/AM_Quinn_PerfectDodge"));
-	if (!TestNotNull(TEXT("Authored perfect montage"), data.Montage)) return false;
-	Field<TMap<FReactionDataKey, FReactionData>>(f.References.ReactionComponent, TEXT("ReactionDataMap")).Add(data.ReactionDataKey, data);
-	TestTrue(TEXT("Dodge before authored perfect"), f.Actions->ApplyActionDecision(f.MakeStart()));
-	f.Target->RequestCombatDamageTarget(10.f, f.Damage(), f.Controller, f.Attacker);
-	TestTrue(TEXT("Authored perfect owns immunity"), f.Defense->IsPerfectDodgeExecutionActive());
-	TestFalse(TEXT("Success itself does not start vignette before Notify"),
-		Field<FCombatPresentationEnvelopeState>(f.References.ReactionFeedbackComponent, TEXT("ScreenEnvelopeState")).bRunning);
-	TestEqual(TEXT("Success itself does not start slow before Notify"), f.Player->CustomTimeDilation, 1.f);
-	f.Controller->Possess(f.Player);
-	float presentationTime = 0.f;
-	int32 presentationCount = 0;
-	for (const auto& event : data.Montage->Notifies)
-		if (Cast<UCAnimNotify_PerfectDodgePresentation>(event.Notify))
-		{
-			presentationTime = FMath::Max(presentationTime, event.GetTime());
-			++presentationCount;
-		}
-	TestEqual(TEXT("Authored slow and vignette markers exist"), presentationCount, 2);
-	anim->AdvanceWeightedProbe(presentationTime + .02f);
-	TestTrue(TEXT("Authored point Notify starts vignette"),
-		Field<FCombatPresentationEnvelopeState>(f.References.ReactionFeedbackComponent, TEXT("ScreenEnvelopeState")).bRunning);
-	FPlatformProcess::Sleep(.04f);
-	f.World->GetSubsystem<UCWorldSubsystem_CombatFeedback>()->Tick(0.f);
-	TestTrue(TEXT("Authored point Notify slows player"), f.Player->CustomTimeDilation < 1.f);
-	TestTrue(TEXT("Authored point Notify slows remembered attacker"), f.Attacker->CustomTimeDilation < 1.f);
-	for (int32 tick = 0; tick < 60; ++tick) anim->AdvanceWeightedProbe(1.f / 30.f);
-	TestFalse(TEXT("Authored complete reaction notify exits success"), f.References.ReactionComponent->IsActive());
-	TestFalse(TEXT("Authored completion clears perfect immunity"), f.Defense->IsPerfectDodgeExecutionActive());
+	auto playDodge = [this](FFixture& InFixture, ACPlayer* InDefaults)
+	{
+		auto* mesh = InFixture.Player->GetMesh()->GetSkeletalMeshAsset();
+		auto* reactions = InDefaults ? InDefaults->GetReactionComp() : nullptr;
+		if (!TestNotNull(TEXT("Player leader mesh"), mesh) || !TestNotNull(TEXT("Authored reactions"), reactions)
+			|| !TestNotNull(TEXT("Authored normal dodge"), InFixture.AuthoredDodge)
+			|| !TestTrue(TEXT("Probe uses player BP leader"), mesh == CombatTestMeshes::Leader(InDefaults))) return false;
+		const auto* perfect = Field<TArray<FReactionData>>(reactions, TEXT("ReactionDatas"))
+			.FindByPredicate([](const FReactionData& InData)
+			{
+				return InData.ReactionDataKey.ReactionType == EReactionType::PerfectDodge
+					&& InData.ReactionDataKey.MatchMode == EReactionDataMatchMode::Global;
+			});
+		if (!TestNotNull(TEXT("Global perfect dodge"), perfect)
+			|| !TestNotNull(TEXT("Authored perfect montage"), perfect->Montage)
+			|| !TestTrue(TEXT("Compatible perfect dodge skeleton"), perfect->Montage->GetSkeleton() == mesh->GetSkeleton())) return false;
+		AddInfo(FString::Printf(TEXT("Dodge player=%s leader=%s normal=%s perfect=%s"),
+			*GetNameSafe(InDefaults), *GetNameSafe(mesh), *GetNameSafe(InFixture.AuthoredDodge), *GetNameSafe(perfect->Montage)));
+
+		InFixture.References.ReactionFeedbackComponent->InitializeReferences(InFixture.References);
+		InFixture.Montage = InFixture.AuthoredDodge;
+		TestTrue(TEXT("Original dodge starts"), InFixture.Actions->ApplyActionDecision(InFixture.MakeStart()));
+		auto* anim = Cast<UCMontageProbeAnimInstance>(InFixture.Player->GetMesh()->GetAnimInstance());
+		if (!TestNotNull(TEXT("Dodge animation probe"), anim)) return false;
+		for (int32 tick = 0; tick < 60; ++tick) anim->AdvanceWeightedProbe(1.f / 30.f);
+		TestFalse(TEXT("Original completion notify exits dodge"), InFixture.Actions->IsActive());
+		TestFalse(TEXT("Original completion clears immunity"), InFixture.Defense->IsDodgeInvulnerabilityActive());
+		Field<FDefenseDodgeTuning>(InFixture.Defense, TEXT("DodgeTuning")).PerfectEnd = .18f;
+		Field<TMap<FReactionDataKey, FReactionData>>(InFixture.References.ReactionComponent, TEXT("ReactionDataMap"))
+			.Add(perfect->ReactionDataKey, *perfect);
+		TestTrue(TEXT("Dodge before authored perfect"), InFixture.Actions->ApplyActionDecision(InFixture.MakeStart()));
+		InFixture.Target->RequestCombatDamageTarget(10.f, InFixture.Damage(), InFixture.Controller, InFixture.Attacker);
+		TestTrue(TEXT("Authored perfect owns immunity"), InFixture.Defense->IsPerfectDodgeExecutionActive());
+		TestFalse(TEXT("Success itself does not start vignette before Notify"),
+			Field<FCombatPresentationEnvelopeState>(InFixture.References.ReactionFeedbackComponent, TEXT("ScreenEnvelopeState")).bRunning);
+		TestEqual(TEXT("Success itself does not start slow before Notify"), InFixture.Player->CustomTimeDilation, 1.f);
+		InFixture.Controller->Possess(InFixture.Player);
+		float presentationTime = 0.f;
+		int32 presentationCount = 0;
+		for (const auto& event : perfect->Montage->Notifies)
+			if (Cast<UCAnimNotify_PerfectDodgePresentation>(event.Notify))
+			{
+				presentationTime = FMath::Max(presentationTime, event.GetTime());
+				++presentationCount;
+			}
+		TestEqual(TEXT("Authored slow and vignette markers exist"), presentationCount, 2);
+		anim->AdvanceWeightedProbe(presentationTime + .02f);
+		TestTrue(TEXT("Authored point Notify starts vignette"),
+			Field<FCombatPresentationEnvelopeState>(InFixture.References.ReactionFeedbackComponent, TEXT("ScreenEnvelopeState")).bRunning);
+		FPlatformProcess::Sleep(.04f);
+		InFixture.World->GetSubsystem<UCWorldSubsystem_CombatFeedback>()->Tick(0.f);
+		TestTrue(TEXT("Authored point Notify slows player"), InFixture.Player->CustomTimeDilation < 1.f);
+		TestTrue(TEXT("Authored point Notify slows remembered attacker"), InFixture.Attacker->CustomTimeDilation < 1.f);
+		for (int32 tick = 0; tick < 60; ++tick) anim->AdvanceWeightedProbe(1.f / 30.f);
+		TestFalse(TEXT("Authored complete reaction notify exits success"), InFixture.References.ReactionComponent->IsActive());
+		TestFalse(TEXT("Authored completion clears perfect immunity"), InFixture.Defense->IsPerfectDodgeExecutionActive());
+		return true;
+	};
+
+	// Retain Quinn's notify coverage, then run the entire counter sequence on Stellar.
+	{
+		ACPlayer* quinn = CombatTestMeshes::QuinnDefaults();
+		FFixture control(quinn);
+		if (!playDodge(control, quinn)) return false;
+		TestTrue(TEXT("Quinn retains the attacker"), control.Defense->GetCounterRushTarget() == control.Attacker);
+		TestTrue(TEXT("Quinn grants a numbered opportunity"), control.Defense->GetCounterRushSerial() != 0);
+	}
+
+	FFixture f(playerDefaults);
+	if (!TestNotNull(TEXT("Stellar leader"), CombatTestMeshes::Leader(playerDefaults))
+		|| !TestTrue(TEXT("Compatible rush skeleton"), rushMontage->GetSkeleton() == CombatTestMeshes::Leader(playerDefaults)->GetSkeleton())) return false;
+	if (!playDodge(f, playerDefaults)) return false;
 	const double checkStart = FPlatformTime::Seconds();
 	TestTrue(TEXT("Authored completion grants an opportunity against the attacker"), f.Defense->GetCounterRushTarget() == f.Attacker);
 	const uint64 opportunity = f.Defense->GetCounterRushSerial();
 	if (!TestTrue(TEXT("Completion grants a numbered opportunity"), opportunity != 0)) return false;
 
-	f.Player->GetMesh()->SetSkeletalMesh(stellar.Get());
-	f.Player->GetMesh()->InitAnim(true);
 	auto* orchestrator = f.References.ActionOrchestratorComponent;
 	orchestrator->InitializeReferences(f.References);
 	Field<EWeaponType>(f.References.WeaponComponent, TEXT("CurrentWeaponType")) = EWeaponType::Sword;
@@ -1588,7 +1632,10 @@ bool FDodgeAuthoredPlaybackTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("HUD shows an active rush with no unspent opportunity"), activeHUD.CounterRush == EHUDActionState::Active && !activeHUD.bCounterOpportunityOpen);
 	TestFalse(TEXT("The spent opportunity is unavailable"), orchestrator->QueryCombatActionAvailability(ECombatActionIntent::CounterRush, reason));
 
-	anim = CastChecked<UCMontageProbeAnimInstance>(f.Player->GetMesh()->GetAnimInstance());
+	if (!TestTrue(TEXT("Counter rush retains Stellar leader"),
+		f.Player->GetMesh()->GetSkeletalMeshAsset() == CombatTestMeshes::Leader(playerDefaults))) return false;
+	auto* anim = Cast<UCMontageProbeAnimInstance>(f.Player->GetMesh()->GetAnimInstance());
+	if (!TestNotNull(TEXT("Counter rush animation probe"), anim)) return false;
 	for (int32 tick = 0; tick < 60; ++tick) anim->AdvanceWeightedProbe(1.f / 30.f);
 	TestFalse(TEXT("Authored rush complete notify exits action"), f.Actions->IsActive());
 	TestEqual(TEXT("Authored rush consumes opportunity"), f.Defense->GetCounterRushSerial(), uint64(0));
@@ -1605,6 +1652,7 @@ bool FPerfectVignetteEnvelopeTest::RunTest(const FString& Parameters)
 {
 	using namespace CombatDodgeTest;
 	FFixture f;
+	if (!TestNotNull(TEXT("Fixture montage"), f.Montage)) return false;
 	f.Controller->Possess(f.Player);
 	auto* feedback = f.References.ReactionFeedbackComponent;
 	feedback->InitializeReferences(f.References);
@@ -1641,6 +1689,7 @@ bool FCounterRushFOVTest::RunTest(const FString& Parameters)
 {
 	using namespace CombatDodgeTest;
 	FFixture f;
+	if (!TestNotNull(TEXT("Fixture montage"), f.Montage)) return false;
 	f.Controller->Possess(f.Player);
 	auto* feedback = f.References.ReactionFeedbackComponent;
 	feedback->InitializeReferences(f.References);
@@ -1696,6 +1745,129 @@ bool FCounterRushFOVTest::RunTest(const FString& Parameters)
 	feedback->RushVFXComponent = NewObject<UNiagaraComponent>(f.Player);
 	feedback->InitializeReferences(f.References);
 	TestNull(TEXT("Reinitialization clears VFX immediately"), feedback->RushVFXComponent);
+
+	feedback->RushFOVOffset = 5.f;
+	auto* defaults = f.PlayerDefaults->FindComponentByClass<UCReactionFeedbackComponent>();
+	if (!TestNotNull(TEXT("Stellar reaction settings"), defaults)) return false;
+	feedback->RushFocusMaterial = defaults->RushFocusMaterial;
+	if (!TestNotNull(TEXT("Rush focus material"), feedback->RushFocusMaterial.Get())) return false;
+	feedback->InitializeReferences(f.References);
+	feedback->BeginRushPresentation(46);
+	feedback->UpdateRushPresentation(46, 1.f);
+	feedback->TickRushPresentation(feedback->RushLastRealTime + 1.);
+	TestEqual(TEXT("Fallback owns FOV before transfer"), camera->FieldOfView, 82.f);
+	TestNotNull(TEXT("Fallback owns focus before transfer"), feedback->RushFocusInstance.Get());
+	f.Controller->Possess(f.Attacker);
+	feedback->TickRushPresentation(feedback->RushLastRealTime + .1);
+	TestEqual(TEXT("Possession change restores owned FOV"), camera->FieldOfView, 77.f);
+	TestNull(TEXT("Possession change releases focus"), feedback->RushFocusInstance.Get());
+	f.Controller->Possess(f.Player);
+	feedback->TickRushPresentation(feedback->RushLastRealTime + .1);
+	TestEqual(TEXT("Repossessing does not resume the old camera cue"), camera->FieldOfView, 77.f);
+	feedback->EndRushPresentation(46);
+	feedback->InitializeReferences(f.References);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRushFocusOwnershipTest, "Portfolio.Combat.Presentation.RushFocusOwnership",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FRushFocusOwnershipTest::RunTest(const FString& Parameters)
+{
+	using namespace CombatDodgeTest;
+	FFixture f;
+	if (!TestNotNull(TEXT("Fixture montage"), f.Montage)) return false;
+	auto* rush = f.World->SpawnActor<ACRushPresentation>();
+	auto* next = f.World->SpawnActor<ACActionFacingCharacterProbe>();
+	if (!TestNotNull(TEXT("Level presentation"), rush) || !TestNotNull(TEXT("Replacement player"), next)) return false;
+	next->GetMesh()->SetSkeletalMesh(CombatTestMeshes::Leader(f.PlayerDefaults));
+	auto* camera = next->FindComponentByClass<UCameraComponent>();
+	if (!TestNotNull(TEXT("Replacement camera"), camera)) return false;
+
+	auto* focus = LoadObject<UMaterialInterface>(nullptr,
+		TEXT("/Game/07_FX/Stellar/Rush/GroundDash/Materials/M_Stellar_GroundDash_Focus.M_Stellar_GroundDash_Focus"));
+	auto* tail = LoadObject<UMaterialInterface>(nullptr,
+		TEXT("/Game/07_FX/Stellar/Rush/GroundDash/Materials/M_Stellar_GroundDash_LimbTail.M_Stellar_GroundDash_LimbTail"));
+	auto* impact = LoadObject<UMaterialInterface>(nullptr,
+		TEXT("/Game/07_FX/Stellar/Rush/GroundDash/Materials/M_Stellar_GroundDash_ImpactWrap.M_Stellar_GroundDash_ImpactWrap"));
+	if (!TestNotNull(TEXT("Focus"), focus) || !TestNotNull(TEXT("Tail"), tail) || !TestNotNull(TEXT("Impact"), impact)) return false;
+	focus->EnsureIsComplete();
+	Field<TObjectPtr<UMaterialInterface>>(rush, TEXT("FocusMaterial")) = focus;
+	Field<TObjectPtr<UMaterialInterface>>(rush, TEXT("TailMaterial")) = tail;
+	Field<TObjectPtr<UMaterialInterface>>(rush, TEXT("ImpactMaterial")) = impact;
+	Field<bool>(rush, TEXT("bUsePreparedFocusBlendable")) = true;
+	auto& instance = Field<TObjectPtr<UMaterialInstanceDynamic>>(rush, TEXT("FocusInstance"));
+
+	f.Controller->Possess(f.Player);
+	rush->Start(*f.Player, *f.Attacker, 7, 1, FVector::ForwardVector, 900.f);
+	auto* firstCamera = f.Player->FindComponentByClass<UCameraComponent>();
+	if (!TestNotNull(TEXT("First camera"), firstCamera)) return false;
+	const int32 firstCount = firstCamera->PostProcessSettings.WeightedBlendables.Array.Num();
+	FCombatCameraFocus::Update(firstCamera, focus, instance, .38f);
+	TestEqual(TEXT("First camera bound"), firstCamera->PostProcessSettings.WeightedBlendables.Array.Num(), firstCount + 1);
+	f.Controller->Possess(next);
+	rush->Start(*next, *f.Attacker, 7, 2, FVector::ForwardVector, 900.f);
+	TestEqual(TEXT("First camera restored on replacement"), firstCamera->PostProcessSettings.WeightedBlendables.Array.Num(), firstCount);
+
+	auto* other = UMaterialInstanceDynamic::Create(focus, camera);
+	camera->AddOrUpdateBlendable(other, .5f);
+	const auto& blendables = camera->PostProcessSettings.WeightedBlendables.Array;
+	const int32 count = blendables.Num();
+	FCombatCameraFocus::Update(camera, focus, instance, .19f);
+	auto* active = instance.Get();
+	if (!TestNotNull(TEXT("Focus created on replacement"), active)) return false;
+	FCombatCameraFocus::Update(camera, focus, instance, .38f);
+	TestTrue(TEXT("Updates reuse the same MID"), instance == active);
+	TestEqual(TEXT("Intensity follows the caller"), active->K2_GetScalarParameterValue(TEXT("Focus")), .38f);
+	TestEqual(TEXT("One additional blendable"), blendables.Num(), count + 1);
+	rush->Stop(*next, 6);
+	TestTrue(TEXT("Old generation ignored"), instance == active);
+	rush->Stop(*f.Player, 7);
+	TestTrue(TEXT("Previous pawn with the same generation ignored"), instance == active);
+	rush->Stop(*next, 7);
+	TestNull(TEXT("Current owner releases focus"), instance.Get());
+	TestEqual(TEXT("Restores blendable count"), blendables.Num(), count);
+	FCombatCameraFocus::Update(camera, focus, instance, .28f);
+	FCombatCameraFocus::Update(camera, focus, instance, 0.f);
+	TestNull(TEXT("Zero motion removes focus"), instance.Get());
+	FCombatCameraFocus::Update(camera, focus, instance, .28f);
+	FCombatCameraFocus::Update(camera, nullptr, instance, .28f);
+	TestNull(TEXT("Missing material removes focus"), instance.Get());
+	TestEqual(TEXT("Invalid update restores blendable count"), blendables.Num(), count);
+	FCombatCameraFocus::Update(camera, focus, instance, .28f);
+	FCombatCameraFocus::Update(camera, focus, instance, std::numeric_limits<float>::quiet_NaN());
+	TestNull(TEXT("Non-finite strength removes focus"), instance.Get());
+	FCombatCameraFocus::Release(camera, instance);
+	TestTrue(TEXT("Cleanup preserves the independent blendable"), blendables.Num() == count
+		&& blendables.ContainsByPredicate([other](const FWeightedBlendable& InEntry) { return InEntry.Object == other && InEntry.Weight == .5f; }));
+	camera->RemoveBlendable(other);
+
+	// A controller handoff on the same pawn must not cancel the active world-space cue.
+	auto* replacement = f.World->SpawnActor<APlayerController>();
+	if (!TestNotNull(TEXT("New controller"), replacement)) return false;
+	f.Controller->Possess(f.Player);
+	auto* anim = f.Player->GetMesh()->GetAnimInstance();
+	auto* actions = f.PlayerDefaults->GetActionComp();
+	const auto* entry = Field<TArray<FActionData>>(actions, TEXT("ActionDatas")).FindByPredicate([](const FActionData& InData)
+	{
+		return InData.ActionDataKey.ActionType == EActionType::CounterRush;
+	});
+	if (!TestNotNull(TEXT("Authored rush action"), entry) || !TestNotNull(TEXT("Animation instance"), anim)) return false;
+	UAnimMontage* montage = entry->Montage;
+	if (!TestNotNull(TEXT("Authored rush montage"), montage) || !TestTrue(TEXT("Rush playback"), anim->Montage_Play(montage) > 0.f)) return false;
+	const auto* playing = anim->GetActiveInstanceForMontage(montage);
+	if (!TestNotNull(TEXT("Rush montage instance"), playing)) return false;
+	rush->Start(*f.Player, *f.Attacker, 8, playing->GetInstanceID(), FVector::ForwardVector, 900.f, montage);
+	FCombatCameraFocus::Update(firstCamera, focus, instance, .38f);
+	if (!replacement->PlayerCameraManager) replacement->SpawnPlayerCameraManager();
+	replacement->Possess(f.Player);
+	if (!TestNotNull(TEXT("Camera manager"), replacement->PlayerCameraManager.Get())) return false;
+	rush->Tick(1.f / 60.f);
+	TestFalse(TEXT("New controller does not inherit focus"), Field<TWeakObjectPtr<UCameraComponent>>(rush, TEXT("FocusCamera")).IsValid());
+	TestEqual(TEXT("Controller handoff removes the previous MID"), firstCamera->PostProcessSettings.WeightedBlendables.Array.Num(), firstCount);
+	TestTrue(TEXT("Handoff preserves the ongoing rush"), Field<TWeakObjectPtr<ACharacter>>(rush, TEXT("Player")).Get() == f.Player);
+	replacement->UnPossess();
+	rush->Tick(1.f / 60.f);
+	TestFalse(TEXT("Without a controller the actor clears"), Field<TWeakObjectPtr<ACharacter>>(rush, TEXT("Player")).IsValid());
 	return true;
 }
 
@@ -2398,6 +2570,7 @@ bool FCounterOpportunityOwnershipTest::RunTest(const FString& Parameters)
 	for (const bool bCheckUnownedConsumer : { false, true })
 	{
 		FFixture f;
+		if (!TestNotNull(TEXT("Fixture montage"), f.Montage)) return false;
 		auto& tuning = Field<FDefenseDodgeTuning>(f.Defense, TEXT("DodgeTuning"));
 		tuning.PerfectEnd = .18f;
 		tuning.CounterGraceSeconds = 0.f;
@@ -2462,7 +2635,7 @@ bool FBodyGlowOwnershipTest::RunTest(const FString& Parameters)
 	using namespace CombatDodgeTest;
 	for (int32 scenario = 0; scenario < 6; ++scenario)
 	{
-		FFixture f;
+		FFixture f(CombatTestMeshes::QuinnDefaults());
 		if (!TestNotNull(TEXT("Fixture montage"), f.Montage)) return false;
 		auto* feedback = f.References.ReactionFeedbackComponent;
 		feedback->InitializeReferences(f.References);
@@ -2550,7 +2723,7 @@ bool FBodyGlowOwnershipTest::RunTest(const FString& Parameters)
 		}
 		else if (scenario == 3)
 		{
-			UClass* weaponClass = LoadClass<ACWeaponActor>(nullptr, TEXT("/Game/06_Weapon/Sword/BP_Weapon_Sword.BP_Weapon_Sword_C"));
+			UClass* weaponClass = CombatTestMeshes::WeaponClass(f.PlayerDefaults);
 			if (!TestNotNull(TEXT("Weapon class for transfer"), weaponClass)) return false;
 			Field<ACWeaponActor*>(f.References.WeaponComponent, TEXT("WeaponActor")) = f.World->SpawnActor<ACWeaponActor>(weaponClass);
 			feedback->StartWeaponGlow(false, generation, 1.f, .08f, .18f, 8.f);
@@ -2590,10 +2763,7 @@ bool FComboCancelRangesTest::RunTest(const FString&)
 	FEditorScriptExecutionGuard scriptExecutionGuard;
 	FFixture f;
 	if (!TestNotNull(TEXT("Fixture montage"), f.Montage)) return false;
-	UClass* playerClass = LoadClass<ACPlayer>(nullptr,
-		TEXT("/Game/01_Character/01_Player/Stellar/BP_Player_Stellar.BP_Player_Stellar_C"));
-	if (!TestNotNull(TEXT("Stellar player"), playerClass)) return false;
-	auto* defaults = playerClass->GetDefaultObject<ACPlayer>()->FindComponentByClass<UCActionComponent>();
+	auto* defaults = f.PlayerDefaults->GetActionComp();
 	if (!TestNotNull(TEXT("Authored actions"), defaults)) return false;
 
 	// Play the fixture montage while retaining the saved keys, executors and cancel ranges.
@@ -2703,6 +2873,7 @@ bool FComboBetaRewardTest::RunTest(const FString&)
 	for (int32 finisherReward : { 0, 100 })
 	{
 		FFixture f;
+		if (!TestNotNull(TEXT("Fixture montage"), f.Montage)) return false;
 		Field<int32>(f.Player, TEXT("MaxBetaEnergy")) = 1200;
 		Field<int32>(f.Player, TEXT("BetaEnergyPerBasicHit")) = 50;
 		Field<int32>(f.Player, TEXT("BetaEnergyPerComboFinisher")) = finisherReward;
@@ -2755,6 +2926,7 @@ bool FCombatBetaResourceTest::RunTest(const FString&)
 	using namespace CombatDodgeTest;
 	FEditorScriptExecutionGuard scriptExecutionGuard;
 	FFixture f;
+	if (!TestNotNull(TEXT("Fixture montage"), f.Montage)) return false;
 	Field<int32>(f.Player, TEXT("MaxBetaEnergy")) = 1200;
 	Field<int32>(f.Player, TEXT("BetaEnergyPerBasicHit")) = 50;
 	Field<int32>(f.Player, TEXT("TripletBetaEnergyCost")) = 400;
@@ -2917,6 +3089,7 @@ bool FCombatBurstResourceTest::RunTest(const FString&)
 	using namespace CombatDodgeTest;
 	FEditorScriptExecutionGuard scriptExecutionGuard;
 	FFixture f;
+	if (!TestNotNull(TEXT("Fixture montage"), f.Montage)) return false;
 	Field<int32>(f.Player, TEXT("MaxBetaEnergy")) = 1200;
 	Field<int32>(f.Player, TEXT("MaxBurstGauge")) = 1200;
 	Field<int32>(f.Player, TEXT("BurstGaugePerPerfectDodge")) = 200;
@@ -3016,16 +3189,13 @@ bool FGuardOutNotifyOwnershipTest::RunTest(const FString& Parameters)
 {
 	using namespace CombatDodgeTest;
 	FEditorScriptExecutionGuard scriptExecutionGuard;
-	FFixture f;
-	UClass* stellar = LoadClass<ACPlayer>(nullptr,
-		TEXT("/Game/01_Character/01_Player/Stellar/BP_Player_Stellar.BP_Player_Stellar_C"));
-	if (!TestNotNull(TEXT("Main Stellar class"), stellar)) return false;
-	const ACPlayer* defaults = stellar->GetDefaultObject<ACPlayer>();
-	auto* source = defaults->FindComponentByClass<UCActionComponent>();
+	ACPlayer* defaults = CombatTestMeshes::StellarDefaults();
+	if (!TestNotNull(TEXT("Main Stellar defaults"), defaults)) return false;
+	FFixture f(defaults);
+	if (!TestNotNull(TEXT("Fixture montage"), f.Montage)) return false;
+	auto* source = defaults->GetActionComp();
 	if (!TestNotNull(TEXT("Authored guard actions"), source)) return false;
 
-	f.Player->GetMesh()->SetSkeletalMesh(defaults->GetMesh()->GetSkeletalMeshAsset());
-	f.Player->GetMesh()->InitAnim(true);
 	f.Player->DispatchBeginPlay();
 	Field<EWeaponType>(f.References.WeaponComponent, TEXT("CurrentWeaponType")) = EWeaponType::Sword;
 	f.References.ActionOrchestratorComponent->InitializeReferences(f.References);

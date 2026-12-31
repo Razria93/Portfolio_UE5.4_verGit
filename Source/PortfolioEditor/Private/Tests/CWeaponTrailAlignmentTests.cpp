@@ -1,4 +1,5 @@
 #include "Misc/AutomationTest.h"
+#include "Tests/CCombatTestMeshes.h"
 #include "Component/CWeaponTrailComponent.h"
 #include "DataAsset/CWeaponTrailDataAsset.h"
 #include "Components/SkeletalMeshComponent.h"
@@ -20,9 +21,16 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FWeaponTrailSocketAttachmentTest, "Portfolio.We
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 bool FWeaponTrailSocketAttachmentTest::RunTest(const FString& Parameters)
 {
-	auto* asset = LoadObject<UWeaponTrailDataAsset>(nullptr, TEXT("/Game/09_DataAsset/Stellar/WeaponTrail/DA_WeaponTrail_SciFiSword"));
-	auto* sword = LoadObject<USkeletalMesh>(nullptr, TEXT("/Game/06_Weapon/SciFiSword/Meshes/SKM_Scifi_Sword"));
-	if (!TestNotNull(TEXT("Trail data"), asset) || !TestNotNull(TEXT("Sword"), sword)) return false;
+	auto* weaponClass = CombatTestMeshes::WeaponClass(CombatTestMeshes::StellarDefaults());
+	if (!TestNotNull(TEXT("Sci-fi sword BP"), weaponClass)) return false;
+	auto* defaults = weaponClass->GetDefaultObject<ACWeaponActor>();
+	auto* component = defaults->GetWeaponMeshComponent();
+	auto* sword = component ? component->GetSkeletalMeshAsset() : nullptr;
+	const auto* dataProperty = FindFProperty<FObjectPropertyBase>(weaponClass, TEXT("WeaponTrailDataAsset"));
+	if (!TestNotNull(TEXT("Sword mesh"), sword) || !TestNotNull(TEXT("Trail data property"), dataProperty)) return false;
+	auto* asset = Cast<UWeaponTrailDataAsset>(dataProperty->GetObjectPropertyValue_InContainer(defaults));
+	if (!TestNotNull(TEXT("Sword trail data"), asset)) return false;
+	AddInfo(FString::Printf(TEXT("Sword mesh=%s trail=%s"), *GetNameSafe(sword), *GetNameSafe(asset)));
 	const auto* definition = asset->FindTrailDefinition(TEXT("CounterRush_Trail"));
 	if (!TestNotNull(TEXT("Counter entry"), definition)) return false;
 	TestFalse(TEXT("Default is legacy"), FWeaponTrailDefinition().bAttachToSocket);
@@ -131,7 +139,7 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FWeaponTrailFeedbackLifecycleTest, "Portfolio.W
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 bool FWeaponTrailFeedbackLifecycleTest::RunTest(const FString& Parameters)
 {
-	auto* weaponClass = LoadClass<ACWeaponActor>(nullptr, TEXT("/Game/06_Weapon/SciFiSword/BP_Weapon_SciFiSword.BP_Weapon_SciFiSword_C"));
+	auto* weaponClass = CombatTestMeshes::WeaponClass(CombatTestMeshes::StellarDefaults());
 	if (!TestNotNull(TEXT("Actual weapon BP"), weaponClass)) return false;
 	const auto* dataProperty = FindFProperty<FObjectPropertyBase>(weaponClass, TEXT("WeaponTrailDataAsset"));
 	if (!TestNotNull(TEXT("Weapon trail data property"), dataProperty)) return false;
@@ -292,7 +300,7 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FWeaponTrailColorTest, "Portfolio.Weapon.Trail.
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 bool FWeaponTrailColorTest::RunTest(const FString& Parameters)
 {
-	auto* weaponClass = LoadClass<ACWeaponActor>(nullptr, TEXT("/Game/06_Weapon/SciFiSword/BP_Weapon_SciFiSword.BP_Weapon_SciFiSword_C"));
+	auto* weaponClass = CombatTestMeshes::WeaponClass(CombatTestMeshes::StellarDefaults());
 	if (!TestNotNull(TEXT("Actual weapon BP"), weaponClass)) return false;
 	const auto* dataProperty = FindFProperty<FObjectPropertyBase>(weaponClass, TEXT("WeaponTrailDataAsset"));
 	if (!TestNotNull(TEXT("Weapon trail property"), dataProperty)) return false;

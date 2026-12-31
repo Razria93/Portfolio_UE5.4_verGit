@@ -1,4 +1,5 @@
 #include "Misc/AutomationTest.h"
+#include "Tests/CCombatTestMeshes.h"
 #include "Core/Debug/FWeaponPresentationDebug.h"
 #include "Core/Debug/FDebugOverlayTextPanelTypes.h"
 #include "Core/Debug/FCombatFeedbackDebug.h"
@@ -7,7 +8,6 @@
 #include "GameFramework/Character.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Engine/SkeletalMesh.h"
-#include "Engine/SkeletalMeshSocket.h"
 #include "Engine/World.h"
 #include "Engine/Engine.h"
 #include "HAL/IConsoleManager.h"
@@ -89,15 +89,42 @@ bool FWeaponDiagnosticRuntimeTest::RunTest(const FString&)
  FVars Vars(*this);
  for(const TCHAR* Name:{TEXT("Portfolio.DebugOverlay.Player.Enabled"),TEXT("Portfolio.DebugOverlay.Player.WeaponPresentation.Enabled"),TEXT("Portfolio.DebugOverlay.WeaponPresentation.Enabled")})Vars.Set(Name,TEXT("1"));
  for(const TCHAR* Name:{TEXT("Portfolio.DebugOverlay.Feedback.Enabled"),TEXT("Portfolio.DebugOverlay.WeaponPresentation.DrawSockets"),TEXT("Portfolio.DebugOverlay.WeaponPresentation.DrawPivot"),TEXT("Portfolio.DebugOverlay.WeaponPresentation.DrawTrailAnchor"),TEXT("Portfolio.DebugOverlay.WeaponPresentation.DrawHistory")})Vars.Set(Name,TEXT("0"));
- auto* WeaponClass=LoadClass<ACWeaponActor>(nullptr,TEXT("/Game/06_Weapon/SciFiSword/BP_Weapon_SciFiSword.BP_Weapon_SciFiSword_C"));
- auto* Sword=LoadObject<USkeletalMesh>(nullptr,TEXT("/Game/06_Weapon/SciFiSword/Meshes/SKM_Scifi_Sword"));
- if(!TestNotNull(TEXT("Weapon BP"),WeaponClass)||!TestNotNull(TEXT("Mesh"),Sword))return false;
- UWorld* World=UWorld::CreateWorld(EWorldType::Game,false);GEngine->CreateNewWorldContext(EWorldType::Game).SetCurrentWorld(World);
- ACharacter* Owner=World->SpawnActor<ACharacter>();ACWeaponActor* Weapon=World->SpawnActor<ACWeaponActor>(WeaponClass);
- auto* Mesh=DuplicateObject<USkeletalMesh>(Sword,GetTransientPackage());
- for(int32 i=0;i<2;++i){auto* Socket=NewObject<USkeletalMeshSocket>(Mesh);Socket->SocketName=i==0?TEXT("DebugHolster"):TEXT("DebugHand");Socket->BoneName=Mesh->GetRefSkeleton().GetBoneName(0);Socket->RelativeLocation=FVector(i*100,0,0);Mesh->GetMeshOnlySocketList().Add(Socket);}
- Owner->GetMesh()->SetSkeletalMesh(Mesh);
- Property(Weapon,TEXT("OwnerCharacter_Injected"),Owner);Weapon->SetOwner(Owner);Weapon->SocketName_Holster=TEXT("DebugHolster");Weapon->SocketName_Hand=TEXT("DebugHand");
+	const auto* playerDefaults = CombatTestMeshes::StellarDefaults();
+	auto* WeaponClass = CombatTestMeshes::WeaponClass(playerDefaults);
+	auto* leader = CombatTestMeshes::Leader(playerDefaults);
+	if (!TestNotNull(TEXT("Weapon BP"), WeaponClass) || !TestNotNull(TEXT("Stellar leader"), leader)) return false;
+	const auto* defaults = WeaponClass->GetDefaultObject<ACWeaponActor>();
+	FName hand;
+	FName holster;
+	if (!TestTrue(TEXT("Stellar hand socket"), defaults->ResolveSocketName(EWeaponSocketSlot::Hand, hand))
+		|| !TestTrue(TEXT("Stellar holster socket"), defaults->ResolveSocketName(EWeaponSocketSlot::Holster, holster))) return false;
+
+	UWorld* World = UWorld::CreateWorld(EWorldType::Game, false);
+	GEngine->CreateNewWorldContext(EWorldType::Game).SetCurrentWorld(World);
+	ACharacter* Owner = World->SpawnActor<ACharacter>();
+	ACWeaponActor* Weapon = World->SpawnActor<ACWeaponActor>(WeaponClass);
+	if (!TestNotNull(TEXT("Weapon owner"), Owner) || !TestNotNull(TEXT("Sci-fi sword"), Weapon))
+	{
+		GEngine->DestroyWorldContext(World);
+		World->DestroyWorld(false);
+		return false;
+	}
+
+	Owner->GetMesh()->SetSkeletalMesh(leader);
+	Property(Weapon, TEXT("OwnerCharacter_Injected"), Owner);
+	Weapon->SetOwner(Owner);
+	FTransform sourceSocket;
+	FTransform targetSocket;
+	if (!TestTrue(TEXT("Holster exists on the Stellar leader"), Weapon->GetOwnerSocketWorldTransform(holster, sourceSocket))
+		|| !TestTrue(TEXT("Hand exists on the Stellar leader"), Weapon->GetOwnerSocketWorldTransform(hand, targetSocket))
+		|| !TestFalse(TEXT("Sockets define a nonzero transition"), sourceSocket.GetLocation().Equals(targetSocket.GetLocation(), .01f)))
+	{
+		GEngine->DestroyWorldContext(World);
+		World->DestroyWorld(false);
+		return false;
+	}
+	AddInfo(FString::Printf(TEXT("Socket transition leader=%s holster=%s hand=%s"),
+		*GetNameSafe(leader), *holster.ToString(), *hand.ToString()));
  auto* C=NewObject<UCWeaponComponent>(Owner);Owner->AddInstanceComponent(C);C->RegisterComponent();Property(C,TEXT("WeaponActor"),Weapon);Property(C,TEXT("OwnerCharacter_Injected"),Owner);
  TestTrue(TEXT("Initial attachment"),Weapon->AttachToSocketSlot(EWeaponSocketSlot::Holster));
  TestTrue(TEXT("Pivot exists"),Weapon->HasValidPivot());
@@ -107,11 +134,11 @@ bool FWeaponDiagnosticRuntimeTest::RunTest(const FString&)
  const FTransform Before=Weapon->GetActorTransform();
  TestFalse(TEXT("Stale handle cannot mutate"),C->UpdateWeaponSocketTransformTransition(H+100,.9f));TestTrue(TEXT("Stale update preserves transform"),Before.Equals(Weapon->GetActorTransform()));
  TestTrue(TEXT("HUD reads eased alpha"),Text(Owner).Contains(TEXT("BlendAlpha=0.50")));
- FTransform Source,Target;Weapon->GetOwnerSocketWorldTransform(TEXT("DebugHolster"),Source);Weapon->GetOwnerSocketWorldTransform(TEXT("DebugHand"),Target);
- TestTrue(TEXT("Actual root at midpoint"),Weapon->GetActorLocation().Equals(FMath::Lerp(Source.GetLocation(),Target.GetLocation(),.5f),.01f));
+	TestTrue(TEXT("Actual root at midpoint"), Weapon->GetActorLocation().Equals(
+		FMath::Lerp(sourceSocket.GetLocation(), targetSocket.GetLocation(), .5f), .01f));
  TestTrue(TEXT("Complete attaches target"),C->CompleteWeaponSocketTransformTransition(H));TestTrue(TEXT("Completion recorded"),Text(Owner).Contains(TEXT("Completed: TargetAttached")));
  TestTrue(TEXT("Return transition begins"),C->BeginWeaponSocketTransformTransition(EWeaponSocketSlot::Holster,H));C->UpdateWeaponSocketTransformTransition(H,.7f);C->CancelWeaponSocketTransformTransition(H);
- FName Attached;Weapon->GetCurrentOwnerSocketName(Attached);TestEqual(TEXT("Cancel restores source hand"),Attached,FName(TEXT("DebugHand")));
+ FName Attached;Weapon->GetCurrentOwnerSocketName(Attached);TestEqual(TEXT("Cancel restores source hand"),Attached,hand);
  TestTrue(TEXT("Cancel evidence"),Text(Owner).Contains(TEXT("Cancelled: SourceRestored")));
  FWeaponPivotRotationSpec Spec;Spec.Mode=EWeaponPivotRotationMode::SignedLocalAxisAngle;Spec.LocalAxis=FVector::UpVector;Spec.SignedAngleDegrees=720;
  TestTrue(TEXT("Pivot transition begins"),C->BeginWeaponPivotRotationTransition(Spec,H));C->UpdateWeaponPivotRotationTransition(H,.5f);
@@ -119,7 +146,7 @@ bool FWeaponDiagnosticRuntimeTest::RunTest(const FString&)
  C->CompleteWeaponPivotRotationTransition(H);Spec.SignedAngleDegrees=-90;TestTrue(TEXT("Override begins"),C->BeginWeaponPivotRotationOverride(Spec,H));C->UpdateWeaponPivotRotationOverride(H,1);
  C->EndWeaponPivotRotationOverride(H,TEXT("NotifyCancelled: BaseRestored"));TestTrue(TEXT("Override cancellation distinguished"),Text(Owner).Contains(TEXT("NotifyCancelled: BaseRestored")));
  C->EndWeaponActionPoseScope(101);TestTrue(TEXT("Restoration checked against actual attachment"),Text(Owner).Contains(TEXT("Socket=Verified | Pivot=Verified")));
- Weapon->GetCurrentOwnerSocketName(Attached);TestEqual(TEXT("Scope baseline restored"),Attached,FName(TEXT("DebugHolster")));
+ Weapon->GetCurrentOwnerSocketName(Attached);TestEqual(TEXT("Scope baseline restored"),Attached,holster);
  C->BeginWeaponActionPoseScope(102);TestFalse(TEXT("Missing target rejected"),C->BeginWeaponSocketTransformTransition(NAME_None,TEXT("NoSuchSocket"),H));TestTrue(TEXT("Rejection has reason"),Text(Owner).Contains(TEXT("TargetSocketUnavailable")));C->EndWeaponActionPoseScope(102);
  Vars.Set(TEXT("Portfolio.DebugOverlay.WeaponPresentation.Enabled"),TEXT("0"));C->BeginWeaponActionPoseScope(103);C->BeginWeaponSocketTransformTransition(EWeaponSocketSlot::Hand,H);C->UpdateWeaponSocketTransformTransition(H,.3f);
  Vars.Set(TEXT("Portfolio.DebugOverlay.WeaponPresentation.Enabled"),TEXT("1"));TestTrue(TEXT("Late enable does not invent progress"),Text(Owner).Contains(TEXT("Progress unobserved")));C->CancelWeaponSocketTransformTransition(H);C->EndWeaponActionPoseScope(103);
